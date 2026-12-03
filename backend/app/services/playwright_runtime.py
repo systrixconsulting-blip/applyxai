@@ -7,6 +7,7 @@ execution gets a new browser context. Navigation is loopback only.
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 import tempfile
 from pathlib import Path
@@ -16,6 +17,33 @@ from backend.app.core.config import settings
 from backend.app.core.errors import AppError
 
 logger = logging.getLogger("applyxai.playwright")
+
+_D_DRIVE_PLAYWRIGHT_CACHE = Path("D:/Playwright/applyxainew")
+
+
+def _has_chromium_install(path_str: str) -> bool:
+    if not path_str:
+        return False
+    p = Path(path_str)
+    if not p.is_dir():
+        return False
+    return any(child.name.startswith(("chromium", "chromium_headless_shell")) for child in p.iterdir())
+
+
+def configure_browsers_path() -> str:
+    """Resolve dedicated D: browser cache on Windows when unset or pointing at an empty directory."""
+    explicit = os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "").strip()
+    if explicit and _has_chromium_install(explicit):
+        return explicit
+    configured = (settings.PLAYWRIGHT_BROWSERS_PATH or "").strip()
+    if configured and _has_chromium_install(configured):
+        os.environ["PLAYWRIGHT_BROWSERS_PATH"] = configured
+        return configured
+    if _D_DRIVE_PLAYWRIGHT_CACHE.is_dir() and _has_chromium_install(str(_D_DRIVE_PLAYWRIGHT_CACHE)):
+        resolved = str(_D_DRIVE_PLAYWRIGHT_CACHE)
+        os.environ["PLAYWRIGHT_BROWSERS_PATH"] = resolved
+        return resolved
+    return explicit
 
 _state: dict = {"manager": None, "playwright": None, "browser": None, "contexts": {}, "downloads": {}}
 
@@ -62,6 +90,7 @@ def launch() -> dict:
     _require()
     if _state["browser"] is not None:
         return versions()
+    configure_browsers_path()
     from playwright.sync_api import sync_playwright
 
     manager = None

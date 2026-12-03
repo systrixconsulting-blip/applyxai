@@ -46,6 +46,12 @@ if (Test-Path $DesktopPkg) {
     $updated = $raw -replace '"version"\s*:\s*"[^"]+"', "`"version`": `"$ProductVersion`""
     Write-Utf8NoBom $DesktopPkg $updated.TrimEnd()
 }
+$DesktopDir = Join-Path $RepoRoot "desktop"
+if (Test-Path (Join-Path $DesktopDir "package-lock.json")) {
+    Push-Location $DesktopDir
+    npm install --package-lock-only --ignore-scripts | Out-Null
+    Pop-Location
+}
 
 Write-Host "Stopping ApplyXAI Desktop if running (unlocks dist\win-unpacked)..." -ForegroundColor DarkGray
 Get-Process -Name "ApplyXAI", "agent-worker", "electron" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
@@ -162,18 +168,20 @@ if (Test-Path $SetupVersioned) {
     Copy-Item (Join-Path $ElectronOut "ApplyXAI-Desktop-Setup.exe") $SetupStable -Force
 }
 
-$UnpackedExe = Join-Path $ElectronOut "win-unpacked\ApplyXAI.exe"
-if (-not (Test-Path $UnpackedExe)) {
-    $UnpackedExe = Join-Path $DistRoot "win-unpacked\ApplyXAI.exe"
+$UnpackedRelExe = if ($env:APPLYXAI_DESKTOP_OUTPUT) {
+    "$($env:APPLYXAI_DESKTOP_OUTPUT)\win-unpacked\ApplyXAI.exe"
+} else {
+    "win-unpacked\ApplyXAI.exe"
 }
 $Launcher = Join-Path $RepoRoot "dist\ApplyXAI-Launch.bat"
 @(
   "@echo off",
-  "set APPLYXAI_PROJECT_ROOT=$RepoRoot",
+  "setlocal",
+  "for %%I in (`"%~dp0..`") do set `"APPLYXAI_PROJECT_ROOT=%%~fI`"",
   "rem Do not set APPLYXAI_DESKTOP_LOCAL=1 (forces Vite public site).",
-  "set APPLYXAI_API_URL=http://127.0.0.1:8010",
-  "set APPLYXAI_CLOUD_API=http://127.0.0.1:8010",
-  "start `"`" `"$UnpackedExe`""
+  "set `"APPLYXAI_API_URL=http://127.0.0.1:8010`"",
+  "set `"APPLYXAI_CLOUD_API=http://127.0.0.1:8010`"",
+  "start `"`" `"%~dp0$UnpackedRelExe`""
 ) | Set-Content -Path $Launcher -Encoding ASCII
 
 $DesktopSetup = Join-Path $RepoRoot "dist\ApplyXAI-Desktop-Setup.exe"

@@ -99,7 +99,14 @@ class Settings(BaseSettings):
     ALERT_WEBHOOK_URL: str = ""
     # Tests set this so feedback runs in the test database. Development and production stay false.
     MOCK_INTERVIEW_FEEDBACK_INLINE: bool = False
-    REDIS_URL: str = "redis://localhost:6379/0"
+    # Empty by default so ApplyX AI never silently connects to an unrelated Redis on port 6379.
+    # Isolated local infrastructure sets redis://:<password>@127.0.0.1:6380/0 explicitly.
+    REDIS_URL: str = ""
+    CELERY_BROKER_URL: str = ""
+    CELERY_RESULT_BACKEND: str = ""
+    CELERY_QUEUE_NAME: str = "applyxainew.default"
+    CELERY_BEAT_SCHEDULE_FILENAME: str = str(DEFAULT_STORAGE_DIR / "celerybeat-schedule")
+    PLAYWRIGHT_BROWSERS_PATH: str = ""
 
     # Comma-separated list of browser origins allowed to call the API with credentials.
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"

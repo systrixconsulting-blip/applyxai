@@ -32,6 +32,7 @@ ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
 
 @lru_cache(maxsize=1)
 def _chromium_availability() -> tuple[bool, str]:
+    runtime.configure_browsers_path()
     from playwright._impl._errors import Error as PlaywrightError
     from playwright.sync_api import sync_playwright
 

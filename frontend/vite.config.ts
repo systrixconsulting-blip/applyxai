@@ -10,7 +10,7 @@ const API_TARGET = process.env.APPLYXAI_API_URL ?? "http://127.0.0.1:8010";
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
-    port: 5173,
+    port: Number(process.env.VITE_DEV_PORT || 5173),
     strictPort: true,
     // Bind IPv4 as well as IPv6 on Windows (otherwise only [::1]:5173 works, not 127.0.0.1:5173).
     host: "127.0.0.1",

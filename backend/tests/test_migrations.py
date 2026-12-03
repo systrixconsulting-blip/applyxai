@@ -16,6 +16,7 @@ from sqlalchemy import inspect
 
 from backend.app.core.database import build_engine
 from backend.app.models import Base
+from backend.tests.postgres_safety import validate_test_postgres_url
 
 ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
 EXPECTED_TABLES = {
@@ -31,7 +32,7 @@ def database_url(request, tmp_path):
     url = os.environ.get("TEST_POSTGRES_URL")
     if not url:
         pytest.skip("set TEST_POSTGRES_URL to also run migrations against PostgreSQL")
-    return url
+    return validate_test_postgres_url(url)
 
 
 def _alembic_config(url):

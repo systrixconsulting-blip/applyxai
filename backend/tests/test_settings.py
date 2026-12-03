@@ -33,7 +33,8 @@ def test_production_rejects_missing_secrets_and_sqlite():
 PRODUCTION_OK = dict(
     _env_file=None, APP_ENV="production", SECRET_KEY=STRONG, JWT_SECRET=STRONG,
     DATABASE_URL="postgresql+psycopg://u:p@db/applyxai", PAYMENT_PROVIDER="razorpay",
-    SMTP_HOST="smtp.example.com", RATE_LIMIT_STORAGE_URL="redis://redis:6379/1",
+    SMTP_HOST="smtp.example.com", REDIS_URL="redis://redis:6379/0",
+    RATE_LIMIT_STORAGE_URL="redis://redis:6379/1",
     PAYMENT_KEY_ID="rzp_live_x", PAYMENT_SECRET="s", PAYMENT_WEBHOOK_SECRET="w",
     WHATSAPP_BRIDGE_SECRET=STRONG, OUTREACH_AUTOMATION_ENABLED=True,
 )
@@ -44,6 +45,7 @@ PRODUCTION_OK = dict(
     ({"PAYMENT_WEBHOOK_SECRET": ""}, "PAYMENT_WEBHOOK_SECRET"),
     ({"COOKIE_SECURE": False}, "COOKIE_SECURE"),
     ({"RATE_LIMIT_STORAGE_URL": "memory://"}, "RATE_LIMIT_STORAGE_URL"),
+    ({"REDIS_URL": ""}, "REDIS_URL"),
 ])
 def test_production_rejects_unsafe_settings(override, expected):
     with pytest.raises(ValidationError, match=expected):

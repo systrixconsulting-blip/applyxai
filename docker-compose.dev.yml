@@ -1,0 +1,77 @@
+# Isolated local development infrastructure for ApplyX AI (`applyxainew`).
+# NEVER use port 5434, 6379, or 8000 (reserved for the separate Applyxaipro stack)
+# and NEVER modify or migrate storage/applyxai.db automatically.
+#
+# Usage (after copying .env.dev.example -> .env.dev and setting local passwords):
+#   docker compose -f docker-compose.dev.yml --env-file .env.dev up -d
+#   docker compose -f docker-compose.dev.yml --env-file .env.dev down
+
+name: applyxainew-dev
+
+services:
+  postgres:
+    image: postgres:16.11-alpine
+    container_name: applyxainew-dev-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${APPLYXAINEW_DEV_DB_USER:-applyxainew_dev}
+      POSTGRES_PASSWORD: ${APPLYXAINEW_DEV_DB_PASSWORD:?Set APPLYXAINEW_DEV_DB_PASSWORD in .env.dev}
+      POSTGRES_DB: ${APPLYXAINEW_DEV_DB_NAME:-applyxainew_dev}
+      TEST_DB_NAME: ${APPLYXAINEW_TEST_DB_NAME:-applyxainew_test}
+      TEST_DB_USER: ${APPLYXAINEW_TEST_DB_USER:-applyxainew_test}
+      TEST_DB_PASSWORD: ${APPLYXAINEW_TEST_DB_PASSWORD:?Set APPLYXAINEW_TEST_DB_PASSWORD in .env.dev}
+    ports:
+      - "127.0.0.1:5435:5432"
+    volumes:
+      - applyxainew-dev-postgres-data:/var/lib/postgresql/data
+      - ./backend/docker/dev-postgres-init.sh:/docker-entrypoint-initdb.d/01-init-dev-and-test.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${APPLYXAINEW_DEV_DB_USER:-applyxainew_dev} -d ${APPLYXAINEW_DEV_DB_NAME:-applyxainew_dev}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - applyxainew-dev-network
+
+  redis:
+    image: redis:7.4.2-alpine
+    container_name: applyxainew-dev-redis
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${APPLYXAINEW_DEV_REDIS_PASSWORD:?Set APPLYXAINEW_DEV_REDIS_PASSWORD in .env.dev}
+    command:
+      - /bin/sh
+      - -c
+      - |
+        case "$${REDIS_PASSWORD}" in
+          ""|REPLACE_*|applyxai) echo "Refusing insecure placeholder Redis password" >&2; exit 1 ;;
+        esac
+        umask 077
+        printf 'requirepass %s\nappendonly yes\nmaxmemory 256mb\nmaxmemory-policy noeviction\n' "$${REDIS_PASSWORD}" > /tmp/redis.conf
+        exec redis-server /tmp/redis.conf
+    ports:
+      - "127.0.0.1:6380:6379"
+    volumes:
+      - applyxainew-dev-redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - applyxainew-dev-network
+
+networks:
+  applyxainew-dev-network:
+    name: applyxainew-dev-network
+    driver: bridge
+
+volumes:
+  applyxainew-dev-postgres-data:
+    name: applyxainew-dev-postgres-data
+  applyxainew-dev-redis-data:
+    name: applyxainew-dev-redis-data

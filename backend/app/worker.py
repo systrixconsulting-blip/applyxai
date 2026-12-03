@@ -9,9 +9,12 @@ whenever it loads; only the cross-user sweep needs beat.
 """
 
 import logging
+import os
 import uuid
+from urllib.parse import urlsplit
 
 from celery import Celery
+from celery.signals import worker_init
 
 from backend.app.core.config import settings
 from backend.app.core.database import SessionLocal
@@ -19,9 +22,39 @@ from backend.app.services import agent_service, automation_service, daily_report
 
 logger = logging.getLogger("applyxai.worker")
 
-celery_app = Celery("applyxai", broker=settings.REDIS_URL)
+
+def configured_broker_url() -> str:
+    return (settings.CELERY_BROKER_URL or settings.REDIS_URL or "").strip()
+
+
+def assert_isolated_broker_url(url: str | None = None) -> str:
+    """Refuse missing broker URLs or silent connections to Applyxaipro host Redis port 6379."""
+    broker = configured_broker_url() if url is None else (url or "").strip()
+    if not broker:
+        raise RuntimeError(
+            "Celery broker is not configured; set CELERY_BROKER_URL or REDIS_URL explicitly (e.g. redis://:<pw>@127.0.0.1:6380/0)."
+        )
+    parts = urlsplit(broker)
+    host = (parts.hostname or "").lower()
+    port = parts.port or (6379 if parts.scheme in {"redis", "rediss"} else None)
+    allow_shared = os.environ.get("ALLOW_SHARED_LOCAL_REDIS", "").strip().lower() in {"1", "true", "yes"}
+    if settings.APP_ENV != "production" and host in {"127.0.0.1", "localhost", "::1"} and port == 6379 and not allow_shared:
+        raise RuntimeError(
+            "Refusing local Redis port 6379 for ApplyX AI worker (reserved); use isolated port 6380."
+        )
+    return broker
+
+
+celery_app = Celery(
+    "applyxai",
+    broker=configured_broker_url() or None,
+    backend=(settings.CELERY_RESULT_BACKEND or "").strip() or None,
+)
 celery_app.conf.update(
-    task_ignore_result=True,
+    task_ignore_result=not bool((settings.CELERY_RESULT_BACKEND or "").strip()),
+    task_default_queue=settings.CELERY_QUEUE_NAME,
+    broker_connection_retry_on_startup=False,
+    beat_schedule_filename=settings.CELERY_BEAT_SCHEDULE_FILENAME,
     timezone="UTC",
     beat_schedule={
         "reap-stale-runs": {"task": "applyxai.reap_stale_runs", "schedule": 60.0},
@@ -52,6 +85,18 @@ celery_app.conf.update(
         },
     },
 )
+
+
+@worker_init.connect
+def _validate_broker_on_worker_start(**_kwargs) -> None:
+    broker = assert_isolated_broker_url()
+    celery_app.conf.broker_url = broker
+
+
+@celery_app.task(name="applyxai.health_ping")
+def health_ping() -> dict[str, str]:
+    """Harmless isolated queue ping with zero database or external side effects."""
+    return {"status": "ok", "queue": settings.CELERY_QUEUE_NAME}
 
 
 @celery_app.task(name="applyxai.reap_stale_runs")
