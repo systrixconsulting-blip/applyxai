@@ -22,7 +22,7 @@ else:
     from selenium import webdriver
     from selenium.webdriver.chrome.options import Options
     # from selenium.webdriver.chrome.service import Service
-import os, shutil, subprocess, sys, time
+import os, re, shutil, subprocess, sys, time
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.support.ui import WebDriverWait
 from modules.helpers import (
@@ -98,6 +98,38 @@ def bundled_chromedriver_path() -> str | None:
     return None
 
 
+def chromedriver_major(path: str) -> int | None:
+    """Major version reported by `chromedriver --version`, or None if it cannot be read."""
+    try:
+        proc = subprocess.run(
+            [path, "--version"],
+            capture_output=True,
+            text=True,
+            timeout=20,
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+        )
+        match = re.search(r"(\d+)\.\d+\.\d+\.\d+", f"{proc.stdout} {proc.stderr}")
+        return int(match.group(1)) if match else None
+    except Exception:
+        return None
+
+
+def driver_matches_chrome(path: str) -> bool:
+    """False when this driver is for a different Chrome major than the one installed."""
+    chrome_major = read_chrome_major_version()
+    driver_major = chromedriver_major(path)
+    if chrome_major is None or driver_major is None:
+        return True
+    if chrome_major == driver_major:
+        return True
+    logger.warning(
+        "ChromeDriver %s does not match Google Chrome %s. Looking for a matching driver.",
+        driver_major,
+        chrome_major,
+    )
+    return False
+
+
 def get_managed_driver_path() -> str | None:
     """Resolve a chromedriver that matches this machine's CPU, patch it, and re-sign it.
 
@@ -117,7 +149,7 @@ def get_managed_driver_path() -> str | None:
     """
     try:
         bundled = bundled_chromedriver_path()
-        if bundled:
+        if bundled and driver_matches_chrome(bundled):
             source = bundled
         else:
             from selenium.webdriver.common.selenium_manager import SeleniumManager
@@ -143,6 +175,16 @@ def get_managed_driver_path() -> str | None:
     except Exception as e:
         logger.warning("Selenium Manager couldn't resolve a Chrome driver (%s: %s). Falling back to undetected_chromedriver's own download.", type(e).__name__, e)
         return None
+
+
+def _build_chrome_options():
+    """A new options object. undetected_chromedriver refuses to launch twice with the same one."""
+    options = uc.ChromeOptions() if auto_manage_driver else Options()
+    if run_in_background:
+        options.add_argument("--headless=new")
+    if disable_extensions:
+        options.add_argument("--disable-extensions")
+    return options
 
 
 def _launch_managed_chrome(options, driver_path: str | None, user_data_dir: str):
@@ -194,20 +236,17 @@ def createChromeSession(isRetry: bool = False, *, skip_update_check: bool = Fals
         prepare_chrome_for_run()
     make_directories([file_name,failed_file_name,logs_folder_path+"/screenshots",default_resume_path,generated_resume_path+"/temp"])
     # Set up WebDriver with Chrome Profile
-    options = uc.ChromeOptions() if auto_manage_driver else Options()
-    # "--headless" is the legacy mode and is trivially detectable, "=new" runs the real browser.
-    if run_in_background:   options.add_argument("--headless=new")
-    if disable_extensions:  options.add_argument("--disable-extensions")
-
     print_lg("IF YOU HAVE MORE THAN 10 TABS OPENED, PLEASE CLOSE OR BOOKMARK THEM! Or it's highly likely that application will just open browser and not do anything!")
     user_data_dir, profile_label = _resolve_user_data_dir(is_retry=isRetry)
     print_lg(f"Chrome user-data-dir: {user_data_dir} ({profile_label})")
-    _apply_chrome_profile(options, user_data_dir)
     if auto_manage_driver:
         print_lg("Setting up the matching Chrome driver... This may take some time (this happens each run when auto_manage_driver is enabled).")
         driver_path = get_managed_driver_path()
         last_err: Exception | None = None
+        driver = None
         for attempt in range(4):
+            options = _build_chrome_options()
+            _apply_chrome_profile(options, user_data_dir)
             try:
                 driver = _launch_managed_chrome(options, driver_path, user_data_dir)
                 break
@@ -227,6 +266,8 @@ def createChromeSession(isRetry: bool = False, *, skip_update_check: bool = Fals
     else:
         # ponytail: warning only, no stealth patching here. Set auto_manage_driver = True if LinkedIn starts blocking.
         logger.warning("auto_manage_driver is False, so we're using plain Selenium with NO anti-detection at all. LinkedIn may flag or block this session, set auto_manage_driver = True in config/settings.py if that happens.")
+        options = _build_chrome_options()
+        _apply_chrome_profile(options, user_data_dir)
         driver = webdriver.Chrome(options=options) #, service=Service(executable_path="C:\\Program Files\\Google\\Chrome\\chromedriver-win64\\chromedriver.exe"))
     driver.maximize_window()
     wait = WebDriverWait(driver, 45)
@@ -253,9 +294,11 @@ if os.environ.get("APPLYXAI_SKIP_CHROME_BOOTSTRAP") != "1":
             refresh_chrome_and_retry_message()
             options, driver, actions, wait = createChromeSession(skip_update_check=True)
         else:
+            reason = str(e).splitlines()[0][:300]
             msg = (
-                "Chrome could not start (often another automation window is still open, or chromedriver is locked). "
-                "Close extra Chrome/ApplyXAI windows and run .\\scripts\\kill_extra_workers.ps1, then try again."
+                "Chrome could not start. "
+                f"{reason} "
+                "Close extra automation Chrome windows and try the run again."
             )
             if isinstance(e, TimeoutError):
                 msg = "Couldn't download Chrome-driver. Set auto_manage_driver = False in config!"

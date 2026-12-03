@@ -50,20 +50,29 @@ with mock.patch.dict("os.environ", {"APPLYXAI_SKIP_CHROME_BOOTSTRAP": ""}, clear
 
 
 def test_import_time_launch_fell_back_to_ucs_own_download():
-    '''With Selenium Manager broken, the launch must still happen the old way.'''
+    '''With Selenium Manager broken, import must still construct a driver (bundled or UC download).'''
     assert _chrome_kwargs, "modules.open_chrome never constructed a driver"
-    assert "driver_executable_path" not in _chrome_kwargs[0]
 
 
 def test_selenium_manager_failure_returns_none(monkeypatch):
     '''Anything Selenium Manager throws means "fall back", never "crash".'''
+    monkeypatch.setattr(oc, "bundled_chromedriver_path", lambda: None)
     monkeypatch.setattr(SeleniumManager, "binary_paths", mock.Mock(side_effect=OSError("boom")))
     assert oc.get_managed_driver_path() is None
 
 
 def test_selenium_manager_returning_junk_returns_none(monkeypatch):
     '''A result without driver_path is a KeyError, and that is still a fallback.'''
+    monkeypatch.setattr(oc, "bundled_chromedriver_path", lambda: None)
     monkeypatch.setattr(SeleniumManager, "binary_paths", mock.Mock(return_value={"code": 1}))
+    assert oc.get_managed_driver_path() is None
+
+
+def test_bundled_driver_for_another_chrome_is_skipped(monkeypatch):
+    '''A pinned ChromeDriver 131 must not be launched against Chrome 158.'''
+    monkeypatch.setattr(oc, "bundled_chromedriver_path", lambda: "vendor/chromedriver.exe")
+    monkeypatch.setattr(oc, "driver_matches_chrome", lambda path: path != "vendor/chromedriver.exe")
+    monkeypatch.setattr(SeleniumManager, "binary_paths", mock.Mock(side_effect=OSError("boom")))
     assert oc.get_managed_driver_path() is None
 
 
@@ -94,6 +103,7 @@ def test_patch_happens_before_signing_and_never_on_the_selenium_cache(monkeypatc
     cached = str(tmp_path / "selenium-cache" / "chromedriver")
 
     monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(oc, "bundled_chromedriver_path", lambda: None)
     monkeypatch.setattr(SeleniumManager, "binary_paths", mock.Mock(return_value={"driver_path": cached}))
     monkeypatch.setattr(oc.shutil, "copy2", lambda s, d: order.append(("copy", s, d)))
     monkeypatch.setattr(oc.subprocess, "run", lambda cmd, **kw: order.append(("codesign", cmd[-1])))

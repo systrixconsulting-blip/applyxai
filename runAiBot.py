@@ -53,6 +53,13 @@ from modules.helpers import *
 from modules.clickers_and_finders import *
 from modules.validator import validate_config
 from modules import run_hooks
+from automation.linkedin_cards import (
+    SEMANTIC_CARD_CSS,
+    detail_pane_unavailable,
+    job_id_from_url,
+    jobs_search_url,
+    parse_semantic_card_text,
+)
 
 if use_AI:
     from modules.ai.connections import create_ai_client, extract_skills, answer_question, close_ai_client
@@ -380,12 +387,123 @@ def recommended_filter_wait(gap: int) -> int:
     return 0 if gap < 1 else 1
 
 
+def _on_semantic_search() -> bool:
+    '''True on LinkedIn's newer `/jobs/search-results/` page.'''
+    try:
+        return "/jobs/search-results" in (driver.current_url or "")
+    except Exception:
+        return False
+
+
+def _job_card_elements() -> list:
+    '''Visible job cards, classic list items first, then the new search-results cards.'''
+    try:
+        classic = [
+            el for el in driver.find_elements(By.XPATH, "//li[@data-occludable-job-id]")
+            if el.is_displayed()
+        ]
+    except Exception:
+        classic = []
+    if classic:
+        return classic
+    try:
+        cards = driver.find_elements(By.CSS_SELECTOR, SEMANTIC_CARD_CSS)
+    except Exception:
+        return []
+    visible = []
+    for el in cards:
+        try:
+            if el.is_displayed() and len((el.text or "").strip()) >= 8:
+                visible.append(el)
+        except Exception:
+            continue
+    return visible
+
+
+def _page_text_sample() -> str:
+    for by, sel in ((By.CSS_SELECTOR, "main"), (By.TAG_NAME, "body")):
+        try:
+            return driver.find_element(by, sel).text or ""
+        except Exception:
+            continue
+    return ""
+
+
+def _click_filter_chip(label: str) -> bool:
+    '''Click a results-page filter chip. Leave it alone when it is already pressed.'''
+    xpath = f"//button[normalize-space(.)='{label}']"
+    button = pick_first_displayed(driver.find_elements(By.XPATH, xpath))
+    if not button:
+        logger.warning("Filter chip '%s' was not on the page.", label)
+        return False
+    if (button.get_attribute("aria-pressed") or "").lower() == "true":
+        return True
+    scroll_to_view(driver, button)
+    button.click()
+    buffer(click_gap)
+    return True
+
+
+def _select_chip_options(menu: str, options: list) -> None:
+    for option in options:
+        if not option or not _click_filter_chip(menu):
+            return
+        if wait_span_click(driver, str(option), 2):
+            try:
+                actions.send_keys(Keys.ESCAPE).perform()
+            except Exception:
+                pass
+            continue
+        choice_el = pick_first_displayed(driver.find_elements(
+            By.XPATH,
+            "//*[@role='option' or @role='menuitem' or @role='checkbox' or self::label]"
+            f"[contains(normalize-space(.), \"{option}\")]",
+        ))
+        if choice_el:
+            choice_el.click()
+            buffer(click_gap)
+        try:
+            actions.send_keys(Keys.ESCAPE).perform()
+        except Exception:
+            pass
+
+
+def _apply_semantic_filter_chips() -> None:
+    '''Best-effort chips on the new search. A miss must not abandon the results already shown.'''
+    try:
+        if easy_apply_only:
+            _click_filter_chip("Easy Apply")
+        _select_chip_options("Experience level", list(experience_level or []))
+        _select_chip_options("Employment type", list(job_type or []))
+        _select_chip_options("Workplace type", list(on_site or []))
+        buffer(2)
+    except Exception as exc:
+        logger.warning("New LinkedIn filter chips could not be set: %s", exc)
+        print_lg("Could not set every filter chip. Continuing with the jobs already listed.")
+
+
+def _scroll_for_more_cards(previous: int) -> bool:
+    cards = _job_card_elements()
+    if not cards:
+        return False
+    try:
+        scroll_to_view(driver, cards[-1])
+    except Exception:
+        return False
+    buffer(2)
+    return len(_job_card_elements()) > previous
+
+
 def apply_filters() -> bool:
     '''
     Apply LinkedIn job search filters. False when the panel cannot be set, so the
     search term is skipped instead of running unfiltered.
     '''
     set_search_location()
+    if _on_semantic_search():
+        print_lg("LinkedIn opened the new job search. Setting filter chips, then reading the jobs on the page.")
+        _apply_semantic_filter_chips()
+        return True
 
     try:
         recommended_wait = recommended_filter_wait(click_gap)
@@ -438,23 +556,39 @@ def apply_filters() -> bool:
 
     except Exception as e:
         logger.warning("Setting the preferences failed! %s", e)
+        if _job_card_elements():
+            print_lg("Search filters could not be applied. Continuing with the jobs already listed.")
+            return True
         print_lg("LinkedIn search filters could not be applied. This search term will be skipped instead of using unfiltered results.")
         return False
 
 
 
 def wait_for_job_listings(*, attempts: int = 8, pause_sec: int = 5) -> bool:
-    '''LinkedIn often reloads slowly after filters; retry before giving up on this search.'''
-    xpath = "//li[@data-occludable-job-id]"
-    for attempt in range(attempts):
+    '''LinkedIn often reloads slowly after filters; retry before giving up on this search.
+
+    The new search-results page never renders `li[data-occludable-job-id]`. Waiting the
+    full classic timeout there burns several minutes per keyword and then reports
+    that no jobs were found while the list is on screen.
+    '''
+    semantic = _on_semantic_search()
+    tries = 3 if semantic else attempts
+    wait_seconds = 8 if semantic else 45
+    for attempt in range(tries):
         try:
-            WebDriverWait(driver, 45).until(EC.presence_of_all_elements_located((By.XPATH, xpath)))
+            if _job_card_elements():
+                kind = "new LinkedIn search" if semantic or not driver.find_elements(
+                    By.XPATH, "//li[@data-occludable-job-id]") else "classic search"
+                print_lg(f"Job list is visible ({kind}).")
+                return True
+            WebDriverWait(driver, wait_seconds).until(lambda d: _job_card_elements())
+            print_lg("Job list is visible.")
             return True
         except Exception as exc:
-            if attempt + 1 >= attempts:
+            if attempt + 1 >= tries:
                 logger.warning("Job listings did not appear after filters: %s", exc)
                 return False
-            print_lg(f"Waiting for job results after filters ({attempt + 1}/{attempts})…")
+            print_lg(f"Waiting for job results after filters ({attempt + 1}/{tries})…")
             buffer(pause_sec)
     return False
 
@@ -477,6 +611,69 @@ def get_page_info() -> tuple[WebElement | None, int | None]:
 
 
 
+def _open_semantic_card(job: WebElement, before_id: str) -> tuple[str, bool]:
+    '''Click a new-style card. Returns (job id, detail pane failed).'''
+    scroll_to_view(driver, job, True)
+    job.click()
+    buffer(click_gap)
+    deadline = time.time() + 8
+    job_id = before_id
+    while time.time() < deadline:
+        job_id = job_id_from_url(getattr(driver, "current_url", "") or "") or job_id
+        sample = _page_text_sample()
+        opened_new = bool(job_id) and job_id != before_id
+        # A leftover "Unable to load" from the previous card must not fail this one
+        # before the URL actually moves.
+        if opened_new and detail_pane_unavailable(sample):
+            return job_id, True
+        if opened_new and not detail_pane_unavailable(sample):
+            return job_id, False
+        sleep(0.4)
+    if detail_pane_unavailable(_page_text_sample()):
+        return before_id, True
+    return before_id, False
+
+
+def _semantic_card_details(job: WebElement, blacklisted_companies: set, rejected_jobs: set) -> tuple[str, str, str, str, str, bool]:
+    '''Read a `/jobs/search-results/` card. The job id is only in the URL after a click.'''
+    global skip_count
+    parsed = parse_semantic_card_text(job.text or "")
+    title = parsed["title"] or "Unknown"
+    company = parsed["company"] or "Unknown"
+    work_location = parsed["work_location"]
+    work_style = parsed["work_style"]
+    skip = False
+    if company in blacklisted_companies or parsed["applied"]:
+        print_lg(f'Skipping "{title} | {company}" on the new LinkedIn search.')
+        return "", title, company, work_location, work_style, True
+    before_id = job_id_from_url(getattr(driver, "current_url", "") or "")
+    try:
+        job_id, unavailable = _open_semantic_card(job, before_id)
+    except Exception as exc:
+        logger.warning('Failed to open "%s | %s" on the new LinkedIn search: %s', title, company, exc)
+        return "", title, company, work_location, work_style, True
+    if job_id and job_id in rejected_jobs:
+        print_lg(f'Skipping previously rejected "{title} | {company}" job. Job ID: {job_id}!')
+        skip = True
+    elif unavailable or not job_id:
+        print_lg(f'LinkedIn could not open "{title} | {company}" (job {job_id or "unknown"}). Trying the next one.')
+        if job_id:
+            run_hooks.emit(
+                "skipped",
+                job_id=job_id,
+                title=title,
+                company=company,
+                work_location=work_location,
+                work_style=work_style,
+                job_link="https://www.linkedin.com/jobs/view/" + job_id,
+                platform=active_platform,
+                reason="LinkedIn could not open this job. The posting may have been removed.",
+            )
+            skip_count += 1
+        skip = True
+    return job_id, title, company, work_location, work_style, skip
+
+
 def get_job_main_details(job: WebElement, blacklisted_companies: set, rejected_jobs: set) -> tuple[str, str, str, str, str, bool]:
     '''
     # Function to get job main details.
@@ -489,6 +686,8 @@ def get_job_main_details(job: WebElement, blacklisted_companies: set, rejected_j
     * skip: A boolean flag to skip this job
     '''
     skip = False
+    if not job.get_dom_attribute("data-occludable-job-id"):
+        return _semantic_card_details(job, blacklisted_companies, rejected_jobs)
     # Every class on a job card that carried data is now a rotating random string, so anchor
     # on the artdeco lockup structure instead. The title link is no longer the card's first
     # <a> in every layout either, so address it through the lockup title too.
@@ -718,7 +917,33 @@ def get_job_description(
     skipMessage = None
     try:
         found_masters = 0
-        jobDescription = find_by_class(driver, "jobs-box__html-content").text
+        if detail_pane_unavailable(_page_text_sample()):
+            raise NoSuchElementException("LinkedIn could not load this job")
+        found_description = ""
+        try:
+            found_description = (find_by_class(driver, "jobs-box__html-content", 3).text or "").strip()
+        except Exception:
+            found_description = ""
+        if not found_description:
+            for css in (
+                "[componentkey^='JobDetails_AboutTheJob']",
+                "#job-details",
+                ".jobs-description__content",
+                "article.jobs-description__container",
+            ):
+                try:
+                    for el in driver.find_elements(By.CSS_SELECTOR, css):
+                        text = (el.text or "").strip()
+                        if len(text) > 40:
+                            found_description = text
+                            break
+                except Exception:
+                    continue
+                if found_description:
+                    break
+        if not found_description:
+            raise NoSuchElementException("job description")
+        jobDescription = found_description
         jobDescriptionLow = jobDescription.lower()
         bad_word = find_bad_word(jobDescription, bad_words)
         if bad_word:
@@ -1643,11 +1868,10 @@ def external_apply(
             if "exceeded the daily application limit" in driver.find_element(By.CLASS_NAME, "artdeco-inline-feedback__message").text: dailyEasyApplyLimitReached = True
         except: pass
         print_lg("Not an Easy Apply job (easy_apply_only is on), skipping it.")
-        if pagination_element != None:
-            # Count it. This used to return before touching any counter, so a run where
-            # Easy Apply detection was broken summarised as 0/0/0/0 - "it found no jobs".
-            skip_count += 1
-            return True, application_link, tabs_count
+        # Count it even when the new search has no page buttons. Returning only when
+        # pagination existed made a whole results list summarise as 0 skipped.
+        skip_count += 1
+        return True, application_link, tabs_count
     if precaptured_link:
         application_link = precaptured_link
         tabs_count = len(driver.window_handles)
@@ -1729,6 +1953,8 @@ easy_apply_locators = [
     ("in-app apply URL flag", ".//a[contains(@href, 'openSDUIApplyFlow=true')]"),
     ("aria-label", ".//button[contains(@class,'jobs-apply-button') and contains(@aria-label, 'Easy Apply')]"),
     ("button label", ".//button[contains(@class,'jobs-apply-button')][.//span[contains(normalize-space(.), 'Easy Apply')]]"),
+    ("aria-label", ".//button[contains(@aria-label, 'Easy Apply')]"),
+    ("button text", ".//button[contains(normalize-space(.), 'Easy Apply')]"),
 ]
 
 
@@ -1967,7 +2193,15 @@ def apply_to_jobs(search_terms: list[str], *, max_successful: int | None = None,
         if i < term_index:
             continue
         cursor["term_index"] = i
-        driver.get(f"https://www.linkedin.com/jobs/search/?keywords={searchTerm}")
+        driver.get(jobs_search_url(
+            searchTerm,
+            search_location,
+            date_posted,
+            easy_apply=bool(easy_apply_only),
+            experience_level=list(experience_level or []),
+            job_type=list(job_type or []),
+            on_site=list(on_site or []),
+        ))
         print_lg("\n________________________________________________________________________________________________________________________\n")
         print_lg(f'\n>>>> Now searching for "{searchTerm}" <<<<\n\n')
         halted = _blocked_by_security_challenge("LinkedIn", submitted_batch)
@@ -1995,12 +2229,17 @@ def apply_to_jobs(search_terms: list[str], *, max_successful: int | None = None,
                 # Find all job listings in current page
                 buffer(3)
                 job_index = 0
+                extra_scrolls = 0
                 while True:
-                    # LinkedIn virtualises this list: off-screen <li>s aren't in the DOM yet and
+                    # LinkedIn virtualises this list: off-screen cards aren't in the DOM yet and
                     # rendered ones go stale as we scroll, so a single snapshot only ever gets
                     # one screenful. Re-query each time instead of holding that snapshot.
-                    job_listings = driver.find_elements(By.XPATH, "//li[@data-occludable-job-id]")
-                    if job_index >= len(job_listings): break
+                    job_listings = _job_card_elements()
+                    if job_index >= len(job_listings):
+                        if extra_scrolls < 12 and _scroll_for_more_cards(len(job_listings)):
+                            extra_scrolls += 1
+                            continue
+                        break
                     job = job_listings[job_index]
                     job_index += 1
                     if keep_screen_awake: pyautogui.press('shiftright')
@@ -2011,7 +2250,16 @@ def apply_to_jobs(search_terms: list[str], *, max_successful: int | None = None,
                         return halted
                     print_lg("\n-@-\n")
 
-                    job_id,title,company,work_location,work_style,skip = get_job_main_details(job, blacklisted_companies, rejected_jobs)
+                    try:
+                        job_id,title,company,work_location,work_style,skip = get_job_main_details(job, blacklisted_companies, rejected_jobs)
+                    except WebDriverException as card_error:
+                        if session_lost(card_error):
+                            raise
+                        logger.warning("Couldn't read a job card: %s", card_error)
+                        continue
+                    except Exception as card_error:
+                        logger.warning("Couldn't read a job card: %s", card_error)
+                        continue
                     if job_id:
                         if str(job_id) in seen:
                             continue

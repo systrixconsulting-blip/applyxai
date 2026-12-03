@@ -11,7 +11,10 @@ if (-not (Test-Path -LiteralPath $Key)) {
 }
 
 $files = @()
-foreach ($name in @("ApplyXAI-Agent-GUI.exe", "ApplyXAI-Agent.exe", "ApplyXAI-Agent-Setup.exe", "ApplyXAI-Agent-Windows.zip")) {
+foreach ($name in @(
+    "ApplyXAI-Agent-GUI.exe", "ApplyXAI-Agent.exe", "ApplyXAI-Agent-Setup.exe", "ApplyXAI-Agent-Windows.zip",
+    "ApplyXAI-Desktop-Setup.exe", "ApplyXAI-Desktop-Windows.zip"
+)) {
     $p = Join-Path (Join-Path $RepoRoot "dist") $name
     if (Test-Path -LiteralPath $p) { $files += Get-Item -LiteralPath $p }
 }
@@ -26,9 +29,13 @@ if (-not $files.Count) {
 }
 
 Write-Host "Uploading $($files.Count) file(s) to $RemoteDir ..."
-ssh -i $Key -o StrictHostKeyChecking=accept-new $Target "mkdir -p $RemoteDir"
+$SshOpts = @("-i", $Key, "-o", "StrictHostKeyChecking=accept-new", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=120")
+ssh @SshOpts $Target "mkdir -p $RemoteDir"
 foreach ($f in $files) {
     Write-Host "  $($f.Name) ($([math]::Round($f.Length / 1MB, 1)) MB)"
-    scp -i $Key -o StrictHostKeyChecking=accept-new $f.FullName "${Target}:${RemoteDir}/"
+    scp @SshOpts $f.FullName "${Target}:${RemoteDir}/"
+    if ($LASTEXITCODE -ne 0) {
+        throw "scp failed for $($f.Name) (exit $LASTEXITCODE). Remove partial files on server and retry."
+    }
 }
-Write-Host "Done. Candidates can download via /api/automation/desktop-agent/download"
+Write-Host "Done. Candidates download ApplyXAI Desktop via /api/automation/desktop-agent/download (sign in required)."

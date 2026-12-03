@@ -42,6 +42,7 @@ HIDDEN_IMPORTS = [
     "automation.sources.naukri",
     "automation.sources.naukri_links",
     "automation.sources.rotation",
+    "automation.linkedin_cards",
     "automation.linkedin_profile",
     "automation.linkedin_profile.browser",
     "automation.linkedin_profile.sync",
