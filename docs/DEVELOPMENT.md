@@ -15,7 +15,7 @@ The classic panel is unchanged and keeps working; nothing in `backend/` imports 
 ## One-time setup (Windows, PowerShell)
 
 ```powershell
-cd C:\xampp\htdocs\applyxainew
+cd D:\xampp\htdocs\applyxainew
 python -m venv venv                     # skip if venv\ already exists
 venv\Scripts\python -m pip install -r requirements.txt -r backend/requirements.txt -r requirements-dev.txt
 copy .env.example .env                  # optional for development; defaults work without it
@@ -44,7 +44,7 @@ To copy your existing engine history (the CSVs in `all excels/`) into an ApplyXA
 venv\Scripts\python -m backend.app.cli import-history --email you@example.com
 ```
 
-How the SaaS drives the engine (run config, events, pause/stop) is described in `docs/AUTOMATION.md`.
+How the SaaS drives the engine (run config, events, pause/stop) is described in [archive/AUTOMATION.md](./archive/AUTOMATION.md).
 
 ### Desktop agent and background tasks
 
@@ -73,7 +73,7 @@ With the default `PAYMENT_PROVIDER=null`, choosing a plan on the Billing page ac
 
 To try real Razorpay checkout in test mode:
 
-1. In the Razorpay Dashboard (Test Mode), create API keys and a webhook pointing at `https://<public-url>/api/billing/webhook/razorpay` with the `subscription.*` events. Locally, expose port 8000 with a tunnel (for example ngrok) for the webhook; checkout itself works without it.
+1. In the Razorpay Dashboard (Test Mode), create API keys and a webhook pointing at `https://<public-url>/api/billing/webhook/razorpay` with the `subscription.*` events. Locally, expose port 8010 with a tunnel (for example ngrok) for the webhook; checkout itself works without it.
 2. In `.env`: `PAYMENT_PROVIDER=razorpay`, `PAYMENT_KEY_ID=rzp_test_...`, `PAYMENT_SECRET=...`, `PAYMENT_WEBHOOK_SECRET=...`.
 3. Create the plans at Razorpay (once; it stores their IDs in the `plans` table):
 
@@ -132,7 +132,7 @@ npm run build
 Vitest does not need a real browser. Playwright smokes need Chromium (`npx playwright install chromium`) plus a running app and `E2E_EMAIL` / `E2E_PASSWORD`; they skip when those env vars are empty. Optional extras:
 
 - `OPENAI_API_KEY` enables the live AI smoke test.
-- `TEST_POSTGRES_URL` also runs the migration test against PostgreSQL (see `docs/DATABASE.md`).
+- `TEST_POSTGRES_URL` also runs the migration test against PostgreSQL (see [audit/deep_enterprise_audit/12_DATABASE_AND_INTEGRITY.md](./audit/deep_enterprise_audit/12_DATABASE_AND_INTEGRITY.md)).
 
 ## Razorpay payments
 
@@ -163,7 +163,7 @@ With `APP_ENV=production`, the API **refuses to start** unless PostgreSQL, Razor
 | Nginx + TLS | `scripts/nginx/applyxai.conf` + security headers snippet |
 | Backups | `scripts/backup_postgres.sh` (schedule on the host; not in-app) |
 | ClamAV (recommended) | Set `CLAMAV_HOST` / `CLAMAV_PORT` to your `clamd`; resume uploads use INSTREAM scan |
-| Post-deploy smoke | [SITE_AUDIT.md](./SITE_AUDIT.md) curl checklist |
+| Post-deploy smoke | [SITE_AUDIT_COMPARE.md](./SITE_AUDIT_COMPARE.md) curl checklist |
 
 EC2 runbook (Redis limits, backups, Celery beat, ClamAV, verify script): [PRODUCTION_OPS.md](./PRODUCTION_OPS.md).
 
@@ -174,7 +174,7 @@ Full open items: [BACKLOG.md](./BACKLOG.md).
 ## Rules while the migration is in progress
 
 - Keep `python app.py` working after every change, and keep the full test suite green.
-- Don't modify `runAiBot.py` or `modules/` outside the planned engine hooks (`modules/run_hooks.py`; see `docs/AUTOMATION.md`).
+- Don't modify `runAiBot.py` or `modules/` outside the planned engine hooks (`modules/run_hooks.py`; see [archive/AUTOMATION.md](./archive/AUTOMATION.md)).
 - Tests never launch the real engine; they use fakes or a stand-in script that emits the same events.
 - Don't revert `chromedriver.exe` in `modules/open_chrome.py`. It's required on Windows.
 - Never commit `.env`, `user_config.json`, `storage/`, or anything containing credentials.

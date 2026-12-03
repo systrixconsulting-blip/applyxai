@@ -23,6 +23,10 @@ apikeys.py
 .env
 .env.*
 !.env.example
+!.env.dev.example
+deploy/staging.env
+deploy/secrets/*
+!deploy/secrets/README.md
 runs/
 storage/
 *.db
@@ -53,3 +57,13 @@ whatsapp-bridge/.wwebjs_cache/
 user_config.json
 .bot_run.log
 .bot_run.pid
+
+# Local scratch, Celery Beat, Playwright outputs & dev server logs
+.tmp-asar-extract/
+celerybeat-schedule.*
+frontend/test-results/
+playwright-report/
+/backend.log
+/backend.err.log
+/frontend/vite.log
+/frontend/vite.err.log

@@ -1,0 +1,23 @@
+# Phase 15 — Infrastructure baseline audit
+
+**Status:** Inspection complete before implementation.
+**Production readiness:** Not assumed. Live deployment is not authorized.
+
+| Component | Existing implementation | Environment | Security | Risk | Missing requirement | Change | Migration | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| App config | `Settings` in `backend/app/core/config.py`. `APP_ENV` is development, test, or production. | Local `.env` uses SQLite. | Production validator rejects short secrets, SQLite, null payments, insecure cookies, wildcard proxies, memory rate limits. | P1 | Production does not check Redis, CORS `*`, or a live database connection at startup. | Extend the production validator and lifespan. | No | Startup tests. |
+| Database | SQLAlchemy `build_engine`, `pool_pre_ping`. SQLite sets foreign keys and WAL. | Dev SQLite at Alembic `0052`. Disposable Postgres 18 was used in Phases 10.3–14 on port 5433. | Dev database is not production. | P1 | No statement timeout. SQLite cannot replay historical migration `0040`. | Document. Do not edit `0040`. Validate `0052` on disposable Postgres. | No | Postgres report. |
+| Alembic | Revisions `0001` through `0052`. | Dev SQLite upgraded forward only. | Downgrade of the dev database is forbidden. | P0 if misused | Clean-chain proof on an empty database. | Disposable database only. | No historical rewrite. | Upgrade log. |
+| Redis / Celery | `backend/app/worker.py`. Beat recovers browser executions only when `BROWSER_WORKERS_ENABLED` is true. | Redis is configured for rate limits when set. | Flags stay false, so discovery and browser recovery stay idle. | P1 | No production ping. No second queue will be added. | Document current gates. | No | Worker doc and existing tests. |
+| Playwright | Phase 12 runtime. One browser and one context by default. Loopback mock only. | Flag false. | External navigation is rejected. | P2 | Capacity above one context is not a production setting. | Measure without changing defaults. | No | Capacity doc. |
+| Execution | Phase 13 orchestrator and Phase 13.1 events. | Mock confirmation is not `submitted`. | Adapters cannot set status. | P1 if bypassed | Keep the state machine. | No second machine. | No | Existing execution tests. |
+| Destinations | Phase 14 registry. LinkedIn and Naukri rejected. | Flag false. | Unapproved destinations cannot execute. | P1 | Do not enable non-mock methods. | No destination change. | No | Destination tests. |
+| Encryption | Fernet derived from `SECRET_KEY` or `JWT_SECRET`. | Dev key stays in the local env and is not printed. | Ciphertext is not returned by destination APIs. One key only. | P1 | Lost key has no decrypt path. No rotation procedure. | Accept previous secrets for decrypt only. Do not rotate the dev key. | No | Encryption tests. |
+| Sessions | HttpOnly access and refresh cookies. CSRF cookie is readable by the SPA. `SameSite=lax`. Secure in production. | Dev cookies are not Secure. | CSRF middleware checks the header when an auth cookie is present. | P2 | Production must keep Secure cookies. | Already enforced. | No | Config tests. |
+| Tenancy | Hostname middleware and `TENANT_ENFORCEMENT=false`. | Flag false. | Isolation tests exist. Global enforcement stays off. | P1 if enabled blindly | Do not flip the flag. | Re-run isolation tests. | No | Security doc. |
+| Files | Resume bytes in private storage with auth checks and malware-scan tests. | ClamAV host may be empty. | Do not claim a scanner that is not configured. | P2 | Report scanner status. | Diagnostic field only. | No | File tests. |
+| Nginx | `scripts/nginx/applyxai.conf` and security headers. | Not applied to a live host in this phase. | Live DNS and Nginx are out of scope. | P1 | Certificate and proxy proof. | Runbook only. Mark live validation blocked. | No | HTTPS doc. |
+| Docker | `docker-compose.yml` and `backend/Dockerfile` exist. | Not used as the running stack. | Compose must not be treated as production. | P2 | No live deploy. | Document, do not start it. | No | Runbook. |
+| Monitoring | `/api/health` checks the database. Admin execution monitor separates simulated and employer-confirmed counts. | Local API. | Health does not return secrets. | P2 | No Redis, certificate, or backup signal. | Admin diagnostic with booleans only. | No | Monitoring doc. |
+
+P0 means a change in this phase must not downgrade or reset the development database or port 5432. P1 items are production blockers and stay blockers after this phase. P2 items are operational gaps covered by documentation or a non-secret diagnostic.

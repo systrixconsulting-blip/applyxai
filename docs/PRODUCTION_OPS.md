@@ -21,7 +21,7 @@ From Windows (uses the same SSH key as deploy):
 |------|--------|
 | **PostgreSQL** | `DATABASE_URL` points at Postgres; deploy runs `alembic upgrade head` |
 | **Redis** | `REDIS_URL` for Celery; **`RATE_LIMIT_STORAGE_URL=redis://127.0.0.1:6379/1`** (not `memory://`) |
-| **Razorpay** | `PAYMENT_PROVIDER=razorpay` + live keys + webhook → [DEVELOPMENT.md](./DEVELOPMENT.md#payments-razorpay) |
+| **Razorpay** | `PAYMENT_PROVIDER=razorpay` + live keys + webhook → [DEVELOPMENT.md](./DEVELOPMENT.md#razorpay-payments) |
 | **Billing scope** | Razorpay is the live default; Stripe Checkout Sessions work when Admin Payments uses Stripe keys — [BILLING.md](./BILLING.md) |
 | **SMTP (Hostinger)** | [EMAIL.md](./EMAIL.md); sender must be the login mailbox; test from Admin → Email |
 | **Celery + beat** | `applyxai-celery.service` runs `celery … worker --beat` (single instance) |
@@ -29,7 +29,7 @@ From Windows (uses the same SSH key as deploy):
 | **Backups** | Install [systemd timer](./../scripts/systemd/applyxai-backup.timer) or cron example |
 | **ClamAV** | Set `CLAMAV_HOST`/`CLAMAV_PORT` when `clamd` runs; leave unset to skip scanning |
 | **CSP** | Enforced in [applyxai-security-headers.conf](../scripts/nginx/applyxai-security-headers.conf) (Razorpay + Stripe allowed) |
-| **Security sign-off** | Complete [SECURITY_SIGNOFF_TEMPLATE.md](./SECURITY_SIGNOFF_TEMPLATE.md) |
+| **Security sign-off** | Complete [PHASE_2_HUMAN_APPROVAL_PACKET.md](./monetization/PHASE_2_HUMAN_APPROVAL_PACKET.md) (legacy security sign-off template in `git show d2f6d08:docs/SECURITY_SIGNOFF_TEMPLATE.md`) |
 | **Post-deploy** | `BASE_URL=https://applyxai.com ./scripts/smoke_production.sh` |
 
 ## Celery beat and mock interview abandonment
@@ -86,13 +86,13 @@ App code for these items is in-repo. They stay blocked until you configure the h
 | **Razorpay live (#32)** | Live `rzp_live_…` keys + webhook `https://applyxai.com/api/billing/webhook/razorpay` (subscription events). Production rejects test keys. | Admin → Payments → Test API keys, then **Sync plans**. Buy a cheap plan on a test account. |
 | **Stripe Checkout (#31)** | Optional. Stripe publishable + secret + webhook signing secret in Admin Payments (provider = Stripe). Webhook: `/api/billing/webhook/stripe`. | Checkout redirects to Stripe; GST invoice still issues on capture. |
 | **Redis rate limits (#40)** | `RATE_LIMIT_STORAGE_URL=redis://127.0.0.1:6379/1` (not `memory://`) | `scripts/verify_production_ops.sh` |
-| **ClamAV (#36)** | Run `clamd` + `CLAMAV_HOST` / `CLAMAV_PORT`, **or** write a waiver in [SECURITY_SIGNOFF_TEMPLATE.md](./SECURITY_SIGNOFF_TEMPLATE.md) | Upload a resume; logs show scan or skip |
+| **ClamAV (#36)** | Run `clamd` + `CLAMAV_HOST` / `CLAMAV_PORT`, **or** write a waiver in [PHASE_2_HUMAN_APPROVAL_PACKET.md](./monetization/PHASE_2_HUMAN_APPROVAL_PACKET.md) | Upload a resume; logs show scan or skip |
 | **CSP enforce (#37)** | Deploy [applyxai-security-headers.conf](../scripts/nginx/applyxai-security-headers.conf) (enforced CSP, Razorpay + Stripe allowed) | Response header is `Content-Security-Policy`, not Report-Only. Razorpay Checkout still loads. |
 | **PG backups (#34)** | Enable `applyxai-backup.timer`, set S3, **test a restore** | `systemctl list-timers applyxai-backup.timer` |
 | **SPF/DKIM/DMARC (#41)** | DNS for `noreply@applyxai.com` at Hostinger | [EMAIL.md](./EMAIL.md); Admin send-test arrives outside spam |
 | **Authenticode (#22)** | `CSC_LINK` / `CSC_KEY_PASSWORD` then `.\scripts\build_desktop.ps1 -Release` | Signed NSIS; SmartScreen quieter. Unsigned builds still install with a warning. |
 | **RazorpayX (#33)** | `RAZORPAYX_ACCOUNT_NUMBER` (+ keys if not reusing Razorpay). Else keep **Mark paid** after a bank transfer id. | Admin → Partners → Pay now |
 | **WhatsApp Cloud (#67)** | Meta WABA: `WHATSAPP_CLOUD_TOKEN`, `WHATSAPP_CLOUD_PHONE_NUMBER_ID`, verify token, app secret. Admin WhatsApp provider = Cloud. | Inbound webhook `/api/internal/outreach/whatsapp-cloud`. Bridge stays for local/dev. |
-| **Security sign-off (#17/#43)** | Human fills [SECURITY_SIGNOFF_TEMPLATE.md](./SECURITY_SIGNOFF_TEMPLATE.md) | Dated owner + evidence links |
+| **Security sign-off (#17/#43)** | Human fills [PHASE_2_HUMAN_APPROVAL_PACKET.md](./monetization/PHASE_2_HUMAN_APPROVAL_PACKET.md) | Dated owner + evidence links |
 
 Campus **institute_managed** billing stays institute-pays (by design). Candidate `/r/` codes (`C…`) are separate from partner campus codes.
