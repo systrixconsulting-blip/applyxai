@@ -52,3 +52,6 @@ Earlier Phase 0 reports may exist in git history; monetization operational docs 
 | [`RELEASE_VERSION.md`](./RELEASE_VERSION.md) & [`INSTALLER.md`](./INSTALLER.md) | Versioning (`VERSION`) and Windows installer instructions |
 | [`legal.md`](./legal.md) & [`contributor-consent/contributors.md`](./contributor-consent/contributors.md) | Legal disclaimer and Aug 2026 AGPL-3.0 -> MIT provenance |
 | [`archive/README.md`](./archive/README.md) | Historical audits, legacy CLI configuration guides, and deletion index |
+| [`audit/PHASE17_1_FINAL_GIT_CLOSURE.md`](./audit/PHASE17_1_FINAL_GIT_CLOSURE.md) | Phase 17.1 Option B1 documentation reconciliation & local Git closure |
+| [`audit/PHASE17_2_FINAL_CLOSURE.md`](./audit/PHASE17_2_FINAL_CLOSURE.md) | Phase 17.2 infrastructure parity, Playwright/E2E, and regression closure |
+| [`planning/PHASE17_3_EXECUTION_PLAN.md`](./planning/PHASE17_3_EXECUTION_PLAN.md) | Phase 17.3 container runtime validation & staging hardening plan (planning only) |

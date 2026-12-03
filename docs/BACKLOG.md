@@ -1,7 +1,7 @@
 # Master plan implementation backlog
 
 **Source:** [`MASTER_PLAN_TRACEABILITY.md`](./MASTER_PLAN_TRACEABILITY.md) · **Waves:** [`MASTER_PROJECT_PLAN.md`](./MASTER_PROJECT_PLAN.md) §11 + plan Wave 0–4  
-**Repo:** `d2f6d08` · Phase 2 **BLOCKED** until Form F
+**Repo:** `socialapp` (Phase 17.1 closure `5952f72`, Alembic `0052`) · Phase 2 **BLOCKED** until Form F
 
 ---
 
@@ -9,14 +9,14 @@
 
 | ID | Action | Owner | Status |
 |----|--------|-------|--------|
-| W0-01 | Classify dirty paths (105 on 2026-11-07; 389 expanded / 321 collapsed pre-M17.1); protect unrelated work | Engineering | **IN_REVIEW** — backed up & verified on `D:\backups\applyxainew\phase17_1_pre_remediation_20261203`; slices in [`planning/PHASE17_1_COMMIT_APPROVAL_PACKET.md`](./planning/PHASE17_1_COMMIT_APPROVAL_PACKET.md) (owner commit approval pending) |
-| W0-02 | Track `docs/` + monetization in git (no destructive git ops) | Engineering | **IN_REVIEW** — 47 deletions audited in [`audit/PHASE17_1_GIT_RECONCILIATION.md`](./audit/PHASE17_1_GIT_RECONCILIATION.md); awaiting owner approval |
+| W0-01 | Classify dirty paths (400 expanded / 326 collapsed pre-closure); protect unrelated work | Engineering | **Done** (2026-12-03) — `D:\backups\applyxainew\phase17_1_pre_remediation_20261203` (320/320) + checkpoint (327/327); reconciled in local commits `c6497d6`, `2b78eda`, `2ec9c9e` ([`audit/PHASE17_1_FINAL_GIT_CLOSURE.md`](./audit/PHASE17_1_FINAL_GIT_CLOSURE.md)) |
+| W0-02 | Track `docs/` + monetization in git (no destructive git ops) | Engineering | **Done** (2026-12-03) — Option B1 completed (12 restored, 15 archived under `docs/archive/`, 20 superseded deletions accepted, 22 scratch items removed) |
 | W0-03 | Add master plan + traceability to authoritative index | Done | [`docs/README.md`](./README.md) |
-| W0-04 | Complete Form E in approval packet | Engineering | **Guide:** [`COMMIT_SLICES.md`](./COMMIT_SLICES.md) · [`planning/PHASE17_1_COMMIT_APPROVAL_PACKET.md`](./planning/PHASE17_1_COMMIT_APPROVAL_PACKET.md) |
-| W0-05 | Provision `TEST_POSTGRES_URL` disposable DB; run migration matrix | Engineering | OPEN (blocked locally; M17.2) |
+| W0-04 | Complete Form E in approval packet | Engineering | **Done** (2026-12-03) — Wave A + Wave B+C committed locally; no remote push |
+| W0-05 | Provision `TEST_POSTGRES_URL` disposable DB; run migration matrix | Engineering / Owner | **BLOCKED (Host BIOS VT-x + WSL2)** — `docker-compose.dev.yml`, `postgres_safety.py` (13/13), and `backend/docker/dev-postgres-init.sh` ready; live PG `5435` startup awaiting Intel VT-x BIOS enable + `wsl --update` + `D:\Docker\data` ([`audit/PHASE17_2_POSTGRES_VALIDATION.md`](./audit/PHASE17_2_POSTGRES_VALIDATION.md)) |
 | W0-06 | LoginPage vitest: fix a11y label or waive with exception | Engineering | **Done** (2026-11-07; re-verified 166/166 Vitest pass 2026-12-03) |
 | W0-07 | Document SQLite 0040 chain failure disposition (no migration rewrite) | Engineering | Done in gate docs (verified in `test_migrations.py`) |
-| W0-08 | Phase 17.1 test reliability remediation (refresh cookie jar, Playwright loop/UTF-8 cleanup, Docker CLI guard, domain challenge tiebreaker) | Engineering | **Done** (2026-12-03) — `backend/tests` 745 passed / 7 env-gated skipped; `tests` 394 passed / 1 skipped; `frontend` 166 passed + typecheck 0; `desktop` tsc 0 ([`audit/PHASE17_1_WORKSPACE_AND_TEST_RELIABILITY.md`](./audit/PHASE17_1_WORKSPACE_AND_TEST_RELIABILITY.md)) |
+| W0-08 | Phase 17.1 & 17.2 test/runtime validation (Chromium on `D:\Playwright\applyxainew`, Redis/Celery isolation, E2E) | Engineering | **Done (Local Non-Docker)** (2026-12-03) — `backend/tests` 771 passed / 2 PG-blocked skipped (0 Chromium skips; `test_playwright_runtime.py` 15/15); `tests` 394 passed / 1 skipped; `frontend` Vitest 166 + E2E 2 + typecheck 0; `desktop` tsc 0; Compose static 18/18 ([`audit/PHASE17_2_FINAL_CLOSURE.md`](./audit/PHASE17_2_FINAL_CLOSURE.md)) |
 
 Handoff: [`WAVE0_GOVERNANCE_HANDOFF.md`](./WAVE0_GOVERNANCE_HANDOFF.md)
 

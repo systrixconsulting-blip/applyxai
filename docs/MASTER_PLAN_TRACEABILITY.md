@@ -1,7 +1,7 @@
 # Master plan traceability matrix
 
-**Baseline:** [`MASTER_PROJECT_PLAN.md`](./MASTER_PROJECT_PLAN.md) (v1.0, extracted 2026-11-07)  
-**Repository:** `socialapp` @ `d2f6d08c10c18213483b24e3ab7d46775bfbffc0` · Alembic **0041**  
+**Baseline:** [`MASTER_PROJECT_PLAN.md`](./MASTER_PROJECT_PLAN.md) (v1.0, extracted 2026-11-07)
+**Repository:** `socialapp` @ `5952f72` (Phase 17.1 closure; Phase 17.2 validated locally) · Alembic **0052**
 **Legend:** `COMPLETE` | `PARTIAL` | `NOT_STARTED` | `BLOCKED` | `N/A`
 
 Monetization gates: [`monetization/PHASE_2_GATE_CLOSURE_REVIEW.md`](./monetization/PHASE_2_GATE_CLOSURE_REVIEW.md) · Decisions: [`monetization/OPEN_DECISIONS.md`](./monetization/OPEN_DECISIONS.md)
@@ -12,15 +12,15 @@ Monetization gates: [`monetization/PHASE_2_GATE_CLOSURE_REVIEW.md`](./monetizati
 
 | MP-ID | Stage | Status | Repo / doc evidence | Tests | Depends | Next action |
 |-------|-------|--------|---------------------|-------|---------|-------------|
-| MP-S0 | Stage 0 — governance & repo baseline | **PARTIAL** | Pre-M17.1 389 expanded / 321 collapsed paths backed up on D:; 47 deleted docs audited; commit slices ready for owner approval (`PHASE17_1_COMMIT_APPROVAL_PACKET.md`) | Backend 745 pass / 7 env-skip; engine 394 pass / 1 skip; Vitest 166 pass | — | Owner sign-off on [`planning/PHASE17_1_COMMIT_APPROVAL_PACKET.md`](./planning/PHASE17_1_COMMIT_APPROVAL_PACKET.md) |
-| MP-S1 | Stage 1 — Monetization Ph1 acceptance | **PARTIAL** | Ph1 in tree; acceptance **pending** | Backend 745 pass (incl. `test_monetization_phase1`) | Form A | Human approval packet |
+| MP-S0 | Stage 0 — governance & repo baseline | **COMPLETE** | Backups 320/320 & 327/327 verified; Option B1 docs reconciled; 22 scratch cleaned; local commits `c6497d6`, `2b78eda`, `2ec9c9e`, `5952f72` ([`audit/PHASE17_1_FINAL_GIT_CLOSURE.md`](./audit/PHASE17_1_FINAL_GIT_CLOSURE.md)) | Backend 771 pass / 2 PG-blocked skip; engine 394 pass / 1 skip; Vitest 166 + E2E 2 pass | — | Owner VT-x/WSL2 action for live Docker parity |
+| MP-S1 | Stage 1 — Monetization Ph1 acceptance | **PARTIAL** | Ph1 in tree; acceptance **pending** | Backend 771 pass (incl. `test_monetization_phase1`) | Form A | Human approval packet |
 | MP-S2 | Stage 2 — Monetization Ph2 checkout | **BLOCKED** | No `orders` domain | — | Form F, gates 1–9 | NO-GO |
 | MP-S3 | Stage 3 — Financial integrity / prod $ | **NOT_STARTED** | No ledger/refund engine | — | MP-S2, OD-12 | Later GO |
-| MP-S4 | Stage 4 — Career platform foundation | **PARTIAL** | Candidate app, jobs, applications, profile, domain challenge tiebreaker fixed | Many `test_*` pass (incl. `test_admin_domains`) | MP-S1 optional | Per MP §7 backlog |
+| MP-S4 | Stage 4 — Career platform foundation | **PARTIAL** | Candidate app, jobs, applications, profile, domain challenge tiebreaker fixed | Many `test_*` pass (incl. `test_admin_domains` 35/35) | MP-S1 optional | Per MP §7 backlog |
 | MP-S5 | Stage 5 — AI Career Manager / workforce | **NOT_STARTED** | AI services exist; no worker registry | Partial AI tests | Governance §6 | Design |
-| MP-S6 | Stage 6 — Application/interview/learning | **PARTIAL** | Resumes, mock/live interview, automation, Playwright driver cleanup hardened | `test_playwright_runtime` mocked + static pass (4 browser-launch env-skipped) | — | M17.2 Chromium + E2E |
+| MP-S6 | Stage 6 — Application/interview/learning | **PARTIAL** | Resumes, mock/live interview, automation, Chromium `1255`/`1248` cached on `D:\Playwright\applyxainew` | `test_playwright_runtime` **15/15 pass (0 skips)**; E2E 2/2 pass | — | Staging container runtime check (M17.3) |
 | MP-S7 | Stage 7 — Growth / CRM / revenue ops | **PARTIAL** | Institute outreach, partner, referrals | `test_institute_partner` | OD-18 | CRM unify open |
-| MP-S8 | Stage 8 — Stabilization / GA | **NOT_STARTED** | Staging compose static tests pass; runtime Docker/PG/Chromium pending | Vitest 166 pass; backend 745 pass / 7 env-skip | All prior | SRE program (M17.2–M17.7) |
+| MP-S8 | Stage 8 — Stabilization / GA | **PARTIAL** | Compose `dev` + `staging` configs pass (18/18); Redis/PG isolation guards in tree; live Docker Engine blocked by BIOS VT-x + WSL2 kernel | Backend 771 pass / 2 PG skip; Compose 18/18; E2E 2/2 | All prior | BIOS VT-x + `wsl --update` → live PG/Redis → M17.3 ([`planning/PHASE17_3_EXECUTION_PLAN.md`](./planning/PHASE17_3_EXECUTION_PLAN.md)) |
 
 ---
 
