@@ -39,12 +39,25 @@ _PLATFORM_ROW_CACHE: tuple[float, Any] | None = None
 _PLATFORM_ROW_TTL_SEC = 3.0
 
 
-def _fernet() -> Fernet | None:
-    secret = settings.SECRET_KEY or settings.JWT_SECRET
-    if len(secret) < 32:
+def _fernet_from(secret: str) -> Fernet | None:
+    if len(secret or "") < 32:
         return None
     key = base64.urlsafe_b64encode(hashlib.sha256(secret.encode()).digest())
     return Fernet(key)
+
+
+def _fernet() -> Fernet | None:
+    return _fernet_from(settings.SECRET_KEY or settings.JWT_SECRET)
+
+
+def _decryptors() -> list[Fernet]:
+    current = _fernet()
+    keys = [current] if current is not None else []
+    for secret in (settings.FERNET_PREVIOUS_SECRETS or "").split(","):
+        previous = _fernet_from(secret.strip())
+        if previous is not None:
+            keys.append(previous)
+    return keys
 
 
 def encrypt_secret(value: str) -> str:
@@ -55,14 +68,16 @@ def encrypt_secret(value: str) -> str:
 
 
 def decrypt_secret(value: str) -> str:
-    f = _fernet()
-    if f is None:
+    keys = _decryptors()
+    if not keys:
         return ""
-    try:
-        return f.decrypt(value.encode()).decode()
-    except InvalidToken:
-        logger.warning("Could not decrypt stored SMTP password")
-        return ""
+    for fernet in keys:
+        try:
+            return fernet.decrypt(value.encode()).decode()
+        except InvalidToken:
+            continue
+    logger.warning("Could not decrypt a stored secret")
+    return ""
 
 
 def _deep_merge(base: dict, overlay: dict) -> dict:

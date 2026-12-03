@@ -2,10 +2,11 @@
 
 from datetime import datetime, timedelta, timezone
 
+from fastapi.testclient import TestClient
 from sqlalchemy import select, update
 
 from backend.app.core.cookies import ACCESS_COOKIE, CSRF_COOKIE, REFRESH_COOKIE
-from backend.app.models import AuthToken, TokenPurpose, User, UserProfile
+from backend.app.models import AgentDevice, AuthToken, TokenPurpose, User, UserProfile
 from backend.tests.conftest import PASSWORD, csrf_headers
 
 
@@ -15,6 +16,12 @@ def _register(api, email="alice@example.com", password=PASSWORD, **extra):
 
 def _login(api, email="alice@example.com", password=PASSWORD):
     return api.post("/api/auth/login", json={"email": email, "password": password})
+
+
+def _replace_cookie(client, name: str, value: str, *, path: str = "/") -> None:
+    """Replace any existing cookie of `name` across all jar domains (e.g. testserver.local)."""
+    client.cookies.delete(name)
+    client.cookies.set(name, value, path=path)
 
 
 def test_accounts_on_internal_domains_can_log_in_but_not_register(api, db):
@@ -159,8 +166,8 @@ def test_logout_ends_session(make_user):
     refresh_cookie = api.cookies.get(REFRESH_COOKIE)
     assert api.post("/api/auth/logout", headers=csrf_headers(api)).status_code == 200
     assert api.get("/api/auth/me").status_code == 401
-    api.cookies.set(REFRESH_COOKIE, refresh_cookie, path="/api/auth")
-    api.cookies.set(CSRF_COOKIE, "x")
+    _replace_cookie(api, REFRESH_COOKIE, refresh_cookie, path="/api/auth")
+    _replace_cookie(api, CSRF_COOKIE, "x")
     assert api.post("/api/auth/refresh", headers={"X-CSRF-Token": "x"}).status_code == 401
 
 
@@ -182,22 +189,124 @@ def test_reused_refresh_token_revokes_every_session(api, db, make_user):
                .values(used_at=datetime.now(timezone.utc) - timedelta(minutes=1)))
     db.commit()
     legit_access = api.cookies.get(ACCESS_COOKIE)
+    legit_refresh = api.cookies.get(REFRESH_COOKIE)
 
-    api.cookies.set(REFRESH_COOKIE, stolen, path="/api/auth")
+    _replace_cookie(api, REFRESH_COOKIE, stolen, path="/api/auth")
+    refresh_jars = [c for c in api.cookies.jar if c.name == REFRESH_COOKIE]
+    assert len(refresh_jars) == 1 and refresh_jars[0].value == stolen
+    outgoing = api.build_request("POST", "/api/auth/refresh", headers=csrf_headers(api))
+    refresh_pairs = [
+        part.strip().split("=", 1)[1]
+        for part in outgoing.headers.get("cookie", "").split(";")
+        if part.strip().startswith(REFRESH_COOKIE + "=")
+    ]
+    assert refresh_pairs == [stolen]
+
     assert api.post("/api/auth/refresh", headers=csrf_headers(api)).status_code == 401
 
-    api.cookies.set(ACCESS_COOKIE, legit_access, path="/api")
+    _replace_cookie(api, ACCESS_COOKIE, legit_access, path="/api")
     assert api.get("/api/auth/me").status_code == 401           # token_version bumped
+    _replace_cookie(api, REFRESH_COOKIE, legit_refresh, path="/api/auth")
+    _replace_cookie(api, CSRF_COOKIE, "x")
+    assert api.post("/api/auth/refresh", headers={"X-CSRF-Token": "x"}).status_code == 401
     live = db.scalars(select(AuthToken).where(AuthToken.purpose == TokenPurpose.REFRESH,
                                               AuthToken.used_at.is_(None))).all()
     assert live == []
+
+
+def test_reused_refresh_token_from_separate_client_isolates_unrelated_users(app, db, make_user):
+    alice_client = make_user("alice@example.com", client=TestClient(app, raise_server_exceptions=False))
+    bob_client = make_user("bob@example.com", client=TestClient(app, raise_server_exceptions=False))
+    alice = db.scalar(select(User).where(User.email == "alice@example.com"))
+    bob = db.scalar(select(User).where(User.email == "bob@example.com"))
+    db.add_all([
+        AgentDevice(user_id=alice.id, name="alice-pc", token_hash="alice-device-hash"),
+        AgentDevice(user_id=bob.id, name="bob-pc", token_hash="bob-device-hash"),
+    ])
+    db.commit()
+
+    stolen_alice = alice_client.cookies.get(REFRESH_COOKIE)
+    assert alice_client.post("/api/auth/refresh", headers=csrf_headers(alice_client)).status_code == 200
+    db.execute(update(AuthToken).where(AuthToken.user_id == alice.id, AuthToken.used_at.is_not(None))
+               .values(used_at=datetime.now(timezone.utc) - timedelta(minutes=1)))
+    db.commit()
+
+    attacker = TestClient(app, raise_server_exceptions=False)
+    attacker.cookies.set(REFRESH_COOKIE, stolen_alice, path="/api/auth")
+    attacker.cookies.set(CSRF_COOKIE, "attacker-csrf")
+    replay = attacker.post("/api/auth/refresh", headers={"X-CSRF-Token": "attacker-csrf"})
+    assert replay.status_code == 401
+    assert replay.json()["error"]["code"] == "SESSION_EXPIRED"
+
+    # Alice's active access, rotated refresh token, and paired device are all revoked.
+    assert alice_client.get("/api/auth/me").status_code == 401
+    assert alice_client.post("/api/auth/refresh", headers=csrf_headers(alice_client)).status_code == 401
+    db.expire_all()
+    alice_device = db.scalar(select(AgentDevice).where(AgentDevice.user_id == alice.id))
+    assert alice_device.revoked_at is not None
+
+    # Bob's sessions, refresh rotation, and paired device remain intact.
+    assert bob_client.get("/api/auth/me").status_code == 200
+    bob_refresh = bob_client.post("/api/auth/refresh", headers=csrf_headers(bob_client))
+    assert bob_refresh.status_code == 200
+    assert bob_client.get("/api/auth/me").status_code == 200
+    bob_device = db.scalar(select(AgentDevice).where(AgentDevice.user_id == bob.id))
+    assert bob_device.revoked_at is None
+
+
+def test_expired_refresh_token_is_rejected(api, db, make_user):
+    make_user()
+    db.execute(update(AuthToken).where(AuthToken.purpose == TokenPurpose.REFRESH)
+               .values(expires_at=datetime.now(timezone.utc) - timedelta(seconds=1)))
+    db.commit()
+    resp = api.post("/api/auth/refresh", headers=csrf_headers(api))
+    assert resp.status_code == 401
+    assert resp.json()["error"]["code"] == "SESSION_EXPIRED"
+    assert api.get("/api/auth/me").status_code == 401
+
+
+def test_malformed_and_missing_refresh_tokens_are_rejected(api, make_user):
+    make_user()
+    client_no_refresh = TestClient(api.app, raise_server_exceptions=False)
+    client_no_refresh.cookies.set(CSRF_COOKIE, "x")
+    assert client_no_refresh.post("/api/auth/refresh", headers={"X-CSRF-Token": "x"}).status_code == 401
+
+    for bad_token in ("", "malformed", "eyJhbGciOiJIUzI1NiJ9.bad.sig", "x" * 200):
+        client = TestClient(api.app, raise_server_exceptions=False)
+        client.cookies.set(REFRESH_COOKIE, bad_token, path="/api/auth")
+        client.cookies.set(CSRF_COOKIE, "x")
+        resp = client.post("/api/auth/refresh", headers={"X-CSRF-Token": "x"})
+        assert resp.status_code == 401
+        assert resp.json()["error"]["code"] == "SESSION_EXPIRED"
+        _replace_cookie(client, ACCESS_COOKIE, bad_token or "bad.jwt.value", path="/api")
+        assert client.get("/api/auth/me").status_code == 401
+
+    # Unauthenticated malformed attempts do not revoke Alice's active session.
+    assert api.get("/api/auth/me").status_code == 200
+
+
+def test_refresh_cookie_security_attributes_preserved(make_user):
+    api = make_user()
+    resp = api.post("/api/auth/refresh", headers=csrf_headers(api))
+    assert resp.status_code == 200
+    headers = resp.headers.get_list("set-cookie")
+    access_line = next(c for c in headers if c.startswith(ACCESS_COOKIE + "="))
+    refresh_line = next(c for c in headers if c.startswith(REFRESH_COOKIE + "="))
+    csrf_line = next(c for c in headers if c.startswith(CSRF_COOKIE + "="))
+
+    assert "HttpOnly" in access_line and "SameSite=lax" in access_line and "Path=/api" in access_line
+    assert "Domain=" not in access_line
+    assert "HttpOnly" in refresh_line and "SameSite=lax" in refresh_line and "Path=/api/auth" in refresh_line
+    assert "Domain=" not in refresh_line
+    assert "HttpOnly" not in csrf_line and "SameSite=lax" in csrf_line and "Path=/" in csrf_line
+    assert "Domain=" not in csrf_line
 
 
 def test_logout_all_invalidates_existing_access_tokens(make_user):
     api = make_user()
     access = api.cookies.get(ACCESS_COOKIE)
     assert api.post("/api/auth/logout-all", headers=csrf_headers(api)).status_code == 200
-    api.cookies.set(ACCESS_COOKIE, access, path="/api")
+    _replace_cookie(api, ACCESS_COOKIE, access, path="/api")
     assert api.get("/api/auth/me").status_code == 401
 
 
@@ -219,7 +328,7 @@ def test_password_reset_flow_ends_sessions_and_changes_password(api, make_user, 
     resp = api.post("/api/auth/reset-password", json={"token": token, "new_password": "brand new passphrase"})
     assert resp.status_code == 200
 
-    api.cookies.set(ACCESS_COOKIE, old_access, path="/api")
+    _replace_cookie(api, ACCESS_COOKIE, old_access, path="/api")
     assert api.get("/api/auth/me").status_code == 401           # old sessions are dead
     assert _login(api).status_code == 401                        # old password is dead
     assert _login(api, password="brand new passphrase").status_code == 200

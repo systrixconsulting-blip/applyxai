@@ -136,3 +136,114 @@ class InterviewType(str, enum.Enum):
     TECHNICAL = "technical"
     HR = "hr"
     MIXED = "mixed"
+
+
+class ProductStatus(str, enum.Enum):
+    DRAFT = "draft"
+    ACTIVE = "active"
+    ARCHIVED = "archived"
+
+
+class ProductPriceStatus(str, enum.Enum):
+    DRAFT = "draft"
+    APPROVED = "approved"
+    PUBLISHED = "published"
+
+
+class PriceBookStatus(str, enum.Enum):
+    DRAFT = "draft"
+    ACTIVE = "active"
+    ARCHIVED = "archived"
+
+
+class EntitlementStatus(str, enum.Enum):
+    PENDING = "pending"
+    ACTIVE = "active"
+    EXPIRED = "expired"
+    REVOKED = "revoked"
+
+
+class StaffMemberRole(str, enum.Enum):
+    INTERNAL_AGENT = "internal_agent"
+    INTERNAL_AGENT_LEAD = "internal_agent_lead"
+    INTERNAL_OPS = "internal_ops"
+
+
+class StaffMemberStatus(str, enum.Enum):
+    ACTIVE = "active"
+    SUSPENDED = "suspended"
+
+
+class StaffAssignmentStatus(str, enum.Enum):
+    ACTIVE = "active"
+    REVOKED = "revoked"
+
+
+class StaffAssignmentScope(str, enum.Enum):
+    SUPPORT = "support"
+    PLACEMENT = "placement"
+    BILLING_INQUIRY = "billing_inquiry"
+
+
+class DomainType(str, enum.Enum):
+    """Accepted architecture: custom apex and custom subdomain stay distinct."""
+
+    PLATFORM_SUBDOMAIN = "platform_subdomain"
+    CUSTOM_APEX = "custom_apex"
+    CUSTOM_SUBDOMAIN = "custom_subdomain"
+
+
+class DomainVerificationStatus(str, enum.Enum):
+    NOT_REQUIRED = "not_required"
+    PENDING = "pending"
+    VERIFICATION_PENDING = "verification_pending"
+    VERIFIED = "verified"
+    EXPIRED = "expired"
+    FAILED = "failed"
+    REVOKED = "revoked"
+
+
+class DomainRoutingStatus(str, enum.Enum):
+    NOT_CONFIGURED = "not_configured"
+    PENDING = "pending"
+    READY = "ready"
+    FAILED = "failed"
+    SUSPENDED = "suspended"
+
+
+class DomainSslStatus(str, enum.Enum):
+    NOT_REQUIRED = "not_required"
+    PENDING = "pending"
+    PROVISIONING = "provisioning"
+    ACTIVE = "active"
+    RENEWAL_PENDING = "renewal_pending"
+    FAILED = "failed"
+    EXPIRED = "expired"
+    REVOKED = "revoked"
+
+
+class DomainChallengeType(str, enum.Enum):
+    DNS_TXT = "dns_txt"
+
+
+class DomainChallengeStatus(str, enum.Enum):
+    PENDING = "pending"
+    CONSUMED = "consumed"
+    EXPIRED = "expired"
+    REVOKED = "revoked"
+
+
+class DomainEventType(str, enum.Enum):
+    CREATED = "created"
+    VERIFICATION_REQUESTED = "verification_requested"
+    VERIFICATION_SUCCEEDED = "verification_succeeded"
+    VERIFICATION_FAILED = "verification_failed"
+    ACTIVATED = "activated"
+    PRIMARY_SET = "primary_set"
+    PRIMARY_CLEARED = "primary_cleared"
+    SUSPENDED = "suspended"
+    REINSTATED = "reinstated"
+    REMOVED = "removed"
+    COOLDOWN_STARTED = "cooldown_started"
+    COOLDOWN_RELEASED = "cooldown_released"
+    WAIVER = "waiver"

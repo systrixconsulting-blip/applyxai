@@ -97,7 +97,9 @@ class UserOut(BaseModel):
     is_admin: bool
     created_at: datetime
     last_login_at: datetime | None
-    workspace: Literal["app", "admin", "institute", "partner"] = "app"
+    workspace: Literal["app", "admin", "institute", "partner", "internal_agent"] = "app"
+    staff_role: str | None = None
+    staff_permissions: list[str] = Field(default_factory=list)
     institute_id: uuid.UUID | None = None
     partner_id: uuid.UUID | None = None
     institute_status: str | None = None

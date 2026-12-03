@@ -23,6 +23,8 @@ const APP_NAV = [
   { to: "/app", label: "Dashboard", icon: LayoutDashboard, end: true },
   { to: "/app/jobs", label: "Jobs", icon: Briefcase },
   { to: "/app/applications", label: "Applications", icon: ListChecks },
+  { to: "/app/preparations", label: "Preparation", icon: FileText },
+  { to: "/app/executions", label: "Submission authorization", icon: FileText },
   { to: "/app/mock-interview", label: "Mock interview", icon: Mic },
   { to: "/app/live-interviews", label: "Live interviews", icon: Headphones },
   { to: "/app/support", label: "Support", icon: MessageCircle },
@@ -32,28 +34,33 @@ const APP_NAV = [
   { to: "/app/questions", label: "Custom Questions", icon: SlidersHorizontal },
   { to: "/app/settings/automation", label: "Automation Settings", icon: Settings2 },
   { to: "/app/billing", label: "Billing", icon: CreditCard },
+  { to: "/app/catalogue", label: "Services catalogue", icon: Package },
   { to: "/app/payment-history", label: "Payment history", icon: Receipt },
   { to: "/app/settings", label: "Settings", icon: Settings },
 ];
 
 const ADMIN_NAV = [
-  { to: "/admin", label: "Overview", icon: LayoutDashboard, end: true },
-  { to: "/admin/users", label: "Users", icon: Users },
-  { to: "/admin/institutes", label: "Institutes", icon: Building2 },
-  { to: "/admin/outreach/scrape", label: "Outreach scrape", icon: Search },
-  { to: "/admin/outreach/leads", label: "Outreach leads", icon: Users },
-  { to: "/admin/outreach/chat", label: "WhatsApp chat", icon: MessageSquare },
-  { to: "/admin/outreach/templates", label: "Outreach templates", icon: FileText },
-  { to: "/admin/outreach/whatsapp", label: "Outreach WhatsApp", icon: QrCode },
-  { to: "/admin/partners", label: "Partners", icon: Handshake },
-  { to: "/admin/subscriptions", label: "Subscriptions", icon: Receipt },
-  { to: "/admin/payments", label: "Payment history", icon: Wallet },
-  { to: "/admin/runs", label: "Automation runs", icon: Bot },
-  { to: "/admin/applications", label: "Applications", icon: ListChecks },
-  { to: "/admin/companies", label: "Companies", icon: Building },
-  { to: "/admin/plans", label: "Plans", icon: Package },
-  { to: "/admin/support", label: "Support", icon: MessageCircle },
-  { to: "/admin/system", label: "Settings", icon: ServerCog },
+  { to: "/admin", label: "Overview", icon: LayoutDashboard, end: true, group: "Dashboard" },
+  { to: "/admin/users", label: "Users", icon: Users, group: "Directory" },
+  { to: "/admin/institutes", label: "Institutes", icon: Building2, group: "Directory" },
+  { to: "/admin/partners", label: "Partners", icon: Handshake, group: "Directory" },
+  { to: "/admin/outreach/scrape", label: "Scrape jobs", icon: Search, group: "Outreach" },
+  { to: "/admin/outreach/leads", label: "Leads", icon: Users, group: "Outreach" },
+  { to: "/admin/outreach/chat", label: "WhatsApp chat", icon: MessageSquare, group: "Outreach" },
+  { to: "/admin/outreach/templates", label: "Message templates", icon: FileText, group: "Outreach" },
+  { to: "/admin/outreach/whatsapp", label: "WhatsApp connect", icon: QrCode, group: "Outreach" },
+  { to: "/admin/plans", label: "Plans", icon: Package, group: "Billing" },
+  { to: "/admin/subscriptions", label: "Subscriptions", icon: Receipt, group: "Billing" },
+  { to: "/admin/payments", label: "Payment history", icon: Wallet, group: "Billing" },
+  { to: "/admin/catalogue", label: "Product catalogue", icon: Package, group: "Monetization" },
+  { to: "/admin/staff", label: "Internal staff", icon: Shield, group: "Monetization" },
+  { to: "/admin/runs", label: "Automation runs", icon: Bot, group: "Candidate operations" },
+  { to: "/admin/applications", label: "Applications", icon: ListChecks, group: "Candidate operations" },
+  { to: "/admin/preparations", label: "Preparation monitor", icon: FileText, group: "Candidate operations" },
+  { to: "/admin/executions", label: "Execution monitor", icon: FileText, group: "Candidate operations" },
+  { to: "/admin/companies", label: "Companies", icon: Building, group: "Candidate operations" },
+  { to: "/admin/support", label: "Support", icon: MessageCircle, group: "Platform" },
+  { to: "/admin/system", label: "Settings", icon: ServerCog, group: "Platform" },
 ];
 
 const INSTITUTE_NAV = [
@@ -65,6 +72,13 @@ const INSTITUTE_NAV = [
   { to: "/institute/reports", label: "Reports", icon: ListChecks, group: "Campus" },
   { to: "/institute/profile", label: "Profile", icon: UserRound, group: "Account" },
   { to: "/institute/settings", label: "Settings", icon: Settings, group: "Account" },
+];
+
+const INTERNAL_NAV = [
+  { to: "/internal", label: "Dashboard", icon: LayoutDashboard, end: true },
+  { to: "/internal/candidates", label: "Assigned candidates", icon: Users },
+  { to: "/internal/preparations", label: "Application reviews", icon: ListChecks },
+  { to: "/internal/executions", label: "Execution queue", icon: ListChecks },
 ];
 
 const PARTNER_NAV = [
@@ -82,7 +96,7 @@ const PARTNER_NAV = [
   { to: "/partner/settings", label: "Settings", icon: Settings },
 ];
 
-type Variant = "app" | "admin" | "institute" | "partner";
+type Variant = "app" | "admin" | "institute" | "partner" | "internal";
 
 type NavItem = {
   to: string;
@@ -94,6 +108,7 @@ type NavItem = {
 
 function navFor(variant: Variant): NavItem[] {
   if (variant === "admin") return ADMIN_NAV;
+  if (variant === "internal") return INTERNAL_NAV;
   if (variant === "institute") return INSTITUTE_NAV;
   if (variant === "partner") return PARTNER_NAV;
   return APP_NAV;
@@ -117,7 +132,7 @@ function SidebarNav({ variant, onNavigate }: { variant: Variant; onNavigate?: ()
   }
   let lastGroup = "";
   return (
-    <nav className="flex flex-1 flex-col gap-0.5 px-3 py-4" aria-label="Main">
+    <nav className="flex flex-col gap-0.5 px-3 py-4" aria-label="Main">
       {items.map(({ to, label, icon: Icon, end, group }) => {
         const showGroup = Boolean(group && group !== lastGroup);
         const firstGroup = showGroup && !lastGroup;
@@ -176,10 +191,18 @@ function InstituteSidebarFooter() {
 function Brand({ variant }: { variant: Variant }) {
   return (
     <div className="flex items-center gap-2">
-      <Logo to={variant === "admin" ? "/admin" : variant === "institute" ? "/institute" : variant === "partner" ? "/partner" : "/app"} />
+      <Logo
+        to={
+          variant === "admin" ? "/admin"
+          : variant === "internal" ? "/internal"
+          : variant === "institute" ? "/institute"
+          : variant === "partner" ? "/partner"
+          : "/app"
+        }
+      />
       {variant !== "app" && (
         <span className="rounded bg-slate-900 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
-          {variant === "admin" ? "Admin" : variant === "institute" ? "Institute" : "Partner"}
+          {variant === "admin" ? "Admin" : variant === "internal" ? "Internal" : variant === "institute" ? "Institute" : "Partner"}
         </span>
       )}
     </div>
@@ -218,28 +241,32 @@ export function AppShell({ variant = "app" }: { variant?: Variant }) {
   return (
     <div className="min-h-screen bg-app-page font-sans text-slate-900">
       {variant === "app" && <CandidateWelcomeModal />}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex flex-col border-r border-slate-200/80 bg-white md:flex">
-        <div className="flex h-16 items-center border-b border-slate-100 px-6"><Brand variant={variant} /></div>
-        <SidebarNav variant={variant} />
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col overflow-hidden border-r border-slate-200/80 bg-white md:flex">
+        <div className="flex h-16 shrink-0 items-center border-b border-slate-100 px-6"><Brand variant={variant} /></div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain [-webkit-overflow-scrolling:touch]">
+          <SidebarNav variant={variant} />
+        </div>
         {variant === "admin" && <AdminOutreachAssistant />}
-        {variant === "app" && <CandidateSidebarFooter />}
-        {variant === "institute" && <InstituteSidebarFooter />}
+        {variant === "app" && <div className="shrink-0 border-t border-slate-100"><CandidateSidebarFooter /></div>}
+        {variant === "institute" && <div className="shrink-0 border-t border-slate-100"><InstituteSidebarFooter /></div>}
       </aside>
 
       {drawer && (
         <div className="fixed inset-0 z-40 md:hidden" role="dialog" aria-modal="true" aria-label="Menu">
           <div className="absolute inset-0 bg-slate-900/40" onClick={() => setDrawer(false)} />
-          <aside className="absolute inset-y-0 left-0 flex w-72 flex-col bg-white shadow-xl">
-            <div className="flex h-16 items-center justify-between px-6">
+          <aside className="absolute inset-y-0 left-0 flex w-72 flex-col overflow-hidden bg-white shadow-xl">
+            <div className="flex h-16 shrink-0 items-center justify-between px-6">
               <Brand variant={variant} />
               <button type="button" aria-label="Close menu" onClick={() => setDrawer(false)} className="text-slate-500">
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <SidebarNav variant={variant} onNavigate={() => setDrawer(false)} />
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain [-webkit-overflow-scrolling:touch]">
+              <SidebarNav variant={variant} onNavigate={() => setDrawer(false)} />
+            </div>
             {variant === "admin" && <AdminOutreachAssistant />}
-            {variant === "app" && <CandidateSidebarFooter />}
-            {variant === "institute" && <InstituteSidebarFooter />}
+            {variant === "app" && <div className="shrink-0 border-t border-slate-100"><CandidateSidebarFooter /></div>}
+            {variant === "institute" && <div className="shrink-0 border-t border-slate-100"><InstituteSidebarFooter /></div>}
           </aside>
         </div>
       )}

@@ -86,7 +86,7 @@ describe("LoginPage", () => {
     renderLogin();
     await user.type(screen.getByLabelText("Email"), "a@example.com");
     await user.type(screen.getByLabelText("Password"), "correct horse battery");
-    await user.click(screen.getByRole("button", { name: "Log in" }));
+    await user.click(screen.getByRole("button", { name: /log in to workspace/i }));
     await user.click(await screen.findByRole("button", { name: "Send a new link" }));
     expect(await screen.findByText("We've sent a new link.")).toBeInTheDocument();
     expect(fetchMock.mock.calls[1][0]).toBe("/api/auth/resend-verification");

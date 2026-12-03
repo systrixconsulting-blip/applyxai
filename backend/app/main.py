@@ -15,13 +15,18 @@ from fastapi.middleware.cors import CORSMiddleware
 logger = logging.getLogger("applyxai")
 
 from backend.app.api import (
-    admin, admin_outreach, agent, applications, auth, automation, billing, dashboard, health, institute,
-    institute_outreach, internal_outreach, jobs, live_interviews, mock_interviews, notifications, partner, plans, profile,
+    admin, admin_catalogue, admin_domains, admin_job_sources, admin_outreach, admin_staff, agent, applications, application_executions, application_preparations, auth, automation, billing,
+    browser_executions,
+    catalogue,
+    dashboard, health,
+    institute, institute_outreach, internal_outreach, jobs, live_interviews, mock_interviews, notifications, partner,
+    plans, profile, staff,
     profile_linkedin, questions, referrals, resumes, settings_automation, site, support,
 )
 from backend.app.core.config import settings
 from backend.app.core.csrf import CSRFMiddleware
 from backend.app.core.errors import register_error_handlers
+from backend.app.core.hostname_middleware import HostnameObservationMiddleware
 
 
 @asynccontextmanager
@@ -46,6 +51,8 @@ async def _lifespan(_app: FastAPI):
     except Exception:
         logger.exception("Platform template default sync failed")
     if settings.APP_ENV == "production":
+        from backend.app.core.startup_validation import assert_production_runtime
+        assert_production_runtime()
         logger.info(
             "Production runtime: db_postgres=%s rate_limit_redis=%s payment_provider=%s clamav=%s",
             not settings.is_sqlite,
@@ -75,6 +82,8 @@ def create_app() -> FastAPI:
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Content-Type", "X-CSRF-Token"],
     )
+    # Outermost: observe the host, then continue the existing CORS and CSRF path unchanged.
+    app.add_middleware(HostnameObservationMiddleware)
     register_error_handlers(app)
     app.include_router(health.router, prefix="/api")
     app.include_router(auth.router, prefix="/api")
@@ -85,6 +94,12 @@ def create_app() -> FastAPI:
     app.include_router(resumes.router, prefix="/api")
     app.include_router(jobs.router, prefix="/api")
     app.include_router(applications.router, prefix="/api")
+    app.include_router(application_executions.router, prefix="/api")
+    app.include_router(application_executions.staff_router, prefix="/api")
+    app.include_router(application_executions.admin_router, prefix="/api")
+    app.include_router(application_preparations.router, prefix="/api")
+    app.include_router(application_preparations.staff_router, prefix="/api")
+    app.include_router(application_preparations.admin_router, prefix="/api")
     app.include_router(mock_interviews.router, prefix="/api")
     app.include_router(live_interviews.router, prefix="/api")
     app.include_router(support.router, prefix="/api")
@@ -92,9 +107,17 @@ def create_app() -> FastAPI:
     app.include_router(notifications.router, prefix="/api")
     app.include_router(plans.router, prefix="/api")
     app.include_router(automation.router, prefix="/api")
+    app.include_router(browser_executions.router, prefix="/api")
+    app.include_router(browser_executions.admin_router, prefix="/api")
     app.include_router(agent.router, prefix="/api")
     app.include_router(billing.router, prefix="/api")
     app.include_router(admin.router, prefix="/api")
+    app.include_router(admin_domains.router, prefix="/api")
+    app.include_router(admin_job_sources.router, prefix="/api")
+    app.include_router(admin_catalogue.router, prefix="/api")
+    app.include_router(admin_staff.router, prefix="/api")
+    app.include_router(catalogue.router, prefix="/api")
+    app.include_router(staff.router, prefix="/api")
     app.include_router(admin_outreach.router, prefix="/api")
     app.include_router(internal_outreach.router, prefix="/api")
     app.include_router(institute.router, prefix="/api")

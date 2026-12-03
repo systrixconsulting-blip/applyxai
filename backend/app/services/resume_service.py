@@ -98,9 +98,69 @@ def get_resume(db: Session, user: User, resume_id: uuid.UUID) -> Resume:
 
 def counts_toward_plan_limit(resume: Resume) -> bool:
     """Per-job generated copies are stored for application history, not user library slots."""
-    if (resume.ai_metadata or {}).get("generated_by") in ("ai", "automation"):
+    if (resume.ai_metadata or {}).get("generated_by") in ("ai", "automation", "preparation"):
         return False
     return True
+
+
+def text_pdf(lines: list[str]) -> bytes:
+    """A single-page text PDF. The bytes contain only the supplied lines."""
+    safe_lines = []
+    for line in lines[:40]:
+        text = "".join(ch if 32 <= ord(ch) < 127 else " " for ch in line)[:90].strip()
+        safe_lines.append(text or " ")
+    commands = ["BT", "/F1 11 Tf", "50 760 Td", "14 TL"]
+    for index, line in enumerate(safe_lines):
+        escaped = line.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+        if index:
+            commands.append("T*")
+        commands.append(f"({escaped}) Tj")
+    commands.append("ET")
+    stream = ("\n".join(commands) + "\n").encode("ascii")
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R /Resources << /Font << /F1 4 0 R >> >> >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Length " + str(len(stream)).encode("ascii") + b" >>\nstream\n" + stream + b"endstream",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = [0]
+    for number, obj in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out.extend(f"{number} 0 obj\n".encode("ascii"))
+        out.extend(obj)
+        out.extend(b"\nendobj\n")
+    xref = len(out)
+    out.extend(f"xref\n0 {len(objects) + 1}\n".encode("ascii"))
+    out.extend(b"0000000000 65535 f \n")
+    for offset in offsets[1:]:
+        out.extend(f"{offset:010d} 00000 n \n".encode("ascii"))
+    out.extend(
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode("ascii")
+    )
+    return bytes(out)
+
+
+def save_generated_pdf(db: Session, user: User, *, filename: str, data: bytes, name: str, metadata: dict) -> Resume:
+    """Store a generated PDF beside the candidate's private resumes. Does not commit."""
+    from backend.app.services.resume_malware_scan import scan_resume_bytes
+
+    if not _looks_like_pdf(data):
+        raise AppError("INVALID_FILE", "Generated resume is not a PDF", 500)
+    scan_resume_bytes(data)
+    rel = f"resumes/{user.id}/{uuid.uuid4().hex}.pdf"
+    path = _storage_root() / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    resume = Resume(
+        user_id=user.id, name=name[:255], filename=safe_display_name(filename), storage_path=rel,
+        file_type="pdf", file_size=len(data), sha256=hashlib.sha256(data).hexdigest(), is_default=False,
+        ai_metadata=metadata,
+    )
+    db.add(resume)
+    db.flush()
+    return resume
 
 
 def resumes_counting_toward_limit(db: Session, user_id: uuid.UUID) -> int:

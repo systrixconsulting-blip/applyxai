@@ -52,10 +52,11 @@ def _like(term: str) -> str:
 
 
 def _audit(db: Session, admin: User, action: str, target: User | None = None, target_label: str = "",
-           **details) -> None:
+           institute_id: uuid.UUID | None = None, **details) -> None:
     db.add(AdminAction(admin_id=admin.id, admin_email=admin.email, action=action,
                        target_user_id=target.id if target else None,
-                       target=(target.email if target else target_label)[:320], details=details))
+                       target=(target.email if target else target_label)[:320],
+                       institute_id=institute_id, details=details))
     db.flush()
 
 

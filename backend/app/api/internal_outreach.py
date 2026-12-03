@@ -5,11 +5,12 @@ from fastapi.responses import PlainTextResponse
 from pydantic import AliasChoices, BaseModel, Field
 from sqlalchemy.orm import Session
 
+from backend.app.api.deps import require_platform_host
 from backend.app.core.database import get_db
 from backend.app.core.errors import AppError, ok
 from backend.app.services import institute_outreach_chat_service, whatsapp_cloud_client
 
-router = APIRouter(prefix="/internal/outreach", tags=["internal"])
+router = APIRouter(prefix="/internal/outreach", tags=["internal"], dependencies=[Depends(require_platform_host)])
 
 
 class WhatsappInboundIn(BaseModel):

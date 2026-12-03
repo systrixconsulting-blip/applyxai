@@ -7,9 +7,20 @@ from backend.app.models import Institute, InstituteMember, InstituteStatus, Part
 
 
 def workspace_for(db: Session, user: User) -> dict:
+    from backend.app.services import staff_service
+
     if user.is_admin:
         return {
             "workspace": "admin",
+            "institute_id": None,
+            "partner_id": None,
+            "institute_status": None,
+            "partner_status": None,
+        }
+
+    if staff_service.active_membership(db, user.id) is not None:
+        return {
+            "workspace": "internal_agent",
             "institute_id": None,
             "partner_id": None,
             "institute_status": None,
@@ -67,6 +78,12 @@ def user_payload(db: Session, user: User) -> dict:
     if ws["partner_id"] is not None:
         ws["partner_id"] = str(ws["partner_id"])
     base.update(ws)
+    if ws["workspace"] == "internal_agent":
+        from backend.app.services import staff_service
+        member = staff_service.active_membership(db, user.id)
+        if member is not None:
+            base["staff_role"] = member.role.value
+            base["staff_permissions"] = sorted(staff_service.effective_permissions(member))
     # Campus seat students keep workspace "app" but personal billing is institute-managed.
     if ws["workspace"] == "app":
         campus = institute_service.managed_institute_for_user(db, user.id)

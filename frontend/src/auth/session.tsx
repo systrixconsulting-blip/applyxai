@@ -81,6 +81,7 @@ export function withNext(path: string, next: string | null): string {
 /** Where a signed-in user lands by default. */
 export function homeFor(user: User): string {
   if (user.is_admin) return "/admin";
+  if (user.workspace === "internal_agent") return "/internal";
   if (user.workspace === "institute") return "/institute";
   if (user.workspace === "partner") return "/partner";
   return "/app";
@@ -140,6 +141,13 @@ export function RequirePartner({ children }: { children: ReactNode }) {
   const { data: user, isLoading } = useSession();
   if (isLoading) return <Spinner />;
   if (user?.workspace !== "partner") return <Navigate to={user ? homeFor(user) : "/login"} replace />;
+  return <>{children}</>;
+}
+
+export function RequireInternalAgent({ children }: { children: ReactNode }) {
+  const { data: user, isPending, isError } = useSession();
+  if (isPending || isError) return <SessionGate pending={isPending}>{null}</SessionGate>;
+  if (user?.workspace !== "internal_agent") return <Navigate to={user ? homeFor(user) : "/login"} replace />;
   return <>{children}</>;
 }
 

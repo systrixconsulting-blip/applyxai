@@ -1,6 +1,7 @@
 import type {
   AdminAnalytics, AdminApplication, AdminAuditEntry, AdminCompany, AdminCompanyDetail, AdminEmailStatus, AdminPayment, AdminPlatformSettings, EmailTemplates, GstPlatformSettings, GstPreviewTotals, TaxInvoiceRecord, TestEmailResult, AdminLogLine, AdminPlan, AdminRun, AdminSubscription, AdminUser,
   AdminInstituteDetail, AdminPartnerDetail, AdminUserDetail, AdminWorkers, AgentDevice, Application, ApplicationDetail, ApplicationStatus,
+  DomainChallenge, InstituteDomain, InstituteDomainType,
   InterviewType, MockInterviewCompleteResult, MockInterviewFeedback, MockInterviewFeedbackJob, MockInterviewPresenterSettings, MockInterviewSessionDetail, MockInterviewSessionSummary, MockInterviewTurnResult,
   Institute, InstituteAssignment, InstituteDashboard, InstituteSeat, InstituteStudentDetail, Partner, PartnerCampaign, PartnerCommission,
   PartnerDashboard, PartnerPayout, SeatCounts,
@@ -350,7 +351,27 @@ export const mockInterviews = {
 export const jobs = {
   list: (query: { q?: string; work_setting?: string; page?: number; page_size?: number }) =>
     request<Page<JobWithApplication>>("/jobs", { query }),
+  catalogue: (query: { q?: string; city?: string; skill?: string; page?: number; page_size?: number }) =>
+    request<{ items: CatalogueJob[]; total: number }>("/jobs/catalogue", { query }),
+  catalogueJob: (id: string) => request<CatalogueJob>(`/jobs/catalogue/${id}`),
 };
+
+export interface CatalogueJob {
+  id: string;
+  title: string;
+  company: string;
+  city?: string;
+  location?: string;
+  description?: string;
+  employment_type?: string;
+  work_setting?: string;
+  experience_min?: number | null;
+  experience_max?: number | null;
+  required_skills?: string[];
+  preferred_skills?: string[];
+  education?: string;
+  verification_status?: string;
+}
 
 export const dashboard = {
   stats: () => request<DashboardStats>("/dashboard/stats"),
@@ -585,6 +606,28 @@ export const admin = {
   institutePassword: (id: string, password: string) =>
     request<{ ok: true }>(`/admin/institutes/${id}/password`, { method: "POST", body: { password } }),
   instituteLoginAs: (id: string) => request<{ user: User }>(`/admin/institutes/${id}/login-as`, { method: "POST" }),
+  instituteDomains: (id: string, query: Paged = {}) =>
+    request<Page<InstituteDomain>>(`/admin/institutes/${id}/domains`, { query }),
+  registerInstituteDomain: (id: string, body: { hostname: string; domain_type: InstituteDomainType }) =>
+    request<InstituteDomain>(`/admin/institutes/${id}/domains`, { method: "POST", body }),
+  instituteDomainChallenge: (id: string, domainId: string) =>
+    request<DomainChallenge>(`/admin/institutes/${id}/domains/${domainId}/challenge`, { method: "POST" }),
+  verifyInstituteDomain: (id: string, domainId: string) =>
+    request<InstituteDomain>(`/admin/institutes/${id}/domains/${domainId}/verify`, { method: "POST" }),
+  activateInstituteDomain: (id: string, domainId: string) =>
+    request<InstituteDomain>(`/admin/institutes/${id}/domains/${domainId}/activate`, { method: "POST" }),
+  primaryInstituteDomain: (id: string, domainId: string) =>
+    request<InstituteDomain>(`/admin/institutes/${id}/domains/${domainId}/primary`, { method: "POST" }),
+  suspendInstituteDomain: (id: string, domainId: string, reason: string) =>
+    request<InstituteDomain>(`/admin/institutes/${id}/domains/${domainId}/suspend`, { method: "POST", body: { reason } }),
+  reinstateInstituteDomain: (id: string, domainId: string) =>
+    request<InstituteDomain>(`/admin/institutes/${id}/domains/${domainId}/reinstate`, { method: "POST" }),
+  removeInstituteDomain: (id: string, domainId: string, reason: string) =>
+    request<InstituteDomain>(`/admin/institutes/${id}/domains/${domainId}/remove`, { method: "POST", body: { reason } }),
+  releaseInstituteDomain: (id: string, domainId: string) =>
+    request<InstituteDomain>(`/admin/institutes/${id}/domains/${domainId}/release`, {
+      method: "POST", body: { reason: "", waive: false },
+    }),
   partners: (query: Paged & { q?: string; status?: string }) => request<Page<Partner>>("/admin/partners", { query }),
   createPartner: (body: {
     organization: string;
@@ -790,6 +833,204 @@ export const invites = {
   preview: (token: string) => request<{ institute_name: string; email: string; status: string; expires_at: string }>(`/invites/${token}`),
   accept: (token: string) => request<{ assignment: InstituteAssignment }>(`/invites/${token}/accept`, { method: "POST" }),
 };
+
+export const adminCatalogue = {
+  products: () => request<{ items: import("../types").CatalogueProduct[] }>("/admin/catalogue/products").then((d) => d.items),
+  createProduct: (body: { sku: string; name: string; category?: string; segment?: string; product_type?: string; description?: string }) =>
+    request<import("../types").CatalogueProduct>("/admin/catalogue/products", { method: "POST", body }),
+  setProductStatus: (id: string, status: "draft" | "active" | "archived") =>
+    request<import("../types").CatalogueProduct>(`/admin/catalogue/products/${id}/status`, { method: "PATCH", body: { status } }),
+  priceBooks: () => request<{ items: import("../types").PriceBook[] }>("/admin/catalogue/price-books").then((d) => d.items),
+  createPriceBook: (body: { code: string; name: string; currency?: string; segment?: string }) =>
+    request<import("../types").PriceBook>("/admin/catalogue/price-books", { method: "POST", body }),
+  setPriceBookStatus: (id: string, status: "draft" | "active" | "archived") =>
+    request<import("../types").PriceBook>(`/admin/catalogue/price-books/${id}/status`, { method: "PATCH", body: { status } }),
+  productPrices: (productId: string) =>
+    request<{ items: import("../types").CataloguePrice[] }>(`/admin/catalogue/products/${productId}/prices`).then((d) => d.items),
+  createDraftPrice: (productId: string, body: { amount_cents: number; currency?: string; price_book_id?: string }) =>
+    request<import("../types").CataloguePrice>(`/admin/catalogue/products/${productId}/prices`, { method: "POST", body }),
+  approvePrice: (priceId: string) => request<import("../types").CataloguePrice>(`/admin/catalogue/prices/${priceId}/approve`, { method: "POST" }),
+  publishPrice: (priceId: string) => request<import("../types").CataloguePrice>(`/admin/catalogue/prices/${priceId}/publish`, { method: "POST" }),
+};
+
+export const catalogue = {
+  products: () => request<{ items: import("../types").CatalogueProduct[] }>("/catalogue/products").then((d) => d.items),
+};
+
+export const adminStaff = {
+  createMembership: (body: { user_id: string; role: string; department?: string }) =>
+    request<{ id: string; user_id: string; role: string }>("/admin/staff/memberships", { method: "POST", body }),
+  createAssignment: (body: { staff_user_id: string; candidate_user_id: string; scope: string }) =>
+    request<{ id: string }>("/admin/staff/assignments", { method: "POST", body }),
+};
+
+export const staff = {
+  me: () => request<import("../types").StaffMe>("/staff/me"),
+  candidates: () => request<{ items: import("../types").StaffCandidateRow[] }>("/staff/candidates").then((d) => d.items),
+  preparations: () => request<{ items: PreparationDetail[] }>("/staff/application-preparations").then((d) => d.items),
+  preparation: (id: string) => request<PreparationDetail>(`/staff/application-preparations/${id}`),
+  preparationEvents: (id: string) => request<{ items: PreparationEvent[] }>(`/staff/application-preparations/${id}/events`).then((d) => d.items),
+  decide: (id: string, body: { decision: "approve" | "changes" | "hold" | "reject"; note: string; internal_note: string; expected_version: number }) =>
+    request<PreparationDetail>(`/staff/application-preparations/${id}/decision`, { method: "POST", body }),
+};
+
+export interface PreparationRow {
+  id: string;
+  status: string;
+  version: number;
+  job_id: string;
+  validation_status: string;
+  candidate_approval_status: string;
+  agent_approval_status: string;
+  submitted: boolean;
+}
+
+export const preparations = {
+  list: () => request<{ items: PreparationDetail[]; consent: string }>("/application-preparations"),
+  get: (id: string) => request<PreparationDetail>(`/application-preparations/${id}`),
+  events: (id: string) => request<{ items: PreparationEvent[] }>(`/application-preparations/${id}/events`).then((d) => d.items),
+  create: (jobId: string) => request<PreparationDetail>("/application-preparations", { method: "POST", body: { job_id: jobId, idempotency_key: `select-${jobId}`.slice(0, 80) } }),
+  prepare: (id: string) => request<PreparationDetail>(`/application-preparations/${id}/prepare`, { method: "POST" }),
+  answers: (id: string, answers: { key: string; answer: string }[]) =>
+    request<PreparationDetail>(`/application-preparations/${id}/answers`, { method: "POST", body: { answers } }),
+  changes: (id: string, note: string) => request<PreparationDetail>(`/application-preparations/${id}/changes`, { method: "POST", body: { note } }),
+  approve: (id: string, consent: string, expectedVersion: number) =>
+    request<PreparationDetail>(`/application-preparations/${id}/approve`, { method: "POST", body: { consent, expected_version: expectedVersion } }),
+  withdraw: (id: string) => request<PreparationDetail>(`/application-preparations/${id}/withdraw`, { method: "POST" }),
+  send: (id: string) => request<PreparationDetail>(`/application-preparations/${id}/agent-review`, { method: "POST" }),
+  adminOverview: () => request<PreparationMonitor>("/admin/application-preparations"),
+};
+
+export const AUTHORIZATION_STATEMENT = "I authorize submission of this application for this job only. I can revoke it before it is consumed.";
+
+export interface ExecutionAuthorization {
+  id: string;
+  preparation_id: string;
+  version: number;
+  status: string;
+  employer_name: string;
+  job_title: string;
+  job_location: string;
+  destination_url: string;
+  resume_name: string;
+  answers: { question?: string; answer?: string; key?: string }[];
+  shared: string[];
+  mode: string;
+  human_assistance: boolean;
+  expires_at: string | null;
+  statement_required: string;
+  integration_method?: string;
+  permission_status?: string;
+  data_categories?: string[];
+  applies_to_this_application_only: boolean;
+}
+
+export interface ExecutionRequest {
+  id: string;
+  status: string;
+  mode: string;
+  employer_name: string;
+  job_title: string;
+  submitted: boolean;
+  outcome_uncertain: boolean;
+  confirmation_ref: string;
+  simulated_confirmation?: boolean;
+  version: number;
+  events: { from_status: string; to_status: string; reason: string; actor_type?: string }[];
+}
+
+export interface ExecutionMonitor {
+  total: number;
+  queued: number;
+  running: number;
+  human_interventions: number;
+  confirmed_submissions: number;
+  simulated_confirmations?: number;
+  failed: number;
+  uncertain: number;
+  cancelled: number;
+  duplicates_prevented: number;
+  average_duration_seconds: number;
+}
+
+export const executions = {
+  list: () => request<{ items: ExecutionRequest[] }>("/application-executions"),
+  begin: (preparationId: string, resumeId: string) =>
+    request<ExecutionAuthorization>("/application-executions/authorizations", { method: "POST", body: { preparation_id: preparationId, resume_id: resumeId } }),
+  grant: (id: string, statement: string) =>
+    request<ExecutionAuthorization>(`/application-executions/authorizations/${id}/grant`, { method: "POST", body: { statement } }),
+  revoke: (id: string) => request<ExecutionAuthorization>(`/application-executions/authorizations/${id}/revoke`, { method: "POST" }),
+  requestExecution: (authorizationId: string) =>
+    request<ExecutionRequest>("/application-executions/requests", { method: "POST", body: { authorization_id: authorizationId, idempotency_key: `exec-${authorizationId}`.slice(0, 80) } }),
+  mockRun: (id: string, scenario = "success") =>
+    request<ExecutionRequest>(`/application-executions/${id}/mock-run`, { method: "POST", body: { scenario } }),
+  cancel: (id: string) => request<ExecutionRequest>(`/application-executions/${id}/cancel`, { method: "POST" }),
+  staffCancel: (id: string) => request<ExecutionRequest>(`/staff/application-executions/${id}/cancel`, { method: "POST" }),
+  adminCancel: (id: string) => request<ExecutionRequest>(`/admin/application-executions/${id}/cancel`, { method: "POST" }),
+  staffList: () => request<{ items: ExecutionRequest[] }>("/staff/application-executions"),
+  monitoring: () => request<ExecutionMonitor>("/admin/application-executions/monitoring"),
+  workers: () => request<{
+    runtime_enabled: boolean;
+    browser_workers_enabled: boolean;
+    healthy_workers: number;
+    unhealthy_workers: number;
+    active_contexts: number;
+    simulated_confirmations: number;
+    submitted: number;
+    workers: { name: string; state: string; browser_version: string; failure_count: number }[];
+  }>("/admin/application-executions/workers"),
+  destinations: () => request<{ items: {
+    id: string; host: string; capability: string; mock_only: boolean; integration_method?: string;
+    permission_status?: string; provider_permission_verified?: boolean; operator_recorded?: boolean;
+    enabled?: boolean; credential_configured?: boolean;
+  }[] }>("/admin/application-executions/destinations"),
+};
+
+export interface PreparationEvent {
+  id: string;
+  action: string;
+  from_status: string;
+  to_status: string;
+  detail: { correction?: string; version?: number };
+  created_at: string;
+}
+
+export interface PreparationMonitor {
+  counts: Record<string, number>;
+  total: number;
+  submitted: number;
+  failures: number;
+  validation_required: number;
+  candidate_review_pending: number;
+  agent_review_pending: number;
+  manual_preparations: number;
+  invalidated_approvals: number;
+  ai_live_results: number;
+  recent_events: PreparationEvent[];
+}
+
+export interface PreparationDetail extends PreparationRow {
+  job_title?: string;
+  job_company?: string;
+  candidate_email?: string;
+  assessment?: {
+    items?: { dimension: string; requirement: string; candidate_information: string; result: string; missing_information: string; explanation: string; manual_verification: boolean }[];
+    missing?: string[];
+    decision_support?: string;
+  };
+  package?: { provider?: string; ai_live?: boolean; missing?: string[]; grounding?: string; not_submitted?: boolean };
+  answers?: { key: string; question: string; answer: string; required: boolean; answer_type: string; verification_status: string }[];
+  customized_resume?: { source_resume_id?: string; customized_resume_id?: string; customized_text?: string; comparison?: string; original_preserved?: boolean; provider?: string; ai_live?: boolean };
+  original_resume?: { id: string; name: string; filename: string; preview: string } | null;
+  original_document?: { id: string; filename: string; sha256: string; text: string; download_path: string } | null;
+  customized_document?: { id: string; filename: string; sha256: string; text: string; download_path: string } | null;
+  approvals?: { id: string; version: number; role: string; created_at: string; withdrawn_at?: string | null; current: boolean; invalidated: boolean }[];
+  versions?: { version: number; provider: string; ai_live: boolean; resume_text: string; current: boolean }[];
+  missing_information?: string[];
+  manual_verification?: string[];
+  unsupported?: { key: string; question: string }[];
+  submission_authorized?: boolean;
+}
 
 export const referrals = {
   capture: (code: string, campaign?: string) =>

@@ -153,8 +153,20 @@ def run_feedback_job(db: Session, job_id: uuid.UUID) -> None:
 
 
 def dispatch_feedback_job(db: Session, job: MockInterviewFeedbackJob) -> MockInterviewFeedbackJob:
-    """Queue Celery task or run synchronously when the broker is unavailable."""
+    """Queue Celery, or run in this session when tests or a missing broker require it.
+
+    Tests set MOCK_INTERVIEW_FEEDBACK_INLINE. The test database is not the worker
+    database, so publishing the job would leave it queued forever. Development and
+    production publish first and run inline only when the broker rejects the task.
+    """
+    from backend.app.core.config import settings
+
     db.commit()
+    if settings.MOCK_INTERVIEW_FEEDBACK_INLINE:
+        run_feedback_job(db, job.id)
+        db.commit()
+        db.refresh(job)
+        return job
     try:
         from backend.app.worker import run_mock_interview_feedback_job
 

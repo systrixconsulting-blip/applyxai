@@ -606,7 +606,10 @@ describe("admin area", () => {
       members: [{ id: "m1", user_id: "u2", email: "priya.riverside@example.com", name: "Priya Rao", role: "admin", status: "active" }],
       commissions: [],
     };
-    mockApi({ "GET /api/admin/institutes/i1": detail });
+    mockApi({
+      "GET /api/admin/institutes/i1": detail,
+      "GET /api/admin/institutes/i1/domains": { items: [], total: 0, page: 1, page_size: 20 },
+    });
     renderAt("/admin/institutes/i1", <Route path="/admin/institutes/:id" element={<AdminInstitutePage />} />);
     expect(await screen.findByRole("heading", { name: "Riverside Training" })).toBeInTheDocument();
     expect(screen.getByText("Active students")).toBeInTheDocument();

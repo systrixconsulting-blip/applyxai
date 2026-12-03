@@ -13,6 +13,7 @@ import { useDebounced } from "../../lib/useDebounced";
 import { errorMessage, fieldErrors } from "../../services/api";
 import { admin } from "../../services/endpoints";
 import type { Institute, InstituteSettings, Partner } from "../../types";
+import { InstituteDomains } from "./InstituteDomains";
 import { FilterChip, FilterChipBrand, providerLabel, Stat, SubBadge, Table, Td, UserLink } from "./shared";
 
 const INSTITUTE_STATUS_TONES: Record<string, "green" | "amber" | "red" | "slate"> = {
@@ -541,6 +542,10 @@ export function AdminInstitutePage() {
             </div>
           )}
         </Card>
+      </div>
+
+      <div className="mt-6">
+        <InstituteDomains instituteId={id} />
       </div>
 
       <div className="mt-6">

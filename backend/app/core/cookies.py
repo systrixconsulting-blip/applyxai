@@ -9,6 +9,7 @@ from backend.app.core.config import settings
 ACCESS_COOKIE = "applyxai_access"
 REFRESH_COOKIE = "applyxai_refresh"
 CSRF_COOKIE = "applyxai_csrf"
+INSTITUTE_COOKIE = "applyxai_institute"
 CSRF_HEADER = "X-CSRF-Token"
 
 # The refresh token is only ever sent to the auth endpoints that need it.
@@ -26,8 +27,18 @@ def set_session_cookies(response: Response, access_token: str, refresh_token: st
                         httponly=False, path="/", **common)
 
 
+def set_institute_cookie(response: Response, token: str) -> None:
+    """Host-only selection. No Domain attribute, so it is not shared with other hosts."""
+    response.set_cookie(
+        INSTITUTE_COOKIE, token,
+        max_age=settings.REFRESH_TOKEN_DAYS * 86400,
+        httponly=True, secure=settings.cookie_secure, samesite="lax", path="/api",
+    )
+
+
 def clear_session_cookies(response: Response) -> None:
     common = {"secure": settings.cookie_secure, "samesite": "lax"}
     response.delete_cookie(ACCESS_COOKIE, path="/api", httponly=True, **common)
+    response.delete_cookie(INSTITUTE_COOKIE, path="/api", httponly=True, **common)
     response.delete_cookie(REFRESH_COOKIE, path=_REFRESH_PATH, httponly=True, **common)
     response.delete_cookie(CSRF_COOKIE, path="/", **common)

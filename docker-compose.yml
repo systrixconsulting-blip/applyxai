@@ -1,5 +1,7 @@
-# Local / staging stack for ApplyXAI (API + worker + Postgres + Redis).
-# Build frontend separately (`cd frontend && npm run build`) and serve via nginx or Vite proxy.
+# Development stack only. Do not use this file for staging or production.
+# It publishes PostgreSQL and Redis on the host and contains local passwords.
+# Staging is docker-compose.staging.yml plus deploy/staging.env.
+# Build the frontend separately (`cd frontend && npm run build`).
 
 services:
   postgres:

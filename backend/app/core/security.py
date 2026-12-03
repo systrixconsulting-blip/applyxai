@@ -82,6 +82,32 @@ def create_access_token(user_id: uuid.UUID, token_version: int) -> str:
     return jwt.encode(payload, _jwt_secret(), algorithm=_JWT_ALGORITHM)
 
 
+def create_institute_context_token(user_id: uuid.UUID, token_version: int, institute_id: uuid.UUID) -> str:
+    """Signed selection for one user. The value is not accepted from the client on later requests."""
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": str(user_id),
+        "ver": token_version,
+        "institute_id": str(institute_id),
+        "type": "institute",
+        "aud": _JWT_AUDIENCE,
+        "iat": now,
+        "exp": now + timedelta(days=settings.REFRESH_TOKEN_DAYS),
+    }
+    return jwt.encode(payload, _jwt_secret(), algorithm=_JWT_ALGORITHM)
+
+
+def decode_institute_context_token(token: str) -> dict | None:
+    try:
+        claims = jwt.decode(
+            token, _jwt_secret(), algorithms=[_JWT_ALGORITHM], audience=_JWT_AUDIENCE,
+            options={"require": ["sub", "exp", "iat", "type", "ver", "institute_id"]},
+        )
+    except jwt.PyJWTError:
+        return None
+    return claims if claims.get("type") == "institute" else None
+
+
 def decode_access_token(token: str) -> dict | None:
     """Claims of a valid, unexpired access token, or None."""
     try:

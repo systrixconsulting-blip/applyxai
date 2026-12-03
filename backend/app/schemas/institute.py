@@ -27,6 +27,10 @@ class InstituteSettingsIn(BaseModel):
     invite_note: str | None = Field(default=None, max_length=500)
 
 
+class InstituteContextIn(BaseModel):
+    institute_id: str = Field(min_length=36, max_length=36)
+
+
 class TokenIn(BaseModel):
     token: str = Field(min_length=20, max_length=200)
 

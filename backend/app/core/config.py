@@ -33,16 +33,72 @@ class Settings(BaseSettings):
 
     APP_NAME: str = "ApplyXAI"
     APP_ENV: Literal["development", "test", "production"] = "development"
+    # Exact `{label}.localhost` rows may be observed only outside production, and only when this is true.
+    # Production ignores the flag. A slug is never turned into an institute without a registered row.
+    ALLOW_DEV_LOCALHOST_DOMAINS: bool = False
+    # Institute APIs keep the previous membership behavior until this is turned on deliberately.
+    # There is no request header that turns it off again.
+    TENANT_ENFORCEMENT: bool = False
+    # Central browser workers stay off until a staging rollout enables them.
+    # Enabling this does not start job-site automation.
+    BROWSER_WORKERS_ENABLED: bool = False
+    BROWSER_WORKER_CONCURRENCY: int = 1
+    BROWSER_SOURCE_CONCURRENCY: int = 1
+    BROWSER_EXECUTION_TIMEOUT_SECONDS: int = 300
+    BROWSER_LEASE_SECONDS: int = 60
+    BROWSER_INTERVENTION_SECONDS: int = 600
+    BROWSER_MAX_ATTEMPTS: int = 3
+    # Real Playwright contexts. Off by default. This does not enable BROWSER_WORKERS_ENABLED.
+    PLAYWRIGHT_RUNTIME_ENABLED: bool = False
+    PLAYWRIGHT_MAX_BROWSERS: int = 1
+    PLAYWRIGHT_MAX_CONTEXTS_PER_WORKER: int = 1
+    PLAYWRIGHT_MAX_EXECUTIONS_PER_CANDIDATE: int = 1
+    PLAYWRIGHT_NAVIGATION_TIMEOUT_MS: int = 10000
+    PLAYWRIGHT_EXECUTION_TIMEOUT_SECONDS: int = 60
+    PLAYWRIGHT_LEASE_SECONDS: int = 30
+    PLAYWRIGHT_MAX_ATTEMPTS: int = 2
+    PLAYWRIGHT_MAX_DOWNLOAD_BYTES: int = 1_000_000
+    PLAYWRIGHT_SCREENSHOTS_ENABLED: bool = False
+    # Scheduled discovery stays off. Enabling it does not call LinkedIn, Naukri, or browser workers.
+    JOB_DISCOVERY_ENABLED: bool = False
+    # Destination registry reviews. Off by default. This does not submit applications.
+    DESTINATION_INTEGRATIONS_ENABLED: bool = False
+    JOB_DISCOVERY_CONCURRENCY: int = 1
+    # Comma-separated peers allowed to supply a forwarded client address. Production rejects "*".
+    # The application still does not read X-Forwarded-Host. Nginx on this host is the trust boundary.
+    TRUSTED_PROXY_IPS: str = "127.0.0.1,::1"
+    # Public edge addresses a custom domain must match before routing can be marked ready.
+    # Empty means the DNS check cannot confirm a target and will not change domain state.
+    EDGE_IPV4: str = ""
+    EDGE_IPV6: str = ""
+    # none means no live DNS or ACME credentials are configured. No provider call is made.
+    DNS_PROVIDER: str = "none"
+    ACME_PROVIDER: str = "none"
+    CERTIFICATE_RENEW_WITHIN_DAYS: int = 14
     # When true, Naukri is treated as enabled in job_sources (staging/local smoke without admin toggle).
     ENABLE_NAUKRI: bool = False
+    # Phase 1 monetization: admin catalogue + optional candidate shell (not checkout).
+    ENABLE_MONETIZATION_CATALOGUE: bool = False
+    # Phase 2: order-first checkout — must stay false until Phase 2 rollout.
+    ENABLE_MONETIZATION_CHECKOUT_V2: bool = False
     APP_VERSION: str = "0.1.0"
 
     SECRET_KEY: str = ""
     JWT_SECRET: str = ""
+    # Older secrets, comma-separated. Decrypt only. The current SECRET_KEY still encrypts.
+    FERNET_PREVIOUS_SECRETS: str = ""
 
     # SQLite keeps local development dependency-free; production must use PostgreSQL.
     DATABASE_URL: str = _DEFAULT_DATABASE_URL
     DATABASE_ECHO: bool = False
+    # PostgreSQL statement_timeout in milliseconds. 0 disables it for maintenance.
+    # SQLite ignores this value. Alembic uses the same engine, so a long migration
+    # needs this set to 0 for that process.
+    DATABASE_STATEMENT_TIMEOUT_MS: int = 30_000
+    # Empty means external alert delivery is not configured.
+    ALERT_WEBHOOK_URL: str = ""
+    # Tests set this so feedback runs in the test database. Development and production stay false.
+    MOCK_INTERVIEW_FEEDBACK_INLINE: bool = False
     REDIS_URL: str = "redis://localhost:6379/0"
 
     # Comma-separated list of browser origins allowed to call the API with credentials.
@@ -151,6 +207,19 @@ class Settings(BaseSettings):
     def is_sqlite(self) -> bool:
         return self.DATABASE_URL.startswith("sqlite")
 
+    @property
+    def dev_localhost_domains_enabled(self) -> bool:
+        """`.localhost` names are a development observation aid, never a production trust rule."""
+        return self.APP_ENV != "production" and self.ALLOW_DEV_LOCALHOST_DOMAINS
+
+    @property
+    def trusted_proxy_ips(self) -> list[str]:
+        return [item.strip() for item in self.TRUSTED_PROXY_IPS.split(",") if item.strip()]
+
+    @property
+    def edge_addresses(self) -> set[str]:
+        return {item.strip() for item in (self.EDGE_IPV4, self.EDGE_IPV6) if item.strip()}
+
     @model_validator(mode="after")
     def _development_whatsapp_bridge_secret(self) -> "Settings":
         if self.APP_ENV != "production" and not (self.WHATSAPP_BRIDGE_SECRET or "").strip():
@@ -183,6 +252,14 @@ class Settings(BaseSettings):
             problems.append("COOKIE_SECURE cannot be disabled in production")
         if self.RATE_LIMIT_STORAGE_URL.startswith("memory"):
             problems.append("RATE_LIMIT_STORAGE_URL must be shared storage (Redis) in production")
+        if any(item in {"*", "0.0.0.0/0", "::/0"} for item in self.trusted_proxy_ips):
+            problems.append("TRUSTED_PROXY_IPS must list explicit proxy addresses")
+        if "*" in self.cors_origins or not self.cors_origins or any(not origin.startswith("https://") for origin in self.cors_origins):
+            problems.append("CORS_ORIGINS must list explicit https origins")
+        if not (self.REDIS_URL or "").strip() or self.REDIS_URL.startswith("memory"):
+            problems.append("REDIS_URL must be set to Redis")
+        if self.DATABASE_ECHO:
+            problems.append("DATABASE_ECHO cannot be enabled in production")
         if problems:
             raise ValueError("Invalid production configuration: " + "; ".join(problems))
         return self

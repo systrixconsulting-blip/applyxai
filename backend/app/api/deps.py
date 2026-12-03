@@ -47,11 +47,43 @@ def require_admin(user: User = Depends(get_current_user)) -> User:
     return user
 
 
+def require_staff_member(
+    user: User = Depends(get_current_user), db: Session = Depends(get_db),
+) -> tuple[User, "StaffMember"]:
+    from backend.app.models import StaffMember
+    from backend.app.services import staff_service
+
+    member = staff_service.active_membership(db, user.id)
+    if member is None:
+        raise AppError("FORBIDDEN", "You don't have permission to do that.", 403)
+    return user, member
+
+
+def require_staff_permission(permission: str):
+    def _dep(ctx: tuple[User, "StaffMember"] = Depends(require_staff_member)) -> tuple[User, "StaffMember"]:
+        from backend.app.services import staff_service
+        user, member = ctx
+        staff_service.require_permission(member, permission)
+        return user, member
+    return _dep
+
+
+def require_platform_host(request: Request, db: Session = Depends(get_db)) -> None:
+    from backend.app.services.tenant_context import enforce_platform_host
+    enforce_platform_host(request, db)
+
+
 def require_institute_member(
+    request: Request,
     user: User = Depends(get_current_user), db: Session = Depends(get_db),
 ) -> tuple[User, "Institute", "InstituteMember"]:
-    from backend.app.services.institute_service import membership_for
-    institute, member = membership_for(db, user)
+    from backend.app.core.config import settings
+    if settings.TENANT_ENFORCEMENT:
+        from backend.app.services.tenant_context import authorize_member
+        institute, member = authorize_member(request, db, user)
+    else:
+        from backend.app.services.institute_service import membership_for
+        institute, member = membership_for(db, user)
     return user, institute, member
 
 

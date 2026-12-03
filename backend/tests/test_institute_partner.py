@@ -248,9 +248,11 @@ def test_student_detail_returns_profile_and_activity(api, db, outbox):
     assert data["user"]["email"] == "sam@example.com"
     assert data["activity"]["searched"] == 1
     assert data["activity"]["applied"] == 1
-    assert data["candidate"]["profile"]["headline"] == "Python developer"
-    assert data["candidate"]["profile"]["skills"] == ["Python", "SQL"]
-    assert data["candidate"]["recent_applications"][0]["title"] == "Backend Engineer"
+    assert data["candidate"] is None
+    body = detail.text
+    assert "Python developer" not in body
+    assert "Backend Engineer" not in body
+    assert "storage_path" not in body
 
 
 def test_add_student_activates_seat_and_release_frees_it(api, db, outbox):

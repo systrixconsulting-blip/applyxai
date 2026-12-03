@@ -77,6 +77,7 @@ def _validate_tax(gstin: str, pan: str) -> tuple[str, str]:
 
 
 def membership_for(db: Session, user: User) -> tuple[Institute, InstituteMember]:
+    """Newest active membership. Institute authorization does not call this when enforcement is on."""
     row = db.execute(
         select(InstituteMember, Institute)
         .join(Institute, Institute.id == InstituteMember.institute_id)
@@ -622,6 +623,22 @@ def list_assignments(db: Session, institute: Institute, params: PageParams, stat
     return page_response(items, total, params)
 
 
+def assignments_for_institute(db: Session, institute: Institute, assignment_ids: list[uuid.UUID]) -> list[InstituteAssignment]:
+    """Every id must belong to this institute. A mixed list reveals nothing about the other rows."""
+    wanted = list(dict.fromkeys(assignment_ids))
+    if not wanted:
+        return []
+    rows = list(db.scalars(
+        select(InstituteAssignment).where(
+            InstituteAssignment.institute_id == institute.id,
+            InstituteAssignment.id.in_(wanted),
+        )
+    ))
+    if len(rows) != len(wanted):
+        raise AppError("NOT_FOUND", "Student not found.", 404)
+    return rows
+
+
 def get_assignment(db: Session, institute: Institute, assignment_id: uuid.UUID) -> InstituteAssignment:
     row = db.get(InstituteAssignment, assignment_id)
     if row is None or row.institute_id != institute.id:
@@ -630,19 +647,15 @@ def get_assignment(db: Session, institute: Institute, assignment_id: uuid.UUID) 
 
 
 def student_detail(db: Session, institute: Institute, assignment_id: uuid.UUID) -> dict:
-    """Assignment, profile, and application totals for one campus student."""
-    from backend.app.services.admin_service import _candidate
-
+    """Roster identity and application counts. Documents and answers are not loaded."""
     row = get_assignment(db, institute, assignment_id)
     user = db.get(User, row.student_user_id) if row.student_user_id else None
     by_status = {s.value: 0 for s in ApplicationStatus}
-    candidate = None
     if user is not None:
         for status, count in db.execute(
             select(Application.status, func.count()).where(Application.user_id == user.id).group_by(Application.status)
         ):
             by_status[status.value] = count
-        candidate = _candidate(db, user, by_status)
     applied = by_status["applied"]
     failed = by_status["failed"]
     return {
@@ -665,7 +678,8 @@ def student_detail(db: Session, institute: Institute, assignment_id: uuid.UUID) 
             "success_rate": round(applied / (applied + failed), 4) if applied + failed else None,
         },
         "applications_by_status": by_status,
-        "candidate": candidate,
+        # Roster counts only. Resume bytes, answers, tokens, and the admin bundle stay off this route.
+        "candidate": None,
     }
 
 

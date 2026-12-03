@@ -1,17 +1,20 @@
 import uuid
 
-from fastapi import APIRouter, BackgroundTasks, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.app.api.deps import get_current_user, get_mailer, require_institute_member
+from backend.app.core.cookies import set_institute_cookie
 from backend.app.core.database import get_db
-from backend.app.core.errors import ok
+from backend.app.core.errors import AppError, ok
 from backend.app.core.pagination import PageParams, page_params
 from backend.app.core.plans import PLAN_LIMITS
 from backend.app.models import AssignmentStatus, Plan, PlanKind, User
-from backend.app.schemas.institute import InstituteProfileIn, InstituteSettingsIn, InviteIn
+from backend.app.core.security import create_institute_context_token
+from backend.app.schemas.institute import InstituteContextIn, InstituteProfileIn, InstituteSettingsIn, InviteIn
 from backend.app.services import billing_service, institute_service
+from backend.app.services.tenant_context import select_membership
 from backend.app.services.email_service import (
     EmailSender,
     institute_student_credentials_email,
@@ -19,8 +22,39 @@ from backend.app.services.email_service import (
     institute_student_released_email,
 )
 from backend.app.services.payments import get_payment_provider
+from backend.app.api.application_preparations import InstituteDraftIn, institute_create, institute_list
 
 router = APIRouter(prefix="/institute", tags=["institute"])
+
+
+@router.post("/application-preparations")
+def create_student_preparation(body: InstituteDraftIn, ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
+    return institute_create(body, ctx, db)
+
+
+@router.get("/application-preparations")
+def list_student_preparations(ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
+    return institute_list(ctx, db)
+
+
+@router.post("/context")
+def choose_context(body: InstituteContextIn, response: Response, user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    """Store a server-signed institute selection. The body is not trusted on any other route."""
+    try:
+        institute_id = uuid.UUID(body.institute_id)
+    except ValueError:
+        raise AppError("FORBIDDEN", "You don't have permission to do that.", 403) from None
+    member = select_membership(db, user, institute_id)
+    set_institute_cookie(response, create_institute_context_token(user.id, user.token_version, institute_id))
+    return ok({"institute_id": str(institute_id), "role": member.role.value})
+
+
+@router.get("/browser-executions")
+def browser_executions(ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
+    from backend.app.services import browser_execution_service as executions
+    _user, institute, _member = ctx
+    return ok({"items": executions.list_executions(db, _user, institute=institute)})
 
 
 @router.get("/me")

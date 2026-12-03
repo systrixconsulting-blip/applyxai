@@ -40,6 +40,7 @@ describe("homeFor", () => {
     expect(homeFor({ ...base, workspace: "institute" })).toBe("/institute");
     expect(homeFor({ ...base, workspace: "partner" })).toBe("/partner");
     expect(homeFor({ ...base, workspace: "app" })).toBe("/app");
+    expect(homeFor({ ...base, workspace: "internal_agent" })).toBe("/internal");
   });
 });
 

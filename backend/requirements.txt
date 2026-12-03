@@ -21,8 +21,17 @@ limits>=3.13,<6
 # background jobs (scheduled housekeeping)
 celery[redis]>=5.4,<6
 
+# Phase 12 browser runtime. Disabled unless PLAYWRIGHT_RUNTIME_ENABLED=true.
+# Package installation does not launch a browser; Chromium is installed separately.
+playwright==1.65.3
+
 # payment provider API calls (also used by FastAPI's TestClient)
 httpx>=0.27,<1
+
+# Bundled Public Suffix List. The trailing date is the snapshot shipped in that release.
+# Domain classification uses this snapshot only. It does not download a newer list at runtime.
+# Install a newer pinned release to update suffix data.
+publicsuffixlist==1.1.2.20261130
 
 # resume parse / AI tailor output
 pypdf>=4,<7

@@ -402,5 +402,7 @@ def test_celery_schedules_the_housekeeping_tasks():
         "applyxai.abandon_stale_mock_interviews",
         "applyxai.close_stale_live_interviews",
         "applyxai.outreach_automation_tick",
+        "applyxai.recover_browser_executions",
+        "applyxai.discover_jobs",
     }
     assert scheduled <= set(celery_app.tasks)

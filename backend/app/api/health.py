@@ -18,6 +18,9 @@ def health(db: Session = Depends(get_db)):
         db.execute(text("SELECT 1"))
     except Exception:
         logger.exception("Health check: database unreachable")
+        from backend.app.services.operational_alerts import emit_alert
+
+        emit_alert("database_unavailable", "critical", "Database health check failed")
         return error_response(503, "DATABASE_UNAVAILABLE", "Database is unreachable")
     return ok({
         "status": "ok",

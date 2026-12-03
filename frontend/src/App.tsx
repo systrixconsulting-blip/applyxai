@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Spinner } from "./components/ui";
-import { GuestOnly, RequireAdmin, RequireAuth, RequireInstitute, RequireOnboarded, RequirePartner } from "./auth/session";
+import { GuestOnly, RequireAdmin, RequireAuth, RequireInstitute, RequireInternalAgent, RequireOnboarded, RequirePartner } from "./auth/session";
 import { AppShell } from "./layouts/AppShell";
 import { DesktopPublicIndex, DesktopPublicLayout } from "./layouts/DesktopPublicLayout";
 import { PublicLayout } from "./layouts/PublicLayout";
@@ -9,6 +9,8 @@ import { isDesktopApp } from "./lib/desktop";
 import { AdminCompanyPage } from "./pages/admin/Company";
 import { AdminApplicationsPage, AdminCompaniesPage, AdminPaymentsPage, AdminRunsPage, AdminSubscriptionsPage } from "./pages/admin/Lists";
 import { AdminOverviewPage } from "./pages/admin/Overview";
+import { AdminCataloguePage } from "./pages/admin/Catalogue";
+import { AdminStaffPage } from "./pages/admin/Staff";
 import { AdminPlansPage } from "./pages/admin/Plans";
 import { AdminSystemPage } from "./pages/admin/System";
 import { AdminInstitutePage, AdminInstitutesPage, AdminPartnerPage, AdminPartnersPage } from "./pages/admin/Orgs";
@@ -37,8 +39,11 @@ import { InstituteRegisterPage, PartnerRegisterPage } from "./pages/RegisterWork
 import { InvitePage } from "./pages/Invite";
 import { ReferralPage } from "./pages/Referral";
 import { ApplicationsPage } from "./pages/app/Applications";
+import { AdminPreparationMonitorPage, PreparationsPage } from "./pages/app/Preparations";
+import { AdminExecutionsPage, ExecutionsPage, InternalExecutionsPage } from "./pages/executions/Pages";
 import { AgentConnectPage } from "./pages/app/AgentConnect";
 import { AutomationPage } from "./pages/app/Automation";
+import { CandidateCataloguePage } from "./pages/app/Catalogue";
 import { BillingPage } from "./pages/app/Billing";
 import { PaymentHistoryPage } from "./pages/app/PaymentHistory";
 import { LiveInterviewCoachOverlayPage } from "./pages/app/LiveInterviewCoachOverlay";
@@ -87,6 +92,7 @@ import {
 import { LandingPage } from "./pages/Landing";
 import { PrivacyPage, RefundPage, TermsPage } from "./pages/Legal";
 import { OnboardingPage } from "./pages/Onboarding";
+import { InternalCandidatesPage, InternalDashboardPage, InternalPreparationsPage } from "./pages/internal/Pages";
 
 function ScrollToTop() {
   const { pathname, hash } = useLocation();
@@ -156,6 +162,8 @@ export function App() {
         <Route index element={<DashboardPage />} />
         <Route path="jobs" element={<JobsPage />} />
         <Route path="applications" element={<ApplicationsPage />} />
+        <Route path="preparations" element={<PreparationsPage />} />
+        <Route path="executions" element={<ExecutionsPage />} />
         <Route
           path="mock-interview"
           element={
@@ -190,6 +198,7 @@ export function App() {
         <Route path="settings/automation" element={<AutomationSettingsPage />} />
         <Route path="automation/search" element={<JobSearchPreferencesPage />} />
         <Route path="billing" element={<BillingPage />} />
+        <Route path="catalogue" element={<CandidateCataloguePage />} />
         <Route path="payment-history" element={<PaymentHistoryPage />} />
         <Route path="support" element={<SupportPage />} />
         <Route path="live-interviews" element={<LiveInterviewsPage />} />
@@ -220,9 +229,13 @@ export function App() {
         <Route path="payments" element={<AdminPaymentsPage />} />
         <Route path="runs" element={<AdminRunsPage />} />
         <Route path="applications" element={<AdminApplicationsPage />} />
+        <Route path="preparations" element={<AdminPreparationMonitorPage />} />
+        <Route path="executions" element={<AdminExecutionsPage />} />
         <Route path="companies" element={<AdminCompaniesPage />} />
         <Route path="companies/:company" element={<AdminCompanyPage />} />
         <Route path="plans" element={<AdminPlansPage />} />
+        <Route path="catalogue" element={<AdminCataloguePage />} />
+        <Route path="staff" element={<AdminStaffPage />} />
         <Route path="support" element={<AdminSupportPage />} />
         <Route path="system" element={<AdminSystemPage />} />
         <Route path="*" element={<NotFoundPage />} />
@@ -238,6 +251,14 @@ export function App() {
         <Route path="reports" element={<InstituteReportsPage />} />
         <Route path="profile" element={<InstituteProfilePage />} />
         <Route path="settings" element={<InstituteSettingsPage />} />
+        <Route path="*" element={<NotFoundPage />} />
+      </Route>
+
+      <Route path="internal" element={<RequireAuth><RequireInternalAgent><AppShell variant="internal" /></RequireInternalAgent></RequireAuth>}>
+        <Route index element={<InternalDashboardPage />} />
+        <Route path="candidates" element={<InternalCandidatesPage />} />
+        <Route path="preparations" element={<InternalPreparationsPage />} />
+        <Route path="executions" element={<InternalExecutionsPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
 

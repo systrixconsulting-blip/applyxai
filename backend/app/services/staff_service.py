@@ -1,0 +1,151 @@
+"""Internal staff membership, permissions and candidate assignment checks."""
+
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from backend.app.core.errors import AppError
+from backend.app.models import (
+    StaffAssignmentScope,
+    StaffAssignmentStatus,
+    StaffCandidateAssignment,
+    StaffMember,
+    StaffMemberRole,
+    StaffMemberStatus,
+    User,
+)
+
+ROLE_PERMISSIONS: dict[StaffMemberRole, frozenset[str]] = {
+    StaffMemberRole.INTERNAL_AGENT: frozenset({
+        "crm.leads.read",
+        "crm.leads.write",
+        "crm.accounts.read",
+        "candidates.assigned.read",
+        "orders.read",
+        "fulfilment.tasks",
+    }),
+    StaffMemberRole.INTERNAL_AGENT_LEAD: frozenset({
+        "crm.leads.read",
+        "crm.leads.write",
+        "crm.accounts.read",
+        "candidates.assigned.read",
+        "orders.read",
+        "fulfilment.tasks",
+    }),
+    StaffMemberRole.INTERNAL_OPS: frozenset({
+        "orders.read",
+        "fulfilment.tasks",
+    }),
+}
+
+DEFAULT_DENY = frozenset({
+    "billing.price.publish",
+    "billing.refund.execute",
+    "ledger.post",
+    "billing.payout.execute",
+    "admin.users.grant_plan",
+    "admin.platform.configure",
+    "crm.export.bulk",
+})
+
+
+def active_membership(db: Session, user_id: uuid.UUID) -> StaffMember | None:
+    return db.scalar(
+        select(StaffMember).where(
+            StaffMember.user_id == user_id,
+            StaffMember.status == StaffMemberStatus.ACTIVE,
+        )
+    )
+
+
+def effective_permissions(member: StaffMember) -> set[str]:
+    base = set(ROLE_PERMISSIONS.get(member.role, frozenset()))
+    overrides = member.permissions or {}
+    for code in overrides.get("grants", []) or []:
+        if code not in DEFAULT_DENY:
+            base.add(str(code))
+    for code in overrides.get("denies", []) or []:
+        base.discard(str(code))
+    return {c for c in base if c not in DEFAULT_DENY}
+
+
+def require_permission(member: StaffMember, code: str) -> None:
+    if code in DEFAULT_DENY or code not in effective_permissions(member):
+        raise AppError("FORBIDDEN", "You don't have permission to do that.", 403)
+
+
+def assert_candidate_assignment(
+    db: Session,
+    staff_user_id: uuid.UUID,
+    candidate_user_id: uuid.UUID,
+    scope: StaffAssignmentScope | None = None,
+) -> StaffCandidateAssignment:
+    now = datetime.now(timezone.utc)
+    row = db.scalar(
+        select(StaffCandidateAssignment).where(
+            StaffCandidateAssignment.staff_user_id == staff_user_id,
+            StaffCandidateAssignment.candidate_user_id == candidate_user_id,
+            StaffCandidateAssignment.status == StaffAssignmentStatus.ACTIVE,
+        )
+    )
+    if row is None:
+        raise AppError("FORBIDDEN", "No assignment for this candidate.", 403)
+    if scope is not None and row.scope != scope:
+        raise AppError("FORBIDDEN", "Assignment scope does not allow this action.", 403)
+    if row.valid_until is not None and row.valid_until < now:
+        raise AppError("FORBIDDEN", "Assignment has expired.", 403)
+    return row
+
+
+def list_assigned_candidates(db: Session, staff_user_id: uuid.UUID) -> list[StaffCandidateAssignment]:
+    return list(
+        db.scalars(
+            select(StaffCandidateAssignment).where(
+                StaffCandidateAssignment.staff_user_id == staff_user_id,
+                StaffCandidateAssignment.status == StaffAssignmentStatus.ACTIVE,
+            )
+        )
+    )
+
+
+def create_membership(
+    db: Session,
+    user: User,
+    *,
+    role: StaffMemberRole = StaffMemberRole.INTERNAL_AGENT,
+    department: str = "",
+) -> StaffMember:
+    existing = active_membership(db, user.id)
+    if existing is not None:
+        raise AppError("CONFLICT", "User already has an active staff membership.", 409)
+    member = StaffMember(user_id=user.id, role=role, department=department or "")
+    db.add(member)
+    db.flush()
+    return member
+
+
+def candidate_summary(
+    db: Session,
+    staff_user_id: uuid.UUID,
+    candidate_user_id: uuid.UUID,
+) -> dict:
+    assert_candidate_assignment(db, staff_user_id, candidate_user_id)
+    user = db.get(User, candidate_user_id)
+    if user is None:
+        raise AppError("NOT_FOUND", "Candidate not found.", 404)
+    assignment = db.scalar(
+        select(StaffCandidateAssignment).where(
+            StaffCandidateAssignment.staff_user_id == staff_user_id,
+            StaffCandidateAssignment.candidate_user_id == candidate_user_id,
+            StaffCandidateAssignment.status == StaffAssignmentStatus.ACTIVE,
+        )
+    )
+    return {
+        "id": user.id,
+        "email": user.email,
+        "first_name": user.first_name,
+        "last_name": user.last_name,
+        "assignment_scope": assignment.scope.value if assignment else "",
+    }

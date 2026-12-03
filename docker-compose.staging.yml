@@ -1,0 +1,209 @@
+# Staging stack. Do not use docker-compose.yml for this purpose.
+# Secrets are files under deploy/secrets/ and are not interpolated into this file.
+# PostgreSQL, Redis, ClamAV, the API, and the worker publish no host ports.
+# Nginx listens on loopback HTTP only. Do not publish it on a public interface.
+
+name: applyxai-staging
+
+services:
+  storage-init:
+    image: alpine:3.20
+    user: "0:0"
+    restart: "no"
+    command:
+      - /bin/sh
+      - -c
+      - chown -R 10001:10001 /data/storage /data/runtime && chmod 750 /data/storage /data/runtime
+    volumes:
+      - staging-storage:/data/storage
+      - staging-runtime:/data/runtime
+    security_opt:
+      - no-new-privileges:true
+    networks: [internal]
+
+  postgres:
+    image: postgres:16.11-alpine
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/docker/postgres-entrypoint.sh"]
+    environment:
+      POSTGRES_USER: applyxai_staging
+      POSTGRES_DB: applyxai_staging
+    secrets: [postgres_password]
+    volumes:
+      - staging-pg:/var/lib/postgresql/data
+      - ./backend/docker/postgres-entrypoint.sh:/docker/postgres-entrypoint.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    security_opt:
+      - no-new-privileges:true
+    networks: [internal]
+
+  redis:
+    image: redis:7.4.2-alpine
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/docker/redis-entrypoint.sh"]
+    secrets: [redis_password]
+    volumes:
+      - staging-redis:/data
+      - ./backend/docker/redis-entrypoint.sh:/docker/redis-entrypoint.sh:ro
+      - ./backend/docker/redis-healthcheck.sh:/docker/redis-healthcheck.sh:ro
+    healthcheck:
+      test: ["CMD", "/bin/sh", "/docker/redis-healthcheck.sh"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    security_opt:
+      - no-new-privileges:true
+    networks: [internal]
+
+  clamav:
+    image: clamav/clamav:1.4
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "clamdcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 180s
+    security_opt:
+      - no-new-privileges:true
+    networks: [internal]
+
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile.staging
+    image: applyxai-staging-app:local
+    user: "10001:10001"
+    restart: unless-stopped
+    cap_drop: [ALL]
+    environment: &app_env
+      APP_ENV: production
+      STORAGE_DIR: /app/storage
+      DATABASE_STATEMENT_TIMEOUT_MS: "30000"
+      CORS_ORIGINS: https://staging.example.invalid
+      FRONTEND_URL: https://staging.example.invalid
+      TRUSTED_PROXY_IPS: 127.0.0.1
+      COOKIE_SECURE: "true"
+      PAYMENT_PROVIDER: razorpay
+      CLAMAV_HOST: clamav
+      CLAMAV_PORT: "3310"
+      CLAMAV_SCAN_TIMEOUT_SEC: "30"
+      OUTREACH_AUTOMATION_ENABLED: "false"
+      JOB_DISCOVERY_ENABLED: "false"
+      BROWSER_WORKERS_ENABLED: "false"
+      TENANT_ENFORCEMENT: "false"
+      PLAYWRIGHT_RUNTIME_ENABLED: "false"
+      PLAYWRIGHT_SCREENSHOTS_ENABLED: "false"
+      DESTINATION_INTEGRATIONS_ENABLED: "false"
+      MOCK_INTERVIEW_FEEDBACK_INLINE: "false"
+    secrets: &app_secrets
+      - postgres_password
+      - redis_password
+      - secret_key
+      - jwt_secret
+      - payment_key_id
+      - payment_secret
+      - payment_webhook_secret
+    command: ["python", "-m", "uvicorn", "backend.app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    volumes:
+      - staging-storage:/app/storage
+      - staging-runtime:/app/runtime
+    depends_on:
+      storage-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    networks: [internal]
+
+  worker:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile.staging
+    image: applyxai-staging-app:local
+    user: "10001:10001"
+    restart: unless-stopped
+    cap_drop: [ALL]
+    environment:
+      <<: *app_env
+    secrets: *app_secrets
+    command:
+      - celery
+      - -A
+      - backend.app.worker
+      - worker
+      - -B
+      - --loglevel=info
+      - -s
+      - /app/runtime/celerybeat-schedule
+    volumes:
+      - staging-storage:/app/storage
+      - staging-runtime:/app/runtime
+    depends_on:
+      storage-init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-m", "backend.docker.worker_healthcheck"]
+      interval: 30s
+      timeout: 12s
+      retries: 3
+      start_period: 40s
+    security_opt:
+      - no-new-privileges:true
+    networks: [internal]
+
+  nginx:
+    image: nginx:1.27.4-alpine
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    volumes:
+      - ./scripts/nginx/staging.prepared.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "127.0.0.1:8088:80"
+    security_opt:
+      - no-new-privileges:true
+    networks: [internal]
+
+networks:
+  internal:
+
+volumes:
+  staging-pg:
+  staging-redis:
+  staging-storage:
+  staging-runtime:
+
+secrets:
+  postgres_password:
+    file: ./deploy/secrets/postgres_password
+  redis_password:
+    file: ./deploy/secrets/redis_password
+  secret_key:
+    file: ./deploy/secrets/secret_key
+  jwt_secret:
+    file: ./deploy/secrets/jwt_secret
+  payment_key_id:
+    file: ./deploy/secrets/payment_key_id
+  payment_secret:
+    file: ./deploy/secrets/payment_secret
+  payment_webhook_secret:
+    file: ./deploy/secrets/payment_webhook_secret

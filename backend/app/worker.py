@@ -42,6 +42,14 @@ celery_app.conf.update(
             "task": "applyxai.outreach_automation_tick",
             "schedule": 60.0,
         },
+        "recover-browser-executions": {
+            "task": "applyxai.recover_browser_executions",
+            "schedule": 60.0,
+        },
+        "discover-jobs": {
+            "task": "applyxai.discover_jobs",
+            "schedule": 3600.0,
+        },
     },
 )
 
@@ -125,6 +133,33 @@ def outreach_automation_tick() -> str:
         result = institute_outreach_automation_service.run_automation_tick(db)
         db.commit()
     return result
+
+
+@celery_app.task(name="applyxai.recover_browser_executions")
+def recover_browser_executions() -> int:
+    """Lease recovery. Does nothing while browser workers are disabled."""
+    if not settings.BROWSER_WORKERS_ENABLED:
+        return 0
+    from backend.app.services import browser_execution_service
+
+    with SessionLocal() as db:
+        recovered = browser_execution_service.recover(db)
+        browser_execution_service.expire_interventions(db)
+        db.commit()
+    return recovered
+
+
+@celery_app.task(name="applyxai.discover_jobs")
+def discover_jobs() -> int:
+    """Scheduled catalogue refresh. Returns immediately while discovery is disabled."""
+    if not settings.JOB_DISCOVERY_ENABLED:
+        return 0
+    from backend.app.services import job_discovery
+
+    with SessionLocal() as db:
+        started = job_discovery.scheduled_discover(db)
+        db.commit()
+    return started
 
 
 @celery_app.task(name="applyxai.run_company_directory_enrichment")

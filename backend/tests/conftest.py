@@ -45,15 +45,31 @@ else:
     def storage_dir(tmp_path, monkeypatch):
         """Uploaded files go to a per-test directory, never the real storage/."""
         path = tmp_path / "storage"
-        monkeypatch.setattr(get_settings(), "STORAGE_DIR", path)
+        for holder in _settings_objects():
+            monkeypatch.setattr(holder, "STORAGE_DIR", path)
         return path
 
     @pytest.fixture(autouse=True)
     def default_email_settings(monkeypatch):
-        """Tests assume the shipped defaults, whatever a developer's .env says."""
-        settings = get_settings()
-        monkeypatch.setattr(settings, "REQUIRE_EMAIL_VERIFICATION", True)
-        monkeypatch.setattr(settings, "SMTP_HOST", "")
+        """Tests assume the shipped defaults, whatever a developer's .env says.
+
+        A test that calls get_settings.cache_clear() builds a second Settings object.
+        Auth code keeps the original import, so both objects are patched.
+        Feedback stays in the test database instead of the developer Redis broker.
+        """
+        for holder in _settings_objects():
+            monkeypatch.setattr(holder, "REQUIRE_EMAIL_VERIFICATION", True)
+            monkeypatch.setattr(holder, "SMTP_HOST", "")
+            monkeypatch.setattr(holder, "MOCK_INTERVIEW_FEEDBACK_INLINE", True)
+
+    def _settings_objects():
+        from backend.app.core import config as config_module
+
+        holders = [config_module.settings]
+        current = get_settings()
+        if current is not config_module.settings:
+            holders.append(current)
+        return holders
 
     @pytest.fixture
     def outbox():
@@ -92,6 +108,7 @@ else:
                 session.close()
 
         application.dependency_overrides[get_db] = _override_get_db
+        application.state.session_factory = factory
         return application
 
     @pytest.fixture

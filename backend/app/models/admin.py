@@ -15,5 +15,9 @@ class AdminAction(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     admin_email: Mapped[str] = mapped_column(String(320), default="")
     action: Mapped[str] = mapped_column(String(64))
     target_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    # Null for platform-wide events. Set only when the action is about one institute.
+    institute_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("institutes.id", ondelete="SET NULL"), index=True, nullable=True
+    )
     target: Mapped[str] = mapped_column(String(320), default="")
     details: Mapped[dict] = mapped_column(JSONType, default=dict)

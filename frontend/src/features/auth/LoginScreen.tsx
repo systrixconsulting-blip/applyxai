@@ -135,15 +135,17 @@ export function LoginScreen(props: LoginScreenProps) {
           </label>
         ) : (
           <>
-            <label className="ax-login__field">
+            <label className="ax-login__field" htmlFor="ax-login-email">
               <span className="ax-login__label">Email</span>
               <span className="ax-login__input-wrap">
                 <Mail className="ax-login__input-icon" size={18} aria-hidden />
                 <input
+                  id="ax-login-email"
                   type="email"
                   name="email"
                   autoComplete="email"
                   required
+                  aria-label="Email"
                   value={email}
                   onChange={(e) => onEmailChange(e.target.value)}
                   placeholder="you@company.com"
@@ -152,7 +154,7 @@ export function LoginScreen(props: LoginScreenProps) {
               </span>
             </label>
 
-            <label className="ax-login__field">
+            <label className="ax-login__field" htmlFor="ax-login-password">
               <span className="ax-login__label-row">
                 <span className="ax-login__label">Password</span>
                 <Link to="/forgot-password" className="ax-login__link ax-login__forgot">
@@ -162,10 +164,12 @@ export function LoginScreen(props: LoginScreenProps) {
               <span className="ax-login__input-wrap">
                 <Lock className="ax-login__input-icon" size={18} aria-hidden />
                 <input
+                  id="ax-login-password"
                   type={showPassword ? "text" : "password"}
                   name="password"
                   autoComplete="current-password"
                   required
+                  aria-label="Password"
                   value={password}
                   onChange={(e) => onPasswordChange(e.target.value)}
                   placeholder="Your password"

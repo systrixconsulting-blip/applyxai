@@ -7,7 +7,7 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from sqlalchemy.orm import Session
 
-from backend.app.api.deps import get_mailer, require_admin
+from backend.app.api.deps import get_mailer, require_admin, require_platform_host
 from backend.app.core.rate_limit import RateLimiter, get_rate_limiter
 from backend.app.core.database import get_db
 from backend.app.core.errors import AppError, ok
@@ -33,7 +33,7 @@ from backend.app.services import (
 )
 from backend.app.services.email_service import EmailSender
 
-router = APIRouter(prefix="/admin/outreach", tags=["admin"], dependencies=[Depends(require_admin)])
+router = APIRouter(prefix="/admin/outreach", tags=["admin"], dependencies=[Depends(require_platform_host), Depends(require_admin)])
 
 
 @router.post("/scrape-jobs")

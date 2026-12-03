@@ -1,4 +1,4 @@
-export type Workspace = "app" | "admin" | "institute" | "partner";
+export type Workspace = "app" | "admin" | "institute" | "partner" | "internal_agent";
 
 export interface User {
   id: string;
@@ -10,6 +10,8 @@ export interface User {
   created_at: string;
   last_login_at: string | null;
   workspace?: Workspace;
+  staff_role?: string | null;
+  staff_permissions?: string[];
   institute_id?: string | null;
   partner_id?: string | null;
   institute_status?: string | null;
@@ -1179,6 +1181,37 @@ export interface InstitutePartnerBrief {
   kyc_status: string;
 }
 
+export type InstituteDomainType = "platform_subdomain" | "custom_apex" | "custom_subdomain";
+
+export interface InstituteDomain {
+  id: string;
+  institute_id: string;
+  hostname: string;
+  domain_type: InstituteDomainType | string;
+  verification_status: string;
+  routing_status: string;
+  ssl_status: string;
+  is_primary: boolean;
+  is_active: boolean;
+  verified_at: string | null;
+  activated_at: string | null;
+  suspended_at: string | null;
+  removed_at: string | null;
+  reuse_after: string | null;
+  released_at: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface DomainChallenge {
+  domain_id: string;
+  challenge_id: string;
+  record_type: string;
+  host: string;
+  value: string;
+  expires_at: string;
+}
+
 export interface AdminInstituteDetail {
   institute: Institute;
   dashboard: InstituteDashboard;
@@ -1667,4 +1700,53 @@ export interface OutreachLead {
   messages: OutreachLeadMessage[];
   whatsapp_phone?: string;
   created_at: string | null;
+}
+
+export interface CatalogueProduct {
+  id: string;
+  sku: string;
+  name: string;
+  category: string;
+  segment: string;
+  product_type: string;
+  status: string;
+  description: string;
+  created_at: string;
+  price_cents?: number;
+  currency?: string;
+}
+
+export interface CataloguePrice {
+  id: string;
+  product_id: string;
+  price_book_id: string;
+  amount_cents: number;
+  currency: string;
+  status: string;
+  published_at: string | null;
+  created_at: string;
+}
+
+export interface PriceBook {
+  id: string;
+  code: string;
+  name: string;
+  currency: string;
+  segment: string;
+  status: string;
+  created_at: string;
+}
+
+export interface StaffMe {
+  workspace: string;
+  role: string;
+  permissions: string[];
+}
+
+export interface StaffCandidateRow {
+  id: string;
+  email: string;
+  first_name: string;
+  last_name: string;
+  assignment_scope: string;
 }

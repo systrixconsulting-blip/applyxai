@@ -15,16 +15,13 @@ def test_allowlisted_email_gets_unlimited_mock_interviews(db, make_user, monkeyp
     user = db.scalar(select(User).where(User.email == email))
     assert user is not None
 
-    monkeypatch.setenv("MOCK_INTERVIEWS_UNLIMITED_EMAILS", email)
-    get_settings.cache_clear()
+    monkeypatch.setattr(get_settings(), "MOCK_INTERVIEWS_UNLIMITED_EMAILS", email)
 
     limits = usage_service.plan_limits(db, user.id)
     assert limits["mock_interviews_per_month"] == MOCK_INTERVIEWS_UNLIMITED
 
     summary = usage_service.usage_summary(db, user.id)
     assert summary["mock_interviews"]["unlimited"] is True
-
-    get_settings.cache_clear()
 
 
 def test_db_allowlisted_email_gets_unlimited_mock_interviews(db, monkeypatch):
@@ -35,12 +32,9 @@ def test_db_allowlisted_email_gets_unlimited_mock_interviews(db, monkeypatch):
     db.add(user)
     db.flush()
 
-    monkeypatch.setenv("MOCK_INTERVIEWS_UNLIMITED_EMAILS", "")
-    get_settings.cache_clear()
+    monkeypatch.setattr(get_settings(), "MOCK_INTERVIEWS_UNLIMITED_EMAILS", "")
     ps.add_mock_interviews_unlimited_email(db, email)
     db.commit()
 
     limits = usage_service.plan_limits(db, user.id)
     assert limits["mock_interviews_per_month"] == MOCK_INTERVIEWS_UNLIMITED
-
-    get_settings.cache_clear()

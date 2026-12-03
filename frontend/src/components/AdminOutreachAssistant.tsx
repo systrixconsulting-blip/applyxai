@@ -8,7 +8,8 @@ export function AdminOutreachAssistant() {
   if (!pathname.startsWith("/admin/outreach")) return null;
 
   return (
-    <div className="mx-3 mb-4 mt-auto rounded-xl border border-brand-100 bg-gradient-to-br from-brand-50/90 to-white p-3 shadow-sm">
+    <div className="shrink-0 border-t border-slate-100 pt-2">
+    <div className="mx-3 mb-4 rounded-xl border border-brand-100 bg-gradient-to-br from-brand-50/90 to-white p-3 shadow-sm">
       <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
         <Bot className="h-4 w-4 text-brand-600" aria-hidden />
         Outreach assistant
@@ -42,6 +43,7 @@ export function AdminOutreachAssistant() {
           Leads dashboard
         </Link>
       </nav>
+    </div>
     </div>
   );
 }

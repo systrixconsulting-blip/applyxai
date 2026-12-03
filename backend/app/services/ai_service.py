@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from collections.abc import Iterator
+from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any
@@ -19,6 +21,29 @@ from backend.app.services.platform_settings_service import EffectiveAi, get_effe
 logger = logging.getLogger("applyxai.ai")
 
 _CHAT_TIMEOUT = 90.0
+_CHAT_ATTEMPTS = 3
+_RETRY_STATUS = {429, 502, 503}
+
+
+@dataclass(frozen=True)
+class AiCallRecord:
+    attempts: int
+    prompt_tokens: int | None
+    completion_tokens: int | None
+    cost_usd: None
+    cost_recorded: bool
+    error_code: str | None
+
+
+_last_call: ContextVar[AiCallRecord | None] = ContextVar("applyxai_ai_call", default=None)
+
+
+def last_call() -> AiCallRecord | None:
+    return _last_call.get()
+
+
+def _retry_pause(attempt: int) -> None:
+    time.sleep(0.2 * attempt)
 
 
 def _raise_for_provider_response(resp: httpx.Response, *, context: str = "API") -> None:
@@ -259,14 +284,39 @@ def _openai_messages(
     body: dict[str, Any] = {"model": model, "messages": messages, "max_tokens": max_tokens}
     if temperature is not None:
         body["temperature"] = temperature
-    resp = _http.post(url, headers=headers, json=body)
-    if resp.status_code >= 400:
-        _raise_for_provider_response(resp, context="chat")
-    data = resp.json()
-    try:
-        return (data["choices"][0]["message"]["content"] or "").strip()
-    except (KeyError, IndexError, TypeError) as exc:
-        raise AppError("AI_ERROR", "Unexpected response from the AI provider.", 502) from exc
+    last_error = "AI_UNAVAILABLE"
+    for attempt in range(1, _CHAT_ATTEMPTS + 1):
+        try:
+            resp = _http.post(url, headers=headers, json=body, timeout=_CHAT_TIMEOUT)
+        except httpx.TimeoutException:
+            last_error = "AI_TIMEOUT"
+            if attempt < _CHAT_ATTEMPTS:
+                _retry_pause(attempt)
+                continue
+            _last_call.set(AiCallRecord(attempt, None, None, None, False, last_error))
+            raise AppError("AI_TIMEOUT", "The AI provider timed out.", 503)
+        if resp.status_code in _RETRY_STATUS:
+            last_error = "AI_UNAVAILABLE"
+            if attempt < _CHAT_ATTEMPTS:
+                _retry_pause(attempt)
+                continue
+            _last_call.set(AiCallRecord(attempt, None, None, None, False, last_error))
+            raise AppError("AI_UNAVAILABLE", "The AI provider is unavailable.", 503)
+        if resp.status_code >= 400:
+            _raise_for_provider_response(resp, context="chat")
+        data = resp.json()
+        usage = data.get("usage") if isinstance(data, dict) else None
+        prompt_tokens = usage.get("prompt_tokens") if isinstance(usage, dict) else None
+        completion_tokens = usage.get("completion_tokens") if isinstance(usage, dict) else None
+        try:
+            text = (data["choices"][0]["message"]["content"] or "").strip()
+        except (KeyError, IndexError, TypeError) as exc:
+            _last_call.set(AiCallRecord(attempt, prompt_tokens, completion_tokens, None, False, "AI_ERROR"))
+            raise AppError("AI_ERROR", "Unexpected response from the AI provider.", 502) from exc
+        _last_call.set(AiCallRecord(attempt, prompt_tokens, completion_tokens, None, False, None))
+        return text
+    _last_call.set(AiCallRecord(_CHAT_ATTEMPTS, None, None, None, False, last_error))
+    raise AppError(last_error, "The AI provider is unavailable.", 503)
 
 
 def _openai_chat(cfg: EffectiveAi, model: str, system: str, user: str, temperature: float | None, max_tokens: int) -> str:

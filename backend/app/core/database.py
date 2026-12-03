@@ -22,6 +22,16 @@ def build_engine(url: str, echo: bool = False, **engine_kwargs) -> Engine:
 
     engine = create_engine(url, echo=echo, pool_pre_ping=True, connect_args=connect_args, **engine_kwargs)
 
+    if parsed.get_backend_name() == "postgresql":
+        @event.listens_for(engine, "connect")
+        def _configure_postgres_connection(dbapi_connection, _record):
+            timeout_ms = int(settings.DATABASE_STATEMENT_TIMEOUT_MS or 0)
+            if timeout_ms <= 0:
+                return
+            cursor = dbapi_connection.cursor()
+            cursor.execute(f"SET statement_timeout = {timeout_ms}")
+            cursor.close()
+
     if parsed.get_backend_name() == "sqlite":
         @event.listens_for(engine, "connect")
         def _configure_sqlite_connection(dbapi_connection, _record):

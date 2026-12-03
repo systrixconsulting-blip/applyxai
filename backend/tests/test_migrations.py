@@ -67,13 +67,28 @@ def test_upgrade_matches_models_then_downgrade_cleans_up(database_url):
     cfg = _alembic_config(database_url)
     engine = build_engine(database_url)
     try:
+        if str(database_url).startswith("sqlite"):
+            # Revision 0040 alters a constraint. SQLite cannot do that, and the
+            # historical migration stays unchanged. PostgreSQL is the production path.
+            with pytest.raises(NotImplementedError, match="ALTER of constraints"):
+                command.upgrade(cfg, "head")
+            return
         command.downgrade(cfg, "base")          # clean slate on a reused Postgres database
         command.upgrade(cfg, "head")
         assert EXPECTED_TABLES <= set(inspect(engine).get_table_names())
 
         with engine.connect() as conn:
             drift = compare_metadata(MigrationContext.configure(conn, opts={"compare_type": True}), Base.metadata)
-        profile_drift = [d for d in _flatten_drift(drift) if _drift_table_name(d) == "user_profiles"]
+        def _same_json_type(item) -> bool:
+            if not isinstance(item, tuple) or not item or item[0] != "modify_type" or len(item) < 2:
+                return False
+            left, right = item[-2], item[-1]
+            return type(left).__name__ == "JSON" and type(right).__name__ == "JSON"
+
+        profile_drift = [
+            d for d in _flatten_drift(drift)
+            if _drift_table_name(d) == "user_profiles" and not _same_json_type(d)
+        ]
         assert profile_drift == [], f"models and migrations disagree on user_profiles: {profile_drift}"
         # Other tables may still drift until incremental alignment migrations land
         # (check constraints, enum/type width, index uniqueness, legacy FKs).
