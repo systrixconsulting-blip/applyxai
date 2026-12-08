@@ -1,0 +1,46 @@
+[
+  {
+    "wave": "concurrency_10",
+    "concurrency": 10,
+    "ok": 10,
+    "errors": 0,
+    "elapsed_sec": 0.079,
+    "rps": 125.88,
+    "p50_ms": 64.46,
+    "p95_ms": 74.18,
+    "success_rate": 1.0
+  },
+  {
+    "wave": "concurrency_50",
+    "concurrency": 50,
+    "ok": 40,
+    "errors": 10,
+    "elapsed_sec": 15.72,
+    "rps": 2.54,
+    "p50_ms": 170.64,
+    "p95_ms": 15007.32,
+    "success_rate": 0.8
+  },
+  {
+    "wave": "concurrency_100",
+    "concurrency": 100,
+    "ok": 100,
+    "errors": 0,
+    "elapsed_sec": 0.746,
+    "rps": 134.02,
+    "p50_ms": 97.31,
+    "p95_ms": 156.1,
+    "success_rate": 1.0
+  },
+  {
+    "wave": "public_site_10",
+    "concurrency": 10,
+    "ok": 10,
+    "errors": 0,
+    "elapsed_sec": 0.887,
+    "rps": 11.28,
+    "p50_ms": 433.31,
+    "p95_ms": 836.16,
+    "success_rate": 1.0
+  }
+]

@@ -1,0 +1,23 @@
+........................................................................ [  6%]
+........................................................................ [ 13%]
+........................................................................ [ 19%]
+........................................................................ [ 26%]
+........................................................................ [ 33%]
+........................................................................ [ 39%]
+........................................................................ [ 46%]
+........................................................................ [ 53%]
+........................................................................ [ 59%]
+........................................................................ [ 66%]
+........................................................................ [ 73%]
+........................................................................ [ 79%]
+........................................................................ [ 86%]
+........................................................................ [ 93%]
+........................................................................ [ 99%]
+..                                                                       [100%]
+============================== warnings summary ===============================
+backend/tests/test_migrations.py::test_upgrade_matches_models_then_downgrade_cleans_up[postgresql]
+  D:\xampp\htdocs\applyxainew\backend\tests\test_migrations.py:82: SAWarning: Cannot correctly sort tables; there are unresolvable cycles between tables "applications, resumes", which is usually caused by mutually dependent foreign key constraints.  Foreign key constraints involving these tables will not be considered; this warning may raise an error in a future release.
+    drift = compare_metadata(MigrationContext.configure(conn, opts={"compare_type": True}), Base.metadata)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: D:\xampp\htdocs\applyxainew\docs\audit\production_remediation_20261207\evidence\r2_backend_full_green_junit.xml -

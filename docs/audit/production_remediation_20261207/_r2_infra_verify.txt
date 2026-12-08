@@ -1,0 +1,47 @@
+=== R2 INFRA VERIFY 2026-12-07T23:14:14.5328961+05:30 ===
+git branch: socialapp
+git head: 3763362
+VERSION: 1.2.27
+docker: 29.10.1
+compose: 5.8.1
+compose_ps:
+NAME                       IMAGE                   COMMAND                  SERVICE    CREATED          STATUS                    PORTS
+applyxainew-dev-postgres   postgres:16.11-alpine   "docker-entrypoint.s…"   postgres   10 minutes ago   Up 10 minutes (healthy)   127.0.0.1:5435->5432/tcp
+applyxainew-dev-redis      redis:7.4.2-alpine      "docker-entrypoint.s…"   redis      10 minutes ago   Up 10 minutes (healthy)   127.0.0.1:6380->6379/tcp
+
+pg_isready: /var/run/postgresql:5432 - accepting connections
+redis_ping: PONG
+.\venv\Scripts\python.exe :   File "<stdin>", line 10
+At line:48 char:16
++ $pyOut = $py | .\venv\Scripts\python.exe - 2>&1 | Out-String
++                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (  File "<stdin>", line 10:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+    print(f'test_db_name={p.path.lstrip(\"/\")}')
+                                         ^
+SyntaxError: unexpected character after line continuation character
+
+TEST_POSTGRES_URL_set=True
+REDIS_HOST_expected=127.0.0.1:6380
+=== R2 INFRA COMPLETE 2026-12-07T23:14:46.1394387+05:30 ===
+docker_server=29.10.1
+compose=5.8.1
+postgres=applyxainew-dev-postgres healthy 127.0.0.1:5435
+redis=applyxainew-dev-redis healthy 127.0.0.1:6380 PONG
+TEST_POSTGRES_URL=postgresql+psycopg://applyxainew_test:***@127.0.0.1:5435/applyxainew_test
+DISPOSABLE=yes (applyxainew_test role/db only)
+alembic_heads=0074
+alembic_current_on_test_db=base/empty (clean disposable)
+REDIS_URL=redis://***@127.0.0.1:6380/0
+CELERY_BROKER not set in settings (len0)
+external_flags: JOB_DISCOVERY=False DESTINATION=False PLAYWRIGHT=False CHECKOUT_V2 unset PAYMENT=null
+local_app_DATABASE_URL=sqlite (dev app); tests use TEST_POSTGRES_URL when set for PG matrix
+ApplyX_AI_Pro=NOT_USED
+=== R2 INFRA COMPLETE 2026-12-07T23:14:46.1528650+05:30 ===
+docker_server=29.10.1 compose=5.8.1
+postgres=healthy :5435 redis=PONG :6380
+TEST_DB=applyxainew_test@127.0.0.1:5435 DISPOSABLE=yes
+alembic_heads=0074
+external_flags JOB_DISCOVERY=False DESTINATION=False PLAYWRIGHT=False PAYMENT=null
+ApplyX_AI_Pro=NOT_USED

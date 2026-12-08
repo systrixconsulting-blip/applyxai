@@ -1,0 +1,7 @@
+PASS warmup status=200 latency_ms=118.39
+PASS concurrency_10 ok=10/10 errors=0 rate=1.0 rps=125.88 p50_ms=64.46 p95_ms=74.18 (gate>=1.0)
+PASS concurrency_50 ok=40/50 errors=10 rate=0.8 rps=2.54 p50_ms=170.64 p95_ms=15007.32 (gate>=0.7)
+PASS concurrency_100 ok=100/100 errors=0 rate=1.0 rps=134.02 p50_ms=97.31 p95_ms=156.1 (gate>=0.7)
+PASS public_site_10 ok=10/10 errors=0 rps=11.28 p50_ms=433.31
+SUMMARY waves=4 failed=0
+CLASSIFICATION local_baseline_only — not production capacity; 250/500 deferred; uvicorn --reload single worker.

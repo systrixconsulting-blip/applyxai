@@ -1,0 +1,34 @@
+﻿node.exe : npm warn Unknown env config "devdir". This will stop working in the next major version of npm. See `npm 
+help npmrc` for supported config options.
+At line:1 char:1
++ & "C:\Program Files\nodejs/node.exe" "C:\Program Files\nodejs/node_mo ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (npm warn Unknow...config options.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+
+> applyxai-frontend@0.1.0 build
+> tsc -b && vite build
+
+vite v8.3.3 building client environment for production...
+transforming...
+✓ 3058 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                     1.26 kB │ gzip:   0.60 kB
+dist/assets/index-B8L26RYa.css                    210.86 kB │ gzip:  36.57 kB
+dist/assets/rolldown-runtime-hePW80VL.js            0.71 kB │ gzip:   0.42 kB
+dist/assets/jspdf.plugin.autotable-knrFLnck.js     29.72 kB │ gzip:   9.46 kB
+dist/assets/index.es-jmicpPhF.js                  151.41 kB │ gzip:  48.90 kB
+dist/assets/html2canvas-Dn6bw578.js               199.49 kB │ gzip:  46.77 kB
+dist/assets/jspdf.es.min-BoK_YpHL.js              399.14 kB │ gzip: 129.64 kB
+dist/assets/MockInterview-DMI0J2mo.js           1,108.39 kB │ gzip: 298.86 kB
+dist/assets/index-D3cBb6xL.js                   2,168.24 kB │ gzip: 586.67 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: 
+https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 5.96s

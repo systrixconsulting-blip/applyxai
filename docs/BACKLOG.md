@@ -46,8 +46,8 @@ Execute by **MP-ID** priority from traceability (Product/Sponsor to rank).
 | CRM / outreach hardening | MP-WS-09, MP-S7 | PARTIAL — extend tests |
 | Job intelligence | MP-WS-04, §7.2 | PARTIAL |
 | AI workforce foundation | MP-S5, MP-CH-06 | NOT_STARTED |
-| ApplyX Connect | §7.5 | NOT_STARTED |
-| Staff admin UI | MP-PORT-05 | PARTIAL — API only |
+| ApplyX Connect | §7.5 | **MVP code** (2026-12-06) — `ENABLE_APPLYX_CONNECT` default OFF; `/api/connect/*` |
+| Staff admin UI | MP-PORT-05 | **Done** (grant/list/revoke + confirms) |
 
 **Rule:** No Wave 2 item may enable production payments or Phase 2 orders without Form F.
 
@@ -57,7 +57,7 @@ Execute by **MP-ID** priority from traceability (Product/Sponsor to rank).
 
 | ID | Scope | Status |
 |----|-------|--------|
-| W3-ALL | MP-S2, MP-MON-05–10, checkout UI | **BLOCKED** — Form F + all gates PASS |
+| W3-ALL | MP-S2, MP-MON-05–10, checkout UI | **Code ready, flag OFF** — `/api/orders/checkout` + Alembic 0072; Form F still required to enable |
 
 Design: [`monetization/PHASE_2_PRE_IMPLEMENTATION_DESIGN.md`](./monetization/PHASE_2_PRE_IMPLEMENTATION_DESIGN.md)
 
@@ -67,7 +67,7 @@ Design: [`monetization/PHASE_2_PRE_IMPLEMENTATION_DESIGN.md`](./monetization/PHA
 
 | ID | Scope | Status |
 |----|-------|--------|
-| W4-01 | Ledger, refunds, payouts (MP-S3) | NOT_STARTED |
+| W4-01 | Ledger, refunds, payouts (MP-S3) | **PARTIAL** — ledger MVP `/api/admin/finance/ledger`; refunds earlier; payouts TBD |
 | W4-02 | OD-18 CRM migration | NOT_STARTED |
 | W4-03 | Employer contracts (MP-MON-12) | NOT_STARTED |
 
@@ -77,7 +77,50 @@ Separate business GO per master plan §11.
 
 ## Quick reference — must not start until approved
 
-- `orders` / `/api/orders/checkout` → **Wave 3 / Form F**
+- Production enable of `orders` / `/api/orders/checkout` → **Wave 3 / Form F** (code exists flag-off; see [`audit/COMPLETE_EVERYTHING_CLOSURE.md`](./audit/COMPLETE_EVERYTHING_CLOSURE.md))
 - Production payment providers → **OD-01 + MP-S3**
-- `ENABLE_MONETIZATION_*` in prod → **OD-05 signed**
+- `ENABLE_MONETIZATION_*` in prod → **OD-05 / Form F signed**
 - Historical migration 0040 rewrite → **explicit Engineering exception only**
+- Forms A–F templates → [`governance/FORMS_A_F_TEMPLATES.md`](./governance/FORMS_A_F_TEMPLATES.md)
+
+---
+
+## Product gap audit — closure notes (2026-12-04)
+
+Source: Cursor plan `full_product_gap_audit`. Alembic head is now **0067**; backend has ~113 test files.
+
+| Area | Status | Notes |
+|------|--------|-------|
+| Reported bugs (admin companies import, pipeline stages, agent source link) | **Done** | Covered by `Admin.test.tsx` and `test_job_brief.py` |
+| Simulated apply | **Done (labelled)** | `execution.run_mock` results are labelled "simulated" in the UI and API; they never count as submitted |
+| Scheduled brief search | **Done** | Celery beat `scheduled-brief-searches` every 15 min; per-brief interval `BRIEF_SEARCH_INTERVAL_HOURS` (24 default, 0 disables), `BRIEF_SEARCH_MAX_PER_TICK`, `BRIEF_SEARCH_MAX_FAILURES`, `BRIEF_SEARCH_RETRY_MINUTES`, `BRIEF_AUTO_SEARCH_ON_VERIFY` |
+| Failure alerts | **Done** | Failed searches and failed/uncertain executions notify the assigned agent (and the candidate for executions); agents get the notification bell |
+| Real submission, email path | **Done** | Mail-apply sends from the candidate's own Gmail only (never the platform address) with a job and resume picker |
+| Real submission, ATS adapters (Greenhouse, Lever, Ashby) + LinkedIn/Naukri/Facebook server apply | **Done (local/dev defaults ON)** | `DESTINATION_INTEGRATIONS_ENABLED` + `PLAYWRIGHT_RUNTIME_ENABLED` default true; LI/Naukri hard-blocks removed; playbooks + Easy Apply / Naukri / FB engines; approve via `scripts/approve_live_ats_destinations.py`. Captcha/OTP still pause honestly. |
+| Job marketplace search + candidate dismiss | **Done** | `GET /api/jobs/search`, dismiss/restore on for-you; discovery default ON |
+| Learned job ranker (`learned-1`) | **Done** | Dataset + train script + embedding cache tables + blend into match refresh / brief search |
+| Auto signup LinkedIn/Facebook/aggregators | **Done** | `ASSISTED_ONLY_SIGNUP` emptied; dedicated LI/FB playbooks |
+| Admin: job remove/restore/export, company edit/merge/export, refunds, entitlements | **Done** | `admin_ops_service`, `/admin/*` routes, audited; refunds call Razorpay and update `payments.refunded_cents` |
+| Institute: billing (payments + GST invoices) | **Done** | `/institute/payments`, `/institute/invoices`, `/institute/billing` page |
+| Institute: suspend email | **Done** | Suspend now sends a "paused" mail, not the "released" mail |
+| Partner: error states, KYC/commission/payout notifications | **Done** | Pages show the error; `partner_service` notifies on KYC verified/rejected, commission approved, payout approved/paid/rejected |
+| Still open | Pending | Partner dashboard `recent_*` blocks; institute student search is page-local; Vitest for Vault/Onboarding/Settings; live PG migration matrix (W0-05) |
+
+### Institute outreach removed (2026-12-05)
+
+Campus-side Outreach (`/institute/outreach`, `/api/institute/outreach/*`) was removed on purpose: the institute panel has no outreach functions. Outreach is now an admin-only tool. The `owner_institute_id` columns on `institute_scrape_jobs` and `institute_leads` are kept (no migration, data intact) but nothing reads or sets them.
+
+Admin Outreach items not built (decision pending): email chat channel (WhatsApp only), scrape-job cancel, lead delete, lead/send-history CSV export, per-lead schedule UI and configurable send intervals, confirmation on Send and Convert, reply/conversion analytics.
+
+
+### Admin gaps completion (2026-12-05)
+
+Buildable Admin gaps from the completion plan are **Done**:
+- Outreach: Send/Convert confirms, scrape cancel, lead delete (non-converted), send-interval fields, leads/sends CSV export, replied/converted rates on Leads stats
+- Partner money confirms (commission approve/void, payout approve/reject/pay)
+- Job sources: credential set/revoke, health panel, runs drawer
+- Domains: DNS check, certificate issue/review, edge wildcard plan + install-check (truthful ACME issued: false)
+- Monitors: paginated preparation recent rows and execution request table
+- Staff admin UI is complete in code (stale API-only notes are historical)
+
+Still deferred: inbound email chat, Form F orders admin, finance ledger, ATS adapters, per-lead schedule, platform-account CRUD.

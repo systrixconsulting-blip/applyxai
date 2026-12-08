@@ -1,0 +1,85 @@
+........................................................................ [  6%]
+........................................................................ [ 13%]
+........................................................................ [ 19%]
+........................................................................ [ 26%]
+........................................................................ [ 33%]
+........................................................................ [ 39%]
+........................................................................ [ 46%]
+........................................................................ [ 53%]
+........................................................................ [ 59%]
+........................................................................ [ 66%]
+........................................................................ [ 73%]
+........................................................................ [ 79%]
+........................................................................ [ 86%]
+........................................................................ [ 93%]
+........................................................................ [ 99%]
+..                                                                       [100%]
+============================== warnings summary ===============================
+backend/tests/test_admin_domains.py::test_concurrent_primary_changes_leave_one_primary
+  D:\xampp\htdocs\applyxainew\venv\Lib\site-packages\_pytest\threadexception.py:58: PytestUnhandledThreadExceptionWarning: Exception in thread Thread-1195 (flip)
+  
+  Traceback (most recent call last):
+    File "D:\xampp\htdocs\applyxainew\venv\Lib\site-packages\sqlalchemy\engine\base.py", line 2000, in _exec_single_context
+      self.dialect.do_execute(
+    File "D:\xampp\htdocs\applyxainew\venv\Lib\site-packages\sqlalchemy\engine\default.py", line 964, in do_execute
+      cursor.execute(statement, parameters)
+  sqlite3.IntegrityError: UNIQUE constraint failed: institute_domains.institute_id
+  
+  The above exception was the direct cause of the following exception:
+  
+  Traceback (most recent call last):
+    File "C:\Users\Shiva\AppData\Local\Programs\Python\Python312\Lib\threading.py", line 1075, in _bootstrap_inner
+      self.run()
+    File "C:\Users\Shiva\AppData\Local\Programs\Python\Python312\Lib\threading.py", line 1012, in run
+      self._target(*self._args, **self._kwargs)
+    File "D:\xampp\htdocs\applyxainew\backend\tests\test_admin_domains.py", line 435, in flip
+      domain_service.set_primary(local, actor, institute_id, domain_id)
+    File "D:\xampp\htdocs\applyxainew\backend\app\services\domain_service.py", line 227, in set_primary
+      db.execute(
+    File "D:\xampp\htdocs\applyxainew\venv\Lib\site-packages\sqlalchemy\orm\session.py", line 2373, in execute
+      return self._execute_internal(
+             ^^^^^^^^^^^^^^^^^^^^^^^
+    File "D:\xampp\htdocs\applyxainew\venv\Lib\site-packages\sqlalchemy\orm\session.py", line 2271, in _execute_internal
+      result: Result[Any] = compile_state_cls.orm_execute_statement(
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "D:\xampp\htdocs\applyxainew\venv\Lib\site-packages\sqlalchemy\orm\bulk_persistence.py", line 1676, in orm_execute_statement
+      return super().orm_execute_statement(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "D:\xampp\htdocs\applyxainew\venv\Lib\site-packages\sqlalchemy\orm\context.py", line 341, in orm_execute_statement
+      result = conn.execute(
+               ^^^^^^^^^^^^^
+    File "D:\xampp\htdocs\applyxainew\venv\Lib\site-packages\sqlalchemy\engine\base.py", line 1464, in execute
+      return meth(
+             ^^^^^
+    File "D:\xampp\htdocs\applyxainew\venv\Lib\site-packages\sqlalchemy\sql\elements.py", line 526, in _execute_on_connection
+      return connection._execute_clauseelement(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "D:\xampp\htdocs\applyxainew\venv\Lib\site-packages\sqlalchemy\engine\base.py", line 1686, in _execute_clauseelement
+      ret = self._execute_context(
+            ^^^^^^^^^^^^^^^^^^^^^^
+    File "D:\xampp\htdocs\applyxainew\venv\Lib\site-packages\sqlalchemy\engine\base.py", line 1891, in _execute_context
+      return self._exec_single_context(
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "D:\xampp\htdocs\applyxainew\venv\Lib\site-packages\sqlalchemy\engine\base.py", line 2019, in _exec_single_context
+      self._handle_dbapi_exception(
+    File "D:\xampp\htdocs\applyxainew\venv\Lib\site-packages\sqlalchemy\engine\base.py", line 2381, in _handle_dbapi_exception
+      raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+    File "D:\xampp\htdocs\applyxainew\venv\Lib\site-packages\sqlalchemy\engine\base.py", line 2000, in _exec_single_context
+      self.dialect.do_execute(
+    File "D:\xampp\htdocs\applyxainew\venv\Lib\site-packages\sqlalchemy\engine\default.py", line 964, in do_execute
+      cursor.execute(statement, parameters)
+  sqlalchemy.exc.IntegrityError: (sqlite3.IntegrityError) UNIQUE constraint failed: institute_domains.institute_id
+  [SQL: UPDATE institute_domains SET is_primary=CASE WHEN (institute_domains.id = ?) THEN ? ELSE ? END, updated_at=? WHERE institute_domains.institute_id = ? AND institute_domains.removed_at IS NULL]
+  [parameters: ('7df398a6f3e1434394efb1b0a28a8d8f', 1, 0, '2026-12-07 18:58:28.902214', 'd2f8f50bab254a68bf07b4c0a87dd715')]
+  (Background on this error at: https://sqlalche.me/e/20/gkpj)
+  
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+    warnings.warn(pytest.PytestUnhandledThreadExceptionWarning(msg))
+
+backend/tests/test_migrations.py::test_upgrade_matches_models_then_downgrade_cleans_up[postgresql]
+  D:\xampp\htdocs\applyxainew\backend\tests\test_migrations.py:82: SAWarning: Cannot correctly sort tables; there are unresolvable cycles between tables "applications, resumes", which is usually caused by mutually dependent foreign key constraints.  Foreign key constraints involving these tables will not be considered; this warning may raise an error in a future release.
+    drift = compare_metadata(MigrationContext.configure(conn, opts={"compare_type": True}), Base.metadata)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: D:\xampp\htdocs\applyxainew\docs\audit\production_remediation_20261207\evidence\r2_backend_acceptance.xml -

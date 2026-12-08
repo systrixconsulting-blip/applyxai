@@ -1,0 +1,27 @@
+........................................................................ [  6%]
+........................................................................ [ 13%]
+........................................................................ [ 19%]
+........................................................................ [ 26%]
+........................................................................ [ 33%]
+........................................................................ [ 39%]
+........................................................................ [ 46%]
+........................................................................ [ 53%]
+........................................................................ [ 59%]
+........................................................................ [ 66%]
+........................................................................ [ 73%]
+.........................................................F.............. [ 79%]
+........................................................................ [ 86%]
+........................................................................ [ 93%]
+........................................................................ [ 99%]
+..                                                                       [100%]
+================================== FAILURES ===================================
+D:\xampp\htdocs\applyxainew\venv\Lib\site-packages\playwright\sync_api\_context_manager.py:46: playwright._impl._errors.Error: It looks like you are using Playwright Sync API inside the asyncio loop.
+============================== warnings summary ===============================
+backend/tests/test_migrations.py::test_upgrade_matches_models_then_downgrade_cleans_up[postgresql]
+  D:\xampp\htdocs\applyxainew\backend\tests\test_migrations.py:82: SAWarning: Cannot correctly sort tables; there are unresolvable cycles between tables "applications, resumes", which is usually caused by mutually dependent foreign key constraints.  Foreign key constraints involving these tables will not be considered; this warning may raise an error in a future release.
+    drift = compare_metadata(MigrationContext.configure(conn, opts={"compare_type": True}), Base.metadata)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+- generated xml file: D:\xampp\htdocs\applyxainew\docs\audit\production_remediation_20261207\evidence\r2_backend_final_20261207_235944.xml -
+=========================== short test summary info ===========================
+FAILED backend/tests/test_playwright_runtime.py::test_browser_launch_isolation_and_download

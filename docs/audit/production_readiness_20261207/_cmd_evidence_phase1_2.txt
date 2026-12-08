@@ -1,0 +1,80 @@
+﻿### CMD: venv python --version
+```nPython 3.12.10
+```n
+### CMD: node --version
+```nv26.13.0
+```n
+### CMD: npm --version
+```n11.20.0
+```n
+### CMD: docker version
+```nClient: Docker Engine - Community
+ Version:           29.10.1
+ API version:       1.57
+ Go version:        go1.27.4
+ Git commit:        c48360f
+ Built:             Tue Nov 24 19:49:13 2026
+ OS/Arch:           windows/amd64
+ Context:           desktop-linux
+docker : failed to connect to the docker API at npipe:////./pipe/dockerDesktopLinuxEngine; check if the path is 
+correct and if the daemon is running: open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file 
+specified.
+At line:13 char:17
++ $docker = try { docker version 2>&1 | Out-String } catch { $_.Excepti ...
++                 ~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (failed to conne...file specified.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+```n
+### CMD: wsl --status
+```nDefault Distribution: docker-desktop
+Default Version: 2
+```n
+### CMD: alembic versions tip
+```ncount 74
+latest 20261207_0074_linkedin_naukri_destinations.py
+```n
+### CMD: settings snapshot (redacted)
+```nAPP_ENV='development'
+APP_VERSION='0.1.0'
+JOB_DISCOVERY_ENABLED=True
+DESTINATION_INTEGRATIONS_ENABLED=True
+PLAYWRIGHT_RUNTIME_ENABLED=True
+BROWSER_WORKERS_ENABLED=False
+ENABLE_NAUKRI=True
+JOB_RANKER_ENABLED=True
+ENABLE_MONETIZATION_CATALOGUE=False
+ENABLE_MONETIZATION_CHECKOUT_V2=False
+ENABLE_APPLYX_CONNECT=False
+PAYMENT_PROVIDER='null'
+PAYMENT_DEV_INSTANT_CHECKOUT=False
+DATABASE_URL='sqlite://***'
+REDIS_URL=''
+CELERY_BROKER_URL=''
+RATE_LIMIT_STORAGE_URL='memory://'
+SECRET_KEY='<set len=48>'
+JWT_SECRET='<set len=48>'
+```n
+### CMD: local ports
+```nport 5432 free
+port 5434 free
+port 5435 free
+port 6379 free
+port 6380 free
+port 8010 LISTEN state=Listen
+port 5173 free
+port 8000 free
+```n
+### CMD: process env presence
+```nTEST_POSTGRES_URL=UNSET
+DATABASE_URL=UNSET
+REDIS_URL=UNSET
+ALLOW_SHARED_LOCAL_REDIS=UNSET
+APP_ENV=UNSET
+```n
+### CMD: disk free
+```nDrive C: freeGB=107.49
+Drive D: freeGB=3681.62
+```n
+### CMD: VERSION file
+```n1.2.27
+```n

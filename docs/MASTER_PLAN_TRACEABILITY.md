@@ -147,3 +147,22 @@ Detail: [`monetization/PHASE_1_CLOSEOUT.md`](./monetization/PHASE_1_CLOSEOUT.md)
 Prioritized waves and owners: [`BACKLOG.md`](./BACKLOG.md).
 
 **Counts (this matrix):** COMPLETE 4 · PARTIAL 38 · NOT_STARTED 14 · BLOCKED 4 · N/A 3 (approx.; rows are planning-level, not every bullet in Word).
+
+---
+
+## Addendum — product gap audit (2026-12-04)
+
+Alembic is now **0067** (`payment_refunds`). Evidence for the audit closure lives in [`BACKLOG.md`](./BACKLOG.md) ("Product gap audit — closure notes").
+
+| MP-ID | Status | Evidence | Tests |
+|-------|--------|----------|-------|
+| MP-S3 (refunds) | **PARTIAL** | Admin refund of a captured payment (Razorpay `refund_payment`, audited, reduces revenue); no ledger or payout reconciliation | `test_admin_ops.py` |
+| MP-PORT (institute) | **PARTIAL** | Billing page, payments and GST invoice PDFs scoped to the campus | `test_institute_billing.py`, `Billing.test.tsx` |
+| MP-PORT (partner) | **PARTIAL** | KYC / commission / payout notifications; error states | `test_institute_partner.py`, `Billing.test.tsx` |
+| MP-PORT (staff) | **PARTIAL** | Scheduled searches, failure alerts, mail-apply pickers, portal credential hand-off | `test_job_brief.py`, `test_application_execution.py`, `test_staff_portals.py`, `test_mailbox.py`, `Mailbox.test.tsx` |
+| Automated ATS submission | **NOT_STARTED (by decision)** | Only the simulated runner and email-apply exist; adapters need an agreed scope | — |
+
+
+## Addendum — Admin gaps completion (2026-12-05)
+
+Admin operator polish shipped: outreach cancel/delete/export/stats/intervals + confirms; job-source credential/health/runs UI; domains DNS/cert/edge operator UI; preparation and execution monitor row tables. Deferred items remain Form F, ledger, ATS adapters, email chat.

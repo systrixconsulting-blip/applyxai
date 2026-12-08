@@ -72,3 +72,5 @@ Routes under `/api/admin/outreach/*` (admin session required). See OpenAPI when 
 |--------|-----------|
 | Google / web | Firecrawl search + optional page scrape |
 | Facebook / Instagram / LinkedIn | Search limited to public result URLs; no logged-in scraping |
+
+> **Superseded (2026-12-05):** the campus-side Institute -> Outreach section described above was removed. Outreach is admin-only now.
