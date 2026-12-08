@@ -1,31 +1,56 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
+  Bot,
   Briefcase,
   Building2,
   CheckCircle2,
   ExternalLink,
   FileText,
+  GitMerge,
   Globe,
   Loader2,
   Mail,
   MapPin,
+  Pencil,
   Phone,
   RefreshCw,
   Search,
+  Shield,
   SkipForward,
   Users,
   XCircle,
 } from "lucide-react";
-import { useMemo, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { useMemo, useState, type ReactNode } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useToast } from "../../components/Toast";
-import { AdminTabNav, Alert, Badge, Button, Card, EmptyState, Spinner, cx } from "../../components/ui";
+import { AdminTabNav, Alert, Badge, Button, ButtonLink, Card, EmptyState, Spinner, cx } from "../../components/ui";
 import { formatDateTime, safeExternalUrl, STATUS_LABELS, STATUS_TONES } from "../../lib/format";
 import { errorMessage } from "../../services/api";
 import { admin } from "../../services/endpoints";
 import { APPLICATION_STATUSES, type ApplicationStatus } from "../../types";
+import { CompanyEditModal, CompanyMergeModal } from "./CompanyModals";
 import { Stat, Table, Td, UserLink } from "./shared";
+
+function CompanyLogoMark({ name, logoUrl }: { name: string; logoUrl?: string }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-slate-200/80">
+      {logoUrl && !failed ? (
+        <img
+          src={logoUrl}
+          alt=""
+          title={name}
+          className="h-9 w-9 object-contain"
+          loading="lazy"
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        <Building2 className="h-7 w-7 text-brand-600" aria-hidden />
+      )}
+    </div>
+  );
+}
 
 const ORIGIN_LABEL = { posting: "Posting", web: "Web", both: "Posting + web" } as const;
 
@@ -34,7 +59,7 @@ const PLATFORM_LABEL: Record<string, string> = {
   naukri: "Naukri",
 };
 
-const COMPANY_TABS = ["overview", "jobs", "applications", "contacts", "candidates", "sources"] as const;
+const COMPANY_TABS = ["overview", "jobs", "applications", "contacts", "candidates", "sources", "trust"] as const;
 type CompanyTab = (typeof COMPANY_TABS)[number];
 
 const OUTCOME_META: { key: ApplicationStatus; label: string; tone: "emerald" | "sky" | "amber" | "rose" | "slate"; icon: typeof CheckCircle2 }[] = [
@@ -49,6 +74,14 @@ const PROFILING_BADGE: Record<string, { label: string; tone: "slate" | "blue" | 
   running: { label: "Profiling…", tone: "blue" },
   ready: { label: "Web profile ready", tone: "green" },
   failed: { label: "Profiling failed", tone: "red" },
+};
+
+const AI_TONES = { genuine: "green", doubt: "amber", scam: "red" } as const;
+const AI_LABELS = { genuine: "Genuine", doubt: "Doubt", scam: "Likely scam" } as const;
+const TRUST_TONES: Record<string, "green" | "amber" | "red" | "slate"> = {
+  verified: "green",
+  review: "amber",
+  rejected: "red",
 };
 
 function platformLabel(platform?: string) {
@@ -105,9 +138,20 @@ function FunnelBar({ breakdown }: { breakdown: Record<string, number> }) {
   );
 }
 
+function Fact({ label, value, empty = "—" }: { label: string; value?: ReactNode; empty?: string }) {
+  const blank = value === null || value === undefined || value === "";
+  return (
+    <div>
+      <dt className="text-slate-500">{label}</dt>
+      <dd className={cx("mt-1 font-medium", blank ? "text-slate-400" : "text-slate-900")}>{blank ? empty : value}</dd>
+    </div>
+  );
+}
+
 export function AdminCompanyPage() {
   const { company: encoded = "" } = useParams();
   const name = decodeURIComponent(encoded);
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const requested = searchParams.get("tab") as CompanyTab | null;
   const tab: CompanyTab = requested && COMPANY_TABS.includes(requested) ? requested : "overview";
@@ -117,6 +161,8 @@ export function AdminCompanyPage() {
   const toast = useToast();
   const [contactQuery, setContactQuery] = useState("");
   const [appStatus, setAppStatus] = useState<ApplicationStatus | "">("");
+  const [editing, setEditing] = useState(false);
+  const [merging, setMerging] = useState(false);
 
   const { data, isLoading, error, isFetching, refetch } = useQuery({
     queryKey: ["admin", "company", name],
@@ -130,6 +176,16 @@ export function AdminCompanyPage() {
     onSuccess: (updated) => {
       client.setQueryData(["admin", "company", name], updated);
       toast.success("HR profiling started — results appear in a minute.");
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+
+  const aiCheck = useMutation({
+    mutationFn: () => admin.runCompanyAiCheckOne(name, Boolean(data?.ai)),
+    onSuccess: (result) => {
+      if (result.detail) client.setQueryData(["admin", "company", name], result.detail);
+      else void client.invalidateQueries({ queryKey: ["admin", "company", name] });
+      toast.success(result.message || "AI check finished.");
     },
     onError: (e) => toast.error(errorMessage(e)),
   });
@@ -163,6 +219,8 @@ export function AdminCompanyPage() {
   const contactsTotal = data?.contact_stats?.total ?? data?.contacts.length ?? 0;
   const candidatesTotal = data?.candidates?.length ?? data?.users ?? 0;
   const sourcesTotal = (data?.source_pages?.length ?? 0) + (data?.external_job_links?.length ?? 0);
+  const portalsTotal = data?.portals?.length ?? 0;
+  const headerLocation = data?.location || (data?.locations?.length ? data.locations.join(" · ") : "");
 
   const tabs = useMemo(
     () =>
@@ -174,9 +232,10 @@ export function AdminCompanyPage() {
             { id: "contacts" as const, label: `Contacts (${contactsTotal})` },
             { id: "candidates" as const, label: `Candidates (${candidatesTotal})` },
             { id: "sources" as const, label: `Sources (${sourcesTotal})` },
+            { id: "trust" as const, label: `Trust (${portalsTotal})` },
           ]
         : [],
-    [data, appsTotal, contactsTotal, candidatesTotal, sourcesTotal],
+    [data, appsTotal, contactsTotal, candidatesTotal, sourcesTotal, portalsTotal],
   );
 
   return (
@@ -201,28 +260,52 @@ export function AdminCompanyPage() {
           >
             <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
               <div className="flex gap-4">
-                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-white shadow-sm ring-1 ring-slate-200/80">
-                  <Building2 className="h-7 w-7 text-brand-600" aria-hidden />
-                </div>
+                <CompanyLogoMark name={data.company} logoUrl={data.logo_url} />
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">{data.company}</h1>
                     <Badge tone={profilingBadge.tone}>{profilingBadge.label}</Badge>
+                    {data.ai ? (
+                      <Badge tone={AI_TONES[data.ai.verdict]}>{AI_LABELS[data.ai.verdict]}</Badge>
+                    ) : (
+                      <Badge tone="slate">AI unchecked</Badge>
+                    )}
+                    {data.trust && (
+                      <Badge tone={TRUST_TONES[data.trust.verdict] ?? "slate"}>
+                        Trust: {data.trust.verdict}
+                      </Badge>
+                    )}
                   </div>
                   <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-600">
-                    {data.locations.length > 0 && (
+                    {data.website && (
+                      <a href={data.website} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium text-brand-700 hover:underline">
+                        <Globe className="h-3.5 w-3.5 text-slate-400" aria-hidden />
+                        {data.website.replace(/^https?:\/\//, "").replace(/\/$/, "")}
+                      </a>
+                    )}
+                    {headerLocation && (
                       <span className="inline-flex items-center gap-1">
                         <MapPin className="h-3.5 w-3.5 text-slate-400" aria-hidden />
-                        {data.locations.join(" · ")}
+                        {headerLocation}
                       </span>
                     )}
                     {data.last_seen && <span>Last activity {formatDateTime(data.last_seen)}</span>}
                   </p>
+                  {data.about && <p className="mt-2 max-w-3xl text-sm text-slate-600">{data.about}</p>}
                 </div>
               </div>
               <div className="flex flex-wrap gap-2 lg:justify-end">
                 <Button variant="secondary" onClick={() => void refetch()} disabled={isFetching}>
                   <RefreshCw className={cx("h-4 w-4", isFetching && "animate-spin")} aria-hidden /> Refresh
+                </Button>
+                <Button variant="secondary" onClick={() => setEditing(true)}>
+                  <Pencil className="h-4 w-4" aria-hidden /> Edit
+                </Button>
+                <Button variant="secondary" onClick={() => setMerging(true)}>
+                  <GitMerge className="h-4 w-4" aria-hidden /> Merge
+                </Button>
+                <Button variant="secondary" onClick={() => aiCheck.mutate()} loading={aiCheck.isPending} disabled={aiCheck.isPending}>
+                  <Bot className="h-4 w-4" aria-hidden /> {data.ai ? "Re-check with AI" : "Run AI check"}
                 </Button>
                 <Button variant="secondary" onClick={() => enrich.mutate()} disabled={profilingRunning} loading={profilingRunning}>
                   {profilingRunning ? (
@@ -271,25 +354,104 @@ export function AdminCompanyPage() {
                     sub={`${data.external_job_links?.length ?? 0} web job links · ${profiling?.sources_scraped ?? 0} pages scanned`}
                   />
                 </div>
+
+                <Card title="Company details">
+                  <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 text-sm">
+                    <Fact
+                      label="Website"
+                      value={
+                        data.website ? (
+                          <a href={data.website} target="_blank" rel="noopener noreferrer" className="font-medium text-brand-700 hover:underline break-all">
+                            {data.website.replace(/^https?:\/\//, "").replace(/\/$/, "")}
+                          </a>
+                        ) : undefined
+                      }
+                      empty="Not set — edit to add"
+                    />
+                    <Fact label="Location" value={data.location || undefined} empty="Not set — edit to add" />
+                    <Fact label="Industry" value={data.industry || undefined} empty="Not set" />
+                    {data.locations.length > 0 && (
+                      <Fact label="Locations in postings" value={data.locations.join(" · ")} />
+                    )}
+                  </dl>
+                  {data.about ? (
+                    <p className="mt-3 text-sm text-slate-600">{data.about}</p>
+                  ) : (
+                    <p className="mt-3 text-sm text-slate-400">No about text yet.</p>
+                  )}
+                  <div className="mt-4">
+                    <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>
+                      <Pencil className="h-4 w-4" aria-hidden /> Edit details
+                    </Button>
+                  </div>
+                </Card>
+
+                <Card title="AI verification">
+                  {data.ai ? (
+                    <div className="space-y-2 text-sm">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge tone={AI_TONES[data.ai.verdict]}>{AI_LABELS[data.ai.verdict]}</Badge>
+                        <span className="font-medium text-slate-900">{data.ai.confidence}% sure</span>
+                        {data.ai.company_type && data.ai.company_type !== "unknown" && (
+                          <span className="text-slate-600">· {data.ai.company_type.replace(/_/g, " ")}</span>
+                        )}
+                      </div>
+                      {data.ai.summary && <p className="text-slate-600">{data.ai.summary}</p>}
+                      {(data.ai.official_domains?.length ?? 0) > 0 && (
+                        <p className="text-slate-500">Domains: {data.ai.official_domains.join(", ")}</p>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-slate-500">AI check is pending — every company is checked automatically when added. You can also run it now.</p>
+                  )}
+                  <div className="mt-4">
+                    <Button size="sm" variant="secondary" onClick={() => aiCheck.mutate()} loading={aiCheck.isPending}>
+                      <Bot className="h-4 w-4" aria-hidden /> {data.ai ? "Re-check with AI" : "Run AI check"}
+                    </Button>
+                  </div>
+                </Card>
+
+                <Card title="Trust & portals">
+                  <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 text-sm">
+                    <Fact
+                      label="Trust verdict"
+                      value={
+                        data.trust ? (
+                          <span className="inline-flex items-center gap-2">
+                            <Badge tone={TRUST_TONES[data.trust.verdict] ?? "slate"}>{data.trust.verdict}</Badge>
+                            <span>score {data.trust.trust_score}</span>
+                          </span>
+                        ) : undefined
+                      }
+                      empty="No trust record yet"
+                    />
+                    <Fact label="Employer portals" value={portalsTotal > 0 ? String(portalsTotal) : undefined} empty="None linked" />
+                    <Fact
+                      label="Web profiling"
+                      value={profiling?.last_enriched_at ? formatDateTime(profiling.last_enriched_at) : undefined}
+                      empty="Not run yet"
+                    />
+                  </dl>
+                  {data.trust?.summary && <p className="mt-3 text-sm text-slate-600">{data.trust.summary}</p>}
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    <Button size="sm" variant="secondary" onClick={() => setTab("trust")}>
+                      <Shield className="h-4 w-4" aria-hidden /> Open trust tab
+                    </Button>
+                    <ButtonLink to="/admin/portals" size="sm" variant="secondary">
+                      All portals
+                    </ButtonLink>
+                  </div>
+                </Card>
+
                 <Card title="Automation funnel">
                   <FunnelBar breakdown={breakdown} />
                 </Card>
+
                 <Card title="At a glance">
                   <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 text-sm">
-                    <div>
-                      <dt className="text-slate-500">Web profiling</dt>
-                      <dd className="mt-1 font-medium text-slate-900">
-                        {profiling?.last_enriched_at ? formatDateTime(profiling.last_enriched_at) : "Not run yet"}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-slate-500">Posting contacts</dt>
-                      <dd className="mt-1 font-medium text-slate-900">{data.contact_stats?.from_postings ?? 0}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-slate-500">Web contacts</dt>
-                      <dd className="mt-1 font-medium text-slate-900">{data.contact_stats?.from_web ?? 0}</dd>
-                    </div>
+                    <Fact label="Posting contacts" value={String(data.contact_stats?.from_postings ?? 0)} />
+                    <Fact label="Web contacts" value={String(data.contact_stats?.from_web ?? 0)} />
+                    <Fact label="Pages scanned" value={String(profiling?.sources_scraped ?? 0)} />
                   </dl>
                 </Card>
               </div>
@@ -300,6 +462,12 @@ export function AdminCompanyPage() {
                 {data.job_list.length === 0 ? (
                   <EmptyState icon={<Briefcase className="h-10 w-10" />} title="No jobs yet">
                     Runs have not opened a posting at this company yet, or titles use a different spelling.
+                    Run HR profiling to find career and job-board links.
+                    <span className="mt-3 flex flex-wrap justify-center gap-2">
+                      <Button size="sm" variant="secondary" onClick={() => enrich.mutate()} disabled={profilingRunning} loading={profilingRunning}>
+                        Run HR profiling
+                      </Button>
+                    </span>
                   </EmptyState>
                 ) : (
                   <Table head={["Job", "Source", "Location", "Applied", "Other", "Users", "First seen", "Last seen"]}>
@@ -446,9 +614,21 @@ export function AdminCompanyPage() {
                 </div>
                 {filteredContacts.length === 0 ? (
                   <EmptyState icon={<Phone className="h-10 w-10" />} title={data.contacts.length ? "No matches" : "No contacts yet"}>
-                    {data.contacts.length
-                      ? "Try a different search term."
-                      : "Run HR profiling or run automation so postings can surface contacts."}
+                    {data.contacts.length ? (
+                      "Try a different search term."
+                    ) : (
+                      <>
+                        Add a website and run HR profiling so public career pages can surface contacts.
+                        <span className="mt-3 flex flex-wrap justify-center gap-2">
+                          <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>
+                            Edit website
+                          </Button>
+                          <Button size="sm" variant="secondary" onClick={() => enrich.mutate()} disabled={profilingRunning} loading={profilingRunning}>
+                            Run HR profiling
+                          </Button>
+                        </span>
+                      </>
+                    )}
                   </EmptyState>
                 ) : (
                   <Table head={["Name", "Email", "Phone", "Source", "Found on"]}>
@@ -571,12 +751,27 @@ export function AdminCompanyPage() {
                       <dd className="mt-1 font-semibold text-slate-900">{data.external_job_links?.length ?? 0}</dd>
                     </div>
                   </dl>
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    <Button size="sm" variant="secondary" onClick={() => enrich.mutate()} disabled={profilingRunning} loading={profilingRunning}>
+                      Run HR profiling
+                    </Button>
+                    {!data.website && (
+                      <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>
+                        Edit website
+                      </Button>
+                    )}
+                  </div>
                 </Card>
 
                 <Card title="Scraped pages">
                   {(data.source_pages?.length ?? 0) === 0 ? (
                     <EmptyState icon={<Globe className="h-10 w-10" />} title="No scraped pages">
                       Run HR profiling to crawl public career and contact pages (requires Firecrawl in Admin → Settings).
+                      <span className="mt-3 flex flex-wrap justify-center gap-2">
+                        <Button size="sm" variant="secondary" onClick={() => enrich.mutate()} disabled={profilingRunning} loading={profilingRunning}>
+                          Run HR profiling
+                        </Button>
+                      </span>
                     </EmptyState>
                   ) : (
                     <ul className="space-y-2 text-sm">
@@ -630,7 +825,111 @@ export function AdminCompanyPage() {
                 </Card>
               </div>
             )}
+
+            {tab === "trust" && (
+              <div className="space-y-6">
+                <Card title="Company trust">
+                  {data.trust ? (
+                    <div className="space-y-3 text-sm">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge tone={TRUST_TONES[data.trust.verdict] ?? "slate"}>{data.trust.verdict}</Badge>
+                        <span className="font-semibold text-slate-900">Score {data.trust.trust_score}</span>
+                        {data.trust.company_domain && <span className="text-slate-500">{data.trust.company_domain}</span>}
+                        {data.trust.checked_at && (
+                          <span className="text-slate-500">Checked {formatDateTime(data.trust.checked_at)}</span>
+                        )}
+                      </div>
+                      {data.trust.summary && <p className="text-slate-600">{data.trust.summary}</p>}
+                      {(data.trust.red_flags?.length ?? 0) > 0 && (
+                        <div>
+                          <p className="font-medium text-slate-700">Red flags</p>
+                          <ul className="mt-1 list-disc pl-5 text-slate-600">
+                            {data.trust.red_flags.map((f) => (
+                              <li key={f}>{f}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {(data.trust.positive_signals?.length ?? 0) > 0 && (
+                        <div>
+                          <p className="font-medium text-slate-700">Positive signals</p>
+                          <ul className="mt-1 list-disc pl-5 text-slate-600">
+                            {data.trust.positive_signals.map((f) => (
+                              <li key={f}>{f}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <EmptyState icon={<Shield className="h-10 w-10" />} title="No trust record">
+                      Trust is recorded when jobs for this company are verified. Run AI check to start legitimacy review.
+                      <span className="mt-3 flex flex-wrap justify-center gap-2">
+                        <Button size="sm" variant="secondary" onClick={() => aiCheck.mutate()} loading={aiCheck.isPending}>
+                          Run AI check
+                        </Button>
+                      </span>
+                    </EmptyState>
+                  )}
+                </Card>
+
+                <Card title="Employer portals">
+                  {(data.portals?.length ?? 0) === 0 ? (
+                    <EmptyState icon={<Globe className="h-10 w-10" />} title="No portals linked">
+                      Career / ATS hosts appear here when jobs for this company are ingested.
+                      <span className="mt-3 flex flex-wrap justify-center gap-2">
+                        <ButtonLink to="/admin/portals" size="sm" variant="secondary">
+                          Open portals
+                        </ButtonLink>
+                      </span>
+                    </EmptyState>
+                  ) : (
+                    <Table head={["Host", "ATS", "Status", "Career URL", "Enabled"]}>
+                      {data.portals!.map((p) => {
+                        const url = safeExternalUrl(p.career_url);
+                        return (
+                          <tr key={p.id} className="hover:bg-slate-50/80">
+                            <Td className="font-medium text-slate-900">{p.host}</Td>
+                            <Td>
+                              <Badge tone="slate">{p.ats_type || "custom"}</Badge>
+                            </Td>
+                            <Td>
+                              <Badge tone={p.enabled ? "green" : "amber"}>{p.status}</Badge>
+                            </Td>
+                            <Td className="max-w-xs">
+                              {url ? (
+                                <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-brand-700 hover:underline break-all">
+                                  {p.career_url}
+                                  <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                                </a>
+                              ) : (
+                                <span className="text-slate-400">—</span>
+                              )}
+                            </Td>
+                            <Td>{p.enabled ? "Yes" : "No"}</Td>
+                          </tr>
+                        );
+                      })}
+                    </Table>
+                  )}
+                </Card>
+              </div>
+            )}
           </div>
+
+          <CompanyEditModal
+            company={editing ? name : null}
+            onClose={() => setEditing(false)}
+            onSaved={(saved) => {
+              if (saved !== name) navigate(`/admin/companies/${encodeURIComponent(saved)}`, { replace: true });
+              else void client.invalidateQueries({ queryKey: ["admin", "company", name] });
+            }}
+          />
+          <CompanyMergeModal
+            company={merging ? name : null}
+            onClose={() => setMerging(false)}
+            onMerged={(kept) => navigate(`/admin/companies/${encodeURIComponent(kept)}`, { replace: true })}
+          />
         </>
       )}
     </>

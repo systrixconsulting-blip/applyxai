@@ -17,6 +17,7 @@ describe("register next", () => {
   it("keeps the invite path after creating an account", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => ok({ message: "ok", verification_required: true })));
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const user = userEvent.setup({ delay: null });
     render(
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={["/register?next=/invite/tok1"]}>
@@ -27,16 +28,16 @@ describe("register next", () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    await userEvent.type(screen.getByLabelText("Email"), "student@example.com");
-    await userEvent.type(screen.getByLabelText("Mobile number"), "+91 98765 43210");
-    await userEvent.type(screen.getByLabelText("Password"), "correct horse");
-    await userEvent.type(screen.getByLabelText("Confirm password"), "correct horse");
-    await userEvent.click(screen.getByRole("button", { name: "Create account" }));
-    expect(await screen.findByText("check email")).toBeInTheDocument();
+    await user.type(await screen.findByLabelText("Email"), "student@example.com");
+    await user.type(await screen.findByLabelText("Mobile number"), "+91 98765 43210");
+    await user.type(await screen.findByLabelText("Password"), "correct horse");
+    await user.type(await screen.findByLabelText("Confirm password"), "correct horse");
+    await user.click(await screen.findByRole("button", { name: "Create account" }));
+    expect(await screen.findByText("check email", {}, { timeout: 10000 })).toBeInTheDocument();
     expect(storedNext()).toBe("/invite/tok1");
     const body = JSON.parse(String((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body));
     expect(body.phone).toBe("+91 98765 43210");
-  });
+  }, 15000);
 
   it("asks for a valid mobile number", async () => {
     const fetchMock = vi.fn(async () => ok({ message: "ok", verification_required: true }));

@@ -22,7 +22,7 @@ export function Modal({ open, onClose, title, children, footer, wide, size }:
             className={cx("m-auto w-[calc(100%-1rem)] rounded-xl p-0 shadow-xl backdrop:bg-slate-900/40 sm:w-[calc(100%-2rem)]",
               width)}>
       <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-4 py-3 sm:gap-4 sm:px-5 sm:py-4">
-        <h2 id={titleId} className="pr-2 text-base font-semibold leading-snug text-slate-900">{title}</h2>
+        <h2 id={titleId} className="min-w-0 flex-1 pr-2 text-base font-semibold leading-snug text-slate-900 break-words">{title}</h2>
         <button type="button" aria-label="Close" onClick={onClose} className="text-slate-400 hover:text-slate-600">
           <X className="h-5 w-5" />
         </button>

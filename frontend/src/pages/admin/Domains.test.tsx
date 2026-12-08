@@ -69,7 +69,16 @@ function instituteDetail(): AdminInstituteDetail {
     },
     login: null, partner: null, subscription: null, subscriptions: [], payments: [],
     students: [], invitations: [], seats: { counts: seats, items: [] },
-    reports: { seats, assignments_by_status: {} }, members: [], commissions: [],
+    reports: {
+      seats,
+      assignments_by_status: {},
+      placement: {
+        students: 0, students_with_applications: 0, students_applied: 0,
+        applications_by_status: {}, searched: 0, applied: 0, failed: 0, skipped: 0,
+        success_rate: null, average_applications_per_student: 0, daily: [],
+        top_companies: [], per_student: [], recent_applications: [],
+      },
+    }, members: [], commissions: [],
   };
 }
 

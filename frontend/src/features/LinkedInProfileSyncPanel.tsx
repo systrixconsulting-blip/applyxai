@@ -4,7 +4,7 @@ import { useToast } from "../components/Toast";
 import { Alert, Button, Card, Spinner } from "../components/ui";
 import { errorMessage } from "../services/api";
 import { AUTOMATION_LIVE_POLL_MS, useAutomationOverview } from "../hooks/useAutomationOverview";
-import { automation, profileLinkedIn } from "../services/endpoints";
+import { automation, jobBrief, profileLinkedIn } from "../services/endpoints";
 import type { Profile } from "../types";
 
 const MANUAL_CHECKLIST = [
@@ -13,7 +13,26 @@ const MANUAL_CHECKLIST = [
   "Complete identity or workplace verification if LinkedIn prompts you",
 ];
 
+/** Candidates with an Internal Agent never connect a desktop app: the agent handles LinkedIn work for them. */
 export function LinkedInProfileSyncPanel({ profile }: { profile: Profile }) {
+  const agent = useQuery({ queryKey: ["job-brief", "agent"], queryFn: jobBrief.agent });
+  if (agent.isLoading) return null;
+  if (agent.data?.agent_assigned) {
+    const name = agent.data.agents[0]?.name ?? "Your Internal Agent";
+    return (
+      <Card className="space-y-2 border-indigo-100 bg-indigo-50/40">
+        <h2 className="text-lg font-semibold text-slate-900">LinkedIn and job sites</h2>
+        <p className="text-sm text-slate-600">
+          {name} handles your LinkedIn profile and job-site work for you. You do not need to install or connect ApplyXAI
+          Desktop. Keep this Master Profile complete and your agent uses it, and you can message them in Chat &amp; support.
+        </p>
+      </Card>
+    );
+  }
+  return <DesktopSyncPanel profile={profile} />;
+}
+
+function DesktopSyncPanel({ profile }: { profile: Profile }) {
   const toast = useToast();
   const qc = useQueryClient();
   const readiness = useQuery({ queryKey: ["profile-sync-readiness"], queryFn: automation.profileSyncReadiness });

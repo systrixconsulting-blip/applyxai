@@ -6,7 +6,7 @@ import { ConfirmDialog, Modal } from "../../components/Modal";
 import { useToast } from "../../components/Toast";
 import { Alert, Badge, Button, Card, EmptyState, PageHeader, Spinner } from "../../components/ui";
 import { formatMoney } from "../../lib/format";
-import { formatMockInterviewLimit, formatResumeLimit, RESUMES_UNLIMITED } from "../../lib/planLimits";
+import { formatResumeLimit, RESUMES_UNLIMITED } from "../../lib/planLimits";
 import { errorMessage, fieldErrors } from "../../services/api";
 import { admin } from "../../services/endpoints";
 import type { AdminPlan, PlanCreate, PlanKind, PlanUpdate } from "../../types";
@@ -22,16 +22,6 @@ function priceLabel(plan: AdminPlan) {
   return isInstitutePlan(plan) ? `${base} / student / ${plan.interval}` : `${base} / ${plan.interval}`;
 }
 
-function packageOf(plan: AdminPlan) {
-  const seats = plan.limits.seats ?? 0;
-  return {
-    seats,
-    packApps: plan.limits.applications_per_month * seats,
-    packMocks: (plan.limits.mock_interviews_per_month ?? 0) * seats,
-    amountCents: plan.price_cents * seats,
-  };
-}
-
 type DialogState =
   | { mode: "create"; kind: PlanKind }
   | { mode: "edit"; plan: AdminPlan }
@@ -45,19 +35,21 @@ export function AdminPlansPage() {
   if (isLoading) return <Spinner />;
   if (error || !data) return <Alert kind="error">{errorMessage(error)}</Alert>;
 
-  const candidates = data.filter((p) => !isInstitutePlan(p));
-  const institutes = data.filter(isInstitutePlan);
+  const obsolete = new Set(["starter", "pro", "premium", "campus", "campus_pro"]);
+  const sold = data.filter((p) => p.code !== "free" && p.code !== "unlimited" && !obsolete.has(p.code));
+  const candidates = sold.filter((p) => !isInstitutePlan(p));
+  const institutes = sold.filter(isInstitutePlan);
 
   return (
     <>
       <PageHeader
         title="Plans"
-        description="Candidate plans are sold to job seekers. Training institute plans sell seats for students."
+        description="Five standard packages for candidates and institutes. Every package includes unlimited applications, mock interviews, resumes, and live interviews. 18% GST on all fees; campus students pay 10% advance on upload and the balance after placement."
       />
       <div className="space-y-6">
         <PlanListSection
-          title="Candidate plans"
-          hint="Sold to job seekers. Set applications, mock interviews, and new resumes per month."
+          title="Candidate packages"
+          hint="Same five packages sold to job seekers. Usage is unlimited on every package."
           plans={candidates}
           institute={false}
           onAdd={() => setDialog({ mode: "create", kind: "personal" })}
@@ -65,8 +57,8 @@ export function AdminPlansPage() {
           onDelete={setDeleting}
         />
         <PlanListSection
-          title="Training institute plans"
-          hint="Each plan has a minimum number of students. The amount charged is the per-student price times that minimum."
+          title="Institute packages"
+          hint="Same fees per student. Pay 10% advance (+ GST) when uploading a candidate; remaining after placement."
           plans={institutes}
           institute
           onAdd={() => setDialog({ mode: "create", kind: "institute" })}
@@ -115,49 +107,7 @@ function PlanListSection({
           Add a package to show it on the public pricing page when it is on sale.
         </EmptyState>
       ) : institute ? (
-        <Table head={["Plan", "Price / student", "Min seats", "Package total", "Per student · × seats", "Subscribers", "Status", ""]}>
-          {plans.map((p) => {
-            const pack = packageOf(p);
-            return (
-              <tr key={p.code} className="hover:bg-slate-50/80">
-                <Td>
-                  <p className="font-medium text-slate-900">{p.name}</p>
-                  <p className="text-xs text-slate-500">{p.code}</p>
-                </Td>
-                <Td className="whitespace-nowrap">{priceLabel(p)}</Td>
-                <Td>{pack.seats.toLocaleString()}</Td>
-                <Td className="whitespace-nowrap">
-                  {p.price_cents === 0 ? "Free" : `${formatMoney(pack.amountCents, p.currency)} / ${p.interval}`}
-                </Td>
-                <Td className="text-sm text-slate-600">
-                  {pack.packApps.toLocaleString()} apps / mo
-                  <br />
-                  {pack.packMocks.toLocaleString()} mock interviews / mo
-                  <br />
-                  {formatResumeLimit(p.limits.resumes)} resumes / mo per student
-                </Td>
-                <Td>{p.subscribers.toLocaleString()}</Td>
-                <Td>{p.is_active ? <Badge tone="green">On sale</Badge> : <Badge>Hidden</Badge>}</Td>
-                <Td className="whitespace-nowrap">
-                  <div className="flex justify-end gap-1">
-                    <Button size="sm" variant="secondary" onClick={() => onEdit(p)}>Edit</Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      aria-label={`Delete ${p.name}`}
-                      disabled={p.code === "free"}
-                      onClick={() => onDelete(p)}
-                    >
-                      <Trash2 className="h-4 w-4 text-red-600" aria-hidden />
-                    </Button>
-                  </div>
-                </Td>
-              </tr>
-            );
-          })}
-        </Table>
-      ) : (
-        <Table head={["Plan", "Price", "Applications / mo", "Mock interviews / mo", "Resumes / mo", "Subscribers", "Status", ""]}>
+        <Table head={["Plan", "Fee / student", "GST", "Advance", "Includes", "Subscribers", "Status", ""]}>
           {plans.map((p) => (
             <tr key={p.code} className="hover:bg-slate-50/80">
               <Td>
@@ -165,9 +115,40 @@ function PlanListSection({
                 <p className="text-xs text-slate-500">{p.code}</p>
               </Td>
               <Td className="whitespace-nowrap">{priceLabel(p)}</Td>
-              <Td>{p.limits.applications_per_month.toLocaleString()}</Td>
-              <Td>{formatMockInterviewLimit(p.limits.mock_interviews_per_month ?? 0)}</Td>
-              <Td>{formatResumeLimit(p.limits.resumes)}</Td>
+              <Td>{p.limits.gst_percent ?? 18}%</Td>
+              <Td>{p.limits.advance_percent ?? 10}% on upload</Td>
+              <Td className="text-sm text-slate-600">Unlimited apps, mocks, resumes, live interviews</Td>
+              <Td>{p.subscribers.toLocaleString()}</Td>
+              <Td>{p.is_active ? <Badge tone="green">On sale</Badge> : <Badge>Hidden</Badge>}</Td>
+              <Td className="whitespace-nowrap">
+                <div className="flex justify-end gap-1">
+                  <Button size="sm" variant="secondary" onClick={() => onEdit(p)}>Edit</Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label={`Delete ${p.name}`}
+                    disabled={p.code === "free"}
+                    onClick={() => onDelete(p)}
+                  >
+                    <Trash2 className="h-4 w-4 text-red-600" aria-hidden />
+                  </Button>
+                </div>
+              </Td>
+            </tr>
+          ))}
+        </Table>
+      ) : (
+        <Table head={["Plan", "Fee", "GST", "Advance", "Includes", "Subscribers", "Status", ""]}>
+          {plans.map((p) => (
+            <tr key={p.code} className="hover:bg-slate-50/80">
+              <Td>
+                <p className="font-medium text-slate-900">{p.name}</p>
+                <p className="text-xs text-slate-500">{p.code}</p>
+              </Td>
+              <Td className="whitespace-nowrap">{priceLabel(p)}</Td>
+              <Td>{p.limits.gst_percent ?? 18}%</Td>
+              <Td>{p.limits.advance_percent ?? 10}% on upload</Td>
+              <Td className="text-sm text-slate-600">Unlimited apps, mocks, resumes, live interviews</Td>
               <Td>{p.subscribers.toLocaleString()}</Td>
               <Td>{p.is_active ? <Badge tone="green">On sale</Badge> : <Badge>Hidden</Badge>}</Td>
               <Td className="whitespace-nowrap">
@@ -206,10 +187,10 @@ function PlanDialog({ state, onClose }: { state: NonNullable<DialogState>; onClo
         code: "",
         name: "",
         price: "",
-        applications: institute ? "100" : "50",
-        mock_interviews: institute ? "10" : "5",
-        resumes: "20",
-        seats: "10",
+        applications: String(RESUMES_UNLIMITED),
+        mock_interviews: String(RESUMES_UNLIMITED),
+        resumes: String(RESUMES_UNLIMITED),
+        seats: "1",
         is_active: true,
         sort_order: "100",
       };
@@ -296,8 +277,8 @@ function PlanDialog({ state, onClose }: { state: NonNullable<DialogState>; onClo
         {save.error && !Object.keys(errors).length && <Alert kind="error">{errorMessage(save.error)}</Alert>}
         <p className="text-sm text-slate-500">
           {institute
-            ? "Price and limits are per student. Package totals are those figures times the minimum number of students."
-            : "This plan is sold to individual candidates."}
+            ? "Per-student fee. 18% GST applies; campuses pay 10% advance on upload and the balance after placement. Usage is unlimited."
+            : "Sold to individual candidates. 18% GST applies; 10% advance on signup / upload and the balance after placement. Usage is unlimited."}
         </p>
         {isCreate && (
           <TextInput

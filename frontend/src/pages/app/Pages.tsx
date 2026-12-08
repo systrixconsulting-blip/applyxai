@@ -17,6 +17,7 @@ import { MasterProfileDashboard } from "../../features/MasterProfileDashboard";
 import { SearchPreferencesForm } from "../../features/SearchPreferencesForm";
 import { TwoFactorSettings } from "../../features/TwoFactorSettings";
 import { AgentCredentialsPanel } from "../../components/AgentCredentialsPanel";
+import { JobLoginsCard } from "../../features/JobLoginsCard";
 import { ResumesDashboard } from "../../features/ResumesDashboard";
 import { isDesktop } from "../../lib/desktop";
 import { formatDate, formatDateTime, formatRelative } from "../../lib/format";
@@ -81,12 +82,13 @@ export function JobLoginsPage() {
       <>
         <PageHeader
           title="Job site logins"
-          description="LinkedIn and Naukri passwords are saved only in ApplyXAI Desktop on your PC."
+          description="Server vault for approved job boards. LinkedIn/Naukri browser passwords stay on ApplyXAI Desktop only."
         />
-        <Card>
+        <JobLoginsCard />
+        <Card className="mt-4">
           <p className="text-sm text-slate-600">
-            Install and open <strong>ApplyXAI Desktop</strong>, then use <strong>Job logins</strong> in the sidebar to
-            store credentials for automation. Passwords never leave your computer.
+            For LinkedIn Easy Apply and Naukri browser automation, install <strong>ApplyXAI Desktop</strong> and save
+            those passwords under Job logins there — they never upload to our servers.
           </p>
         </Card>
       </>
@@ -96,9 +98,12 @@ export function JobLoginsPage() {
     <>
       <PageHeader
         title="Job site logins"
-        description="Saved only on this computer. ApplyXAI uses them to sign in during automation — they are never uploaded to our servers."
+        description="Desktop passwords stay on this computer. Board vault credentials sync to the server for your agent."
       />
-      <AgentCredentialsPanel />
+      <JobLoginsCard />
+      <div className="mt-4">
+        <AgentCredentialsPanel />
+      </div>
     </>
   );
 }

@@ -65,31 +65,44 @@ describe("LoginPage", () => {
   }
 
   it("shows the server's error message", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(
-      { success: false, error: { code: "INVALID_CREDENTIALS", message: "Incorrect email or password." } }), { status: 401 })));
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async (input: RequestInfo) => {
+      const url = String(input);
+      if (url.includes("/auth/login")) {
+        return new Response(JSON.stringify(
+          { success: false, error: { code: "INVALID_CREDENTIALS", message: "Incorrect email or password." } }), { status: 401 });
+      }
+      return new Response(JSON.stringify({ success: true, data: { brand: null } }), { status: 200 });
+    }));
     const user = userEvent.setup();
     renderLogin();
     await user.type(screen.getByLabelText("Email"), "a@example.com");
-    await user.type(screen.getByPlaceholderText("Your password"), "wrong password!");
-    await user.click(screen.getByRole("button", { name: /log in to workspace/i }));
+    await user.type(screen.getByPlaceholderText("Enter your password"), "wrong password!");
+    await user.click(screen.getByRole("button", { name: /^sign in$/i }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Incorrect email or password.");
     vi.unstubAllGlobals();
   });
 
   it("offers a new verification link for unverified accounts", async () => {
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce(new Response(JSON.stringify(
-        { success: false, error: { code: "EMAIL_NOT_VERIFIED", message: "Please verify your email." } }), { status: 403 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ success: true, data: { message: "sent" } }), { status: 202 }));
+    const fetchMock = vi.fn().mockImplementation(async (input: RequestInfo, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/auth/login") && !url.includes("2fa")) {
+        return new Response(JSON.stringify(
+          { success: false, error: { code: "EMAIL_NOT_VERIFIED", message: "Please verify your email." } }), { status: 403 });
+      }
+      if (url.includes("/auth/resend-verification") || (init?.method === "POST" && url.includes("resend"))) {
+        return new Response(JSON.stringify({ success: true, data: { message: "sent" } }), { status: 202 });
+      }
+      return new Response(JSON.stringify({ success: true, data: { brand: null } }), { status: 200 });
+    });
     vi.stubGlobal("fetch", fetchMock);
     const user = userEvent.setup();
     renderLogin();
     await user.type(screen.getByLabelText("Email"), "a@example.com");
     await user.type(screen.getByLabelText("Password"), "correct horse battery");
-    await user.click(screen.getByRole("button", { name: /log in to workspace/i }));
+    await user.click(screen.getByRole("button", { name: /^sign in$/i }));
     await user.click(await screen.findByRole("button", { name: "Send a new link" }));
     expect(await screen.findByText("We've sent a new link.")).toBeInTheDocument();
-    expect(fetchMock.mock.calls[1][0]).toBe("/api/auth/resend-verification");
+    expect(fetchMock.mock.calls.some(([u]) => String(u).includes("/auth/resend-verification"))).toBe(true);
     vi.unstubAllGlobals();
   });
 });

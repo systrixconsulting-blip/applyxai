@@ -7,7 +7,6 @@ import { Logo } from "../components/Logo";
 import { Button, Card, cx, PageHeader, Spinner } from "../components/ui";
 import { ApplicationPreferencesForm } from "../features/ApplicationPreferencesForm";
 import { ProfileForm } from "../features/ProfileForm";
-import { CandidateWelcomeModal } from "../features/CandidateWelcomeModal";
 import { ResumeManager } from "../features/ResumeManager";
 import { SearchPreferencesForm } from "../features/SearchPreferencesForm";
 import { profile as profileApi, resumes as resumesApi } from "../services/endpoints";
@@ -55,7 +54,6 @@ export function OnboardingPage() {
 
   return (
     <div className="min-h-screen bg-app-page">
-      <CandidateWelcomeModal />
       <header className="border-b border-slate-200/80 bg-white shadow-sm shadow-slate-200/30">
         <div className="mx-auto flex h-16 max-w-3xl items-center px-3 sm:px-4"><Logo to="/onboarding" /></div>
       </header>

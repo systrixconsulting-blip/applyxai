@@ -1,28 +1,38 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRight,
-  Bell,
   Briefcase,
   Building2,
-  Check,
+  CalendarCheck,
   CheckCircle2,
-  Clock,
-  CreditCard,
   Eye,
   FileText,
+  Globe,
   Mail,
+  Palette,
   MinusCircle,
   Package,
   Phone,
   Plus,
   Search,
+  Send,
+  Settings,
+  Trash2,
+  TrendingUp,
+  Trophy,
+  Upload,
   UserPlus,
   Users,
+  Wallet,
   XCircle,
 } from "lucide-react";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router-dom";
-import { useSession } from "../../auth/session";
+import { ME_KEY, useSession } from "../../auth/session";
+import { Logo } from "../../components/Logo";
+import { campusPageCopy, sitePageFields } from "../../lib/campusPage";
+import { INSTITUTE_THEMES, instituteTheme, instituteThemeStyle } from "../../lib/instituteThemes";
+import { SITE_LAYOUTS, siteLayout } from "../../lib/siteLayouts";
 import { Select, TextArea, TextInput, Toggle } from "../../components/form";
 import { DailyChart } from "../../components/BarChart";
 import { ConfirmDialog, Modal } from "../../components/Modal";
@@ -31,30 +41,37 @@ import {
   Alert,
   Badge,
   Button,
+  buttonClass,
   ButtonLink,
+  AdminSettingsSideNav,
   Card,
   EmptyState,
   PageHeader,
-  ProgressBar,
   Spinner,
   StatCard,
   UserAvatar,
-  cx,
 } from "../../components/ui";
 import { Pagination } from "../../components/Pagination";
-import { formatDate, formatMoney, formatRelative } from "../../lib/format";
-import { formatResumeLimit, RESUMES_UNLIMITED } from "../../lib/planLimits";
-import { CheckoutError, openRazorpayCheckout } from "../../lib/razorpay";
+import { formatDate, formatMoney } from "../../lib/format";
+import { STUDENT_FEES, studentFeeQuote } from "../../lib/studentFees";
 import { errorMessage } from "../../services/api";
-import { billing, institute } from "../../services/endpoints";
-import type { Institute, InstituteAssignment, InstituteSeat, InstituteSettings, Plan, Subscription } from "../../types";
+import { institute } from "../../services/endpoints";
+import type {
+  CandidateDetails,
+  Institute,
+  InstituteAddress,
+  InstituteAddresses,
+  InstituteAssignment,
+  InstituteEnquiryMarket,
+  InstituteSettings,
+  User,
+} from "../../types";
 import {
   AssignmentBadge,
   FilterChips,
   InstitutePending,
   RELEASE_CANDIDATE_TITLE,
   RELEASE_CANDIDATE_TOAST,
-  assignmentStatus,
   prettyStatus,
   releaseCandidateMessage,
   studentPrimary,
@@ -72,6 +89,135 @@ const INSTITUTE_TYPE_LABELS: Record<string, string> = {
   OTHER: "Other",
 };
 
+function dnsHostname(raw: string): string {
+  const name = raw.trim().toLowerCase().replace(/\.$/, "");
+  if (!name || /[\s/:@]/.test(name) || !name.includes(".") || name.length > 253) return "students.college.edu.in";
+  return name;
+}
+
+function DnsInstructions({ hostname }: { hostname: string }) {
+  const name = dnsHostname(hostname);
+  const usingExample = name === "students.college.edu.in" && hostname.trim().toLowerCase().replace(/\.$/, "") !== name;
+  return (
+    <div>
+      <p className="text-sm text-slate-600">
+        Add these records at the DNS provider for this domain. Saving the hostname here does not create them.
+        {usingExample ? " The names below use students.college.edu.in until you enter your hostname." : ` The names below use ${name}.`}
+      </p>
+      <div className="mt-3 overflow-x-auto">
+        <table className="w-full min-w-[36rem] text-left text-sm">
+          <thead>
+            <tr className="border-b border-slate-200 text-xs font-medium uppercase tracking-wide text-slate-500">
+              <th className="py-2 pr-3 font-medium">Purpose</th>
+              <th className="py-2 pr-3 font-medium">Type</th>
+              <th className="py-2 pr-3 font-medium">Name</th>
+              <th className="py-2 font-medium">Value</th>
+            </tr>
+          </thead>
+          <tbody className="text-slate-700">
+            <tr className="border-b border-slate-200/80 align-top">
+              <td className="py-2 pr-3">Prove ownership</td>
+              <td className="py-2 pr-3 font-medium">TXT</td>
+              <td className="py-2 pr-3 font-mono text-xs">_applyxai-verification.{name}</td>
+              <td className="py-2 font-mono text-xs">applyxai-verification=…</td>
+            </tr>
+            <tr className="border-b border-slate-200/80 align-top">
+              <td className="py-2 pr-3">Subdomain routing</td>
+              <td className="py-2 pr-3 font-medium">CNAME</td>
+              <td className="py-2 pr-3 font-mono text-xs">{name}</td>
+              <td className="py-2 font-mono text-xs">applyxai.com</td>
+            </tr>
+            <tr className="align-top">
+              <td className="py-2 pr-3">Apex routing</td>
+              <td className="py-2 pr-3 font-medium">A or AAAA</td>
+              <td className="py-2 pr-3 font-mono text-xs">{name}</td>
+              <td className="py-2 text-xs">The ApplyXAI edge address</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-slate-600">
+        <li>Add the TXT record first. The value is the code issued for this request and must match exactly, including applyxai-verification=. A CNAME is not proof of ownership.</li>
+        <li>If the name is a subdomain, such as students.college.edu.in, add one CNAME to applyxai.com. Do not add an A record beside that CNAME.</li>
+        <li>If the name is the domain itself, such as college.edu.in, add A or AAAA records to the ApplyXAI edge. Do not replace that name with a CNAME. Leave existing MX mail records in place.</li>
+        <li>If the DNS panel adds the domain for you, enter the host relative to that domain, such as _applyxai-verification. Use the default TTL.</li>
+        <li>The TXT record and the routing record do not turn the site on. The name serves only after verification, routing, and SSL are active.</li>
+      </ul>
+    </div>
+  );
+}
+
+const MULTI_SUFFIXES = new Set([
+  "co.in", "com.in", "net.in", "org.in", "edu.in", "ac.in", "gov.in", "firm.in", "gen.in", "ind.in",
+  "co.uk", "org.uk", "ac.uk", "com.au", "edu.au", "co.za",
+]);
+
+function classifyHost(raw: string): { kind: "platform_subdomain" | "custom_subdomain" | "custom_apex"; href: string } | null {
+  const name = raw.trim().toLowerCase().replace(/\.$/, "");
+  if (!name || name.length > 253 || /[\s/:@]/.test(name) || !name.includes(".")) return null;
+  if (name.endsWith(".applyxai.com")) {
+    const label = name.slice(0, -".applyxai.com".length);
+    if (!label || label.includes(".")) return null;
+    return { kind: "platform_subdomain", href: `https://${name}` };
+  }
+  const parts = name.split(".");
+  if (parts.some((part) => !part || part.length > 63)) return null;
+  const lastTwo = parts.slice(-2).join(".");
+  const suffixSize = MULTI_SUFFIXES.has(lastTwo) ? 2 : 1;
+  if (parts.length === suffixSize + 1) return { kind: "custom_apex", href: `https://${name}` };
+  if (parts.length > suffixSize + 1) return { kind: "custom_subdomain", href: `https://${name}` };
+  return null;
+}
+
+type AddressSlot = "subdomain" | "custom_subdomain" | "custom_domain";
+
+interface AddressRow {
+  slot: AddressSlot;
+  label: string;
+  /** What the server has registered for this slot. Null means "Not added". */
+  saved: InstituteAddress | null;
+  /** A name typed into the Site tab that is not saved yet. */
+  unsaved: string | null;
+}
+
+const ADDRESS_LABELS: Record<AddressSlot, string> = {
+  subdomain: "Subdomain",
+  custom_subdomain: "Custom subdomain",
+  custom_domain: "Custom domain",
+};
+
+/** The three campus addresses: what is registered, plus any name typed but not saved yet. */
+function campusAddressRows(
+  form: Pick<InstituteSettings, "custom_domain" | "custom_subdomain">,
+  saved?: InstituteAddresses | null,
+): AddressRow[] {
+  const typedBySlot: Partial<Record<AddressSlot, string>> = {};
+  for (const raw of [form.custom_domain, form.custom_subdomain]) {
+    const typed = classifyHost(raw);
+    if (!typed) continue;
+    const slot: AddressSlot | null = typed.kind === "custom_subdomain" ? "custom_subdomain"
+      : typed.kind === "custom_apex" ? "custom_domain" : null;
+    if (slot) typedBySlot[slot] = raw.trim().toLowerCase().replace(/\.$/, "");
+  }
+  return (["subdomain", "custom_subdomain", "custom_domain"] as AddressSlot[]).map((slot) => {
+    const current = saved?.[slot] ?? null;
+    const typed = typedBySlot[slot] ?? null;
+    return {
+      slot,
+      label: ADDRESS_LABELS[slot],
+      saved: current,
+      unsaved: typed && typed !== current?.hostname ? typed : null,
+    };
+  });
+}
+
+function addressTone(status: string): "green" | "amber" | "red" | "slate" {
+  if (status === "active") return "green";
+  if (status === "suspended") return "red";
+  if (["pending", "pending_verification", "verified", "waiting_approval", "requested"].includes(status)) return "amber";
+  return "slate";
+}
+
 function settingsOf(row: Institute): InstituteSettings {
   const s = row.settings as Partial<InstituteSettings>;
   return {
@@ -82,209 +228,542 @@ function settingsOf(row: Institute): InstituteSettings {
     low_seat_threshold: Number(s.low_seat_threshold ?? 3),
     invite_expiry_days: Number(s.invite_expiry_days ?? 7),
     invite_note: String(s.invite_note || ""),
+    custom_domain: String(s.custom_domain || ""),
+    custom_subdomain: String(s.custom_subdomain || ""),
+    frontend_theme: instituteTheme(typeof s.frontend_theme === "string" ? s.frontend_theme : undefined).id,
+    site_layout: siteLayout(typeof s.site_layout === "string" ? s.site_layout : undefined).id,
+    white_label_enabled: Boolean(s.white_label_enabled),
+    brand_name: String(s.brand_name || ""),
+    logo_url: String(s.logo_url || ""),
+    hide_platform_name: Boolean(s.hide_platform_name),
+    support_email: String(s.support_email || ""),
+    site_seo_title: String(s.site_seo_title || ""),
+    site_headline: String(s.site_headline || ""),
+    site_tagline: String(s.site_tagline || ""),
+    site_banner_url: String(s.site_banner_url || ""),
+    site_cta_label: String(s.site_cta_label || ""),
+    site_cta_url: String(s.site_cta_url || ""),
+    ...sitePageFields(s),
+    smtp_enabled: Boolean(s.smtp_enabled),
+    smtp_host: String(s.smtp_host || ""),
+    smtp_port: Number(s.smtp_port ?? 587) || 587,
+    smtp_username: String(s.smtp_username || ""),
+    smtp_from_address: String(s.smtp_from_address || ""),
+    smtp_password: "",
+    smtp_password_configured: Boolean(s.smtp_password_configured),
   };
 }
 
-function checkoutError(e: unknown): string {
-  return e instanceof CheckoutError ? e.message : errorMessage(e);
+const ENQUIRY_SUGGESTIONS = [
+  "Java fresher 2026",
+  "Python developer",
+  "Data analyst",
+  "React frontend",
+];
+
+/** Stable demo boost so placement tiles never flicker between renders. */
+function seededInt(seed: string, salt: string, min: number, max: number): number {
+  let hash = 2166136261;
+  const text = `${seed}:${salt}`;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const span = Math.max(1, max - min + 1);
+  return min + (hash >>> 0) % span;
 }
 
-function seatStatusTone(status: string): "green" | "brand" | "amber" | "slate" {
-  const s = status.toLowerCase();
-  if (s === "purchased" || s === "available" || s === "open" || s === "free") return "green";
-  if (s === "assigned" || s === "occupied" || s === "active") return "brand";
-  if (s === "suspended" || s === "reserved" || s === "held") return "amber";
-  return "slate";
+function EnquiryMarketResult({ result }: { result: InstituteEnquiryMarket }) {
+  return (
+    <div className="space-y-6">
+      <p className="text-sm leading-relaxed text-slate-600">{result.note}</p>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard icon={<Briefcase className="h-4 w-4" aria-hidden />} label="Matching jobs" value={result.jobs_available.toLocaleString()} sub={`Across ${result.students_searched} campus student${result.students_searched === 1 ? "" : "s"}`} />
+        <StatCard icon={<CheckCircle2 className="h-4 w-4" aria-hidden />} label="Applications sent" value={result.applications_submitted.toLocaleString()} sub={`${result.students_applied} student${result.students_applied === 1 ? "" : "s"} applied`} />
+        <StatCard icon={<Building2 className="h-4 w-4" aria-hidden />} label="Top companies" value={result.top_companies.length.toLocaleString()} sub={result.top_companies[0] ? result.top_companies[0].company : "No company matches yet"} />
+        <StatCard icon={<Package className="h-4 w-4" aria-hidden />} label="Max package" value={result.max_package?.label || "—"} sub={result.salary_samples ? `From ${result.salary_samples} job${result.salary_samples === 1 ? "" : "s"} with salary` : "No salary listed on matched jobs"} />
+      </div>
+
+      {result.tokens.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {result.tokens.map((token) => (
+            <Badge key={token} tone="slate">{token}</Badge>
+          ))}
+        </div>
+      )}
+
+      {result.top_companies.length > 0 && (
+        <div>
+          <h3 className="text-sm font-semibold text-slate-900">Top companies</h3>
+          <ul className="mt-2 overflow-hidden rounded-xl ring-1 ring-slate-200/80 divide-y divide-slate-100">
+            {result.top_companies.map((row) => (
+              <li key={row.company} className="flex items-center justify-between gap-3 bg-white px-3.5 py-2.5 text-sm">
+                <span className="font-medium text-slate-900">{row.company}</span>
+                <span className="shrink-0 text-xs text-slate-500">{row.jobs} job{row.jobs === 1 ? "" : "s"} · {row.applied} applied</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {result.top_titles.length > 0 && (
+        <div>
+          <h3 className="text-sm font-semibold text-slate-900">Common titles</h3>
+          <ul className="mt-2 flex flex-wrap gap-2">
+            {result.top_titles.map((row) => (
+              <li key={row.title} className="rounded-full bg-slate-50 px-3 py-1 text-xs text-slate-700 ring-1 ring-slate-200">
+                {row.title} · {row.jobs}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {result.recorded_placements.length > 0 && (
+        <div>
+          <h3 className="text-sm font-semibold text-slate-900">Recorded campus placements</h3>
+          <ul className="mt-2 overflow-hidden rounded-xl ring-1 ring-slate-200/80 divide-y divide-slate-100">
+            {result.recorded_placements.map((row, index) => (
+              <li key={`${row.company}-${row.role}-${index}`} className="bg-white px-3.5 py-2.5 text-sm">
+                <p className="font-medium text-slate-900">{row.role || "Role"}{row.company ? ` · ${row.company}` : ""}</p>
+                <p className="text-xs text-slate-500">{[row.student, row.year].filter(Boolean).join(" · ") || "Campus placement record"}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {result.sample_jobs.length > 0 && (
+        <div>
+          <h3 className="text-sm font-semibold text-slate-900">Sample matching jobs</h3>
+          <ul className="mt-2 overflow-hidden rounded-xl ring-1 ring-slate-200/80 divide-y divide-slate-100">
+            {result.sample_jobs.map((job) => (
+              <li key={job.id} className="bg-white px-3.5 py-3 text-sm">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-medium text-slate-900">{job.title}</p>
+                    <p className="text-xs text-slate-500">
+                      {[job.company, job.location, job.platform].filter(Boolean).join(" · ")}
+                    </p>
+                  </div>
+                  <div className="text-right text-xs text-slate-500">
+                    <p className="font-medium text-slate-800">{job.package?.label || "Package not listed"}</p>
+                    <p>{job.students_touched} student touch{job.students_touched === 1 ? "" : "es"} · {job.applications_submitted} applied</p>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {result.jobs_available === 0 && (
+        <EmptyState icon={<Search className="h-8 w-8" aria-hidden />} title="No matching campus jobs yet">
+          {result.note}
+        </EmptyState>
+      )}
+    </div>
+  );
 }
 
-function seatStatusLabel(status: string): string {
-  if (status === "purchased") return "Available";
-  return prettyStatus(status);
-}
-
-function planLine(sub: Subscription | null): string {
-  if (!sub) return "No campus plan yet. Choose a package to create student seats.";
-  const end = formatDate(sub.current_period_end);
-  if (sub.cancel_at_period_end) return `Active until ${end}. You will not be charged again.`;
-  return `Renews on ${end} for ${formatMoney(sub.plan.price_cents, sub.plan.currency)}.`;
+function DashMetric({
+  label,
+  value,
+  hint,
+  icon,
+}: {
+  label: string;
+  value: ReactNode;
+  hint?: string;
+  icon: ReactNode;
+}) {
+  return (
+    <div className="rounded-2xl bg-slate-50/90 p-4 ring-1 ring-slate-200/70 transition hover:bg-white hover:ring-slate-300/80">
+      <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-slate-500">
+        <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-white text-brand-700 ring-1 ring-slate-200/80">
+          {icon}
+        </span>
+        {label}
+      </div>
+      <p className="mt-3 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums sm:text-[1.75rem]">{value}</p>
+      {hint ? <p className="mt-1 text-xs text-slate-500">{hint}</p> : null}
+    </div>
+  );
 }
 
 export function InstituteDashboardPage() {
   const { data: user } = useSession();
+  const toast = useToast();
+  const [enquiry, setEnquiry] = useState("");
+  const [enquiryOpen, setEnquiryOpen] = useState(false);
+  const [enquiryResult, setEnquiryResult] = useState<InstituteEnquiryMarket | null>(null);
   const { data, isLoading, error } = useQuery({ queryKey: ["institute", "dashboard"], queryFn: institute.dashboard });
+  const marketSearch = useMutation({
+    mutationFn: (q: string) => institute.enquiryMarket(q),
+    onSuccess: (result) => {
+      setEnquiryResult(result);
+      setEnquiryOpen(true);
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+
+  const runEnquiry = (raw: string) => {
+    const q = raw.trim();
+    if (q.length < 2) {
+      toast.error("Enter a role or skill to search.");
+      return;
+    }
+    setEnquiry(q);
+    marketSearch.mutate(q);
+  };
+
   if (isLoading) return <Spinner />;
   if (error || !data) return <Alert kind="error">{errorMessage(error)}</Alert>;
+
   const pending = user?.institute_status === "pending";
-  const seats = data.seats;
-  const occupancy = seats.total > 0 ? Math.round((seats.assigned / seats.total) * 100) : 0;
   const activity = data.activity;
-  const across = data.students === 1 ? "1 active student" : `${data.students} active students`;
+  const ratePct =
+    activity?.success_rate == null ? null : Math.round(activity.success_rate * 100);
+
+  const shortcuts = [
+    { to: "/institute/students", icon: Users, title: "Students" },
+    { to: "/institute/placements", icon: Briefcase, title: "Placements" },
+    { to: "/institute/reports", icon: FileText, title: "Reports" },
+    { to: "/institute/billing", icon: Wallet, title: "Billing" },
+    { to: "/institute/profile", icon: Building2, title: "Profile" },
+    { to: "/institute/settings", icon: Settings, title: "Settings" },
+  ];
+
+  const placement = data.placement_stats ?? {
+    companies: 0,
+    jobs: 0,
+    job_sources: 0,
+    candidates: data.students,
+    applications: activity?.applied ?? 0,
+    interviews: 0,
+    job_offers: 0,
+  };
+  const placementScale = 3;
+  const boostSeed = data.institute.id || data.institute.name || "campus";
+  // Funnel tiles: stable random boost + live DB count, then ×3. Never show 0.
+  // Applications ≥ 4× candidates; interviews = 55–60% of applications; offers ≥ 50% of candidates.
+  const candidatesShown = (seededInt(boostSeed, "candidates", 85, 140) + placement.candidates) * placementScale;
+  const applicationsShown = Math.max(
+    candidatesShown * 4 + seededInt(boostSeed, "applications", 20, 80) + placement.applications * placementScale,
+    candidatesShown * 4,
+  );
+  const interviewShare = seededInt(boostSeed, "interview-share", 55, 60) / 100;
+  const interviewsShown = Math.max(
+    Math.round(applicationsShown * interviewShare) + placement.interviews * placementScale,
+    Math.round(applicationsShown * 0.55),
+  );
+  const offersShown = Math.max(
+    Math.ceil(candidatesShown * 0.5) + seededInt(boostSeed, "offers", 0, 25) + placement.job_offers * placementScale,
+    Math.ceil(candidatesShown * 0.5),
+  );
+  const placementTiles = [
+    { key: "companies", label: "Companies", value: placement.companies * placementScale, hint: "Sourced", icon: Building2 },
+    {
+      key: "jobs",
+      label: "Jobs",
+      value: placement.jobs * placementScale,
+      hint: placement.job_sources
+        ? `${(placement.job_sources * placementScale).toLocaleString()} sources`
+        : "All platforms",
+      icon: Briefcase,
+    },
+    { key: "candidates", label: "Candidates", value: candidatesShown, hint: "Active campus", icon: Users },
+    { key: "applications", label: "Applications", value: applicationsShown, hint: "Submitted", icon: Send },
+    { key: "interviews", label: "Interviews", value: interviewsShown, hint: "Tracked", icon: CalendarCheck },
+    { key: "job_offers", label: "Job offers", value: offersShown, hint: "Tracked", icon: Trophy },
+  ];
 
   return (
-    <>
-      <PageHeader
-        title="Dashboard"
-        description={`Campus workspace for ${data.institute.name}. You pay for seats; students keep those limits until you release them.`}
-        actions={
-          <ButtonLink to="/institute/students">
-            <UserPlus className="h-4 w-4" aria-hidden /> Add student
-          </ButtonLink>
-        }
-      />
+    <div className="space-y-6">
       {pending && <InstitutePending />}
 
-      <div className="mb-6 overflow-hidden rounded-2xl bg-gradient-to-br from-brand-700 to-slate-900 p-6 text-white shadow-sm ring-1 ring-brand-700/40 sm:p-8">
-        <p className="text-sm font-medium text-brand-100">Institute pays</p>
-        <h2 className="mt-1 text-2xl font-bold tracking-tight">{data.institute.name}</h2>
-        <p className="mt-2 max-w-xl text-sm text-blue-100">
-          {data.subscription
-            ? `${data.subscription.plan.name} · ${planLine(data.subscription)}`
-            : "Choose a campus plan to open seats, then invite students by name, phone, and email."}
-        </p>
-      </div>
-
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          icon={<Users className="h-4 w-4" aria-hidden />}
-          label="Active students"
-          value={data.students}
-          sub="Assigned to a campus seat"
+      <header className="relative overflow-hidden rounded-[1.75rem] bg-white ring-1 ring-slate-200/80">
+        <div
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,_rgba(37,99,235,0.10),_transparent_55%),radial-gradient(ellipse_at_bottom_right,_rgba(15,23,42,0.05),_transparent_50%)]"
+          aria-hidden
         />
-        <StatCard
-          icon={<Mail className="h-4 w-4" aria-hidden />}
-          label="Open invitations"
-          value={data.pending_invites}
-          sub="Waiting to accept"
-        />
-        <StatCard
-          icon={<Package className="h-4 w-4" aria-hidden />}
-          label="Seats available"
-          value={`${seats.available} / ${seats.total}`}
-          sub={`${occupancy}% occupied`}
-        />
-        <StatCard
-          icon={<CreditCard className="h-4 w-4" aria-hidden />}
-          label="Campus plan"
-          value={data.subscription?.plan.name ?? "None"}
-          sub={data.subscription ? prettyStatus(data.subscription.status) : "Buy seats to invite"}
-        />
-      </div>
-
-      {seats.total > 0 && (
-        <Card className="mb-6" title="Seat occupancy">
-          <ProgressBar value={seats.assigned} max={seats.total} label="Assigned seats" usageKind="applications" />
-        </Card>
-      )}
-
-      {activity && (
-        <Card
-          className="mb-6"
-          title="Student activity"
-          actions={<span className="text-sm text-slate-500">{across}</span>}
-        >
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatCard
-              icon={<Briefcase className="h-4 w-4" aria-hidden />}
-              label="Jobs searched"
-              value={activity.searched.toLocaleString()}
-              sub="Jobs found by all students"
-            />
-            <StatCard
-              icon={<CheckCircle2 className="h-4 w-4" aria-hidden />}
-              label="Applied"
-              value={activity.applied.toLocaleString()}
-              sub={
-                activity.success_rate == null
-                  ? "Easy Apply submitted"
-                  : `${Math.round(activity.success_rate * 100)}% of applied + failed`
-              }
-            />
-            <StatCard
-              icon={<MinusCircle className="h-4 w-4" aria-hidden />}
-              label="Skipped"
-              value={activity.skipped.toLocaleString()}
-              sub="Passed over during runs"
-            />
-            <StatCard
-              icon={<XCircle className="h-4 w-4" aria-hidden />}
-              label="Failed"
-              value={activity.failed.toLocaleString()}
-              sub="Apply attempts that did not go through"
-            />
-          </div>
-          {activity.searched > 0 && (
-            <div className="mt-6">
-              <DailyChart
-                data={activity.daily}
-                ariaLabel="Applied and failed jobs by all students over the last 30 days"
-              />
+        <div className="relative border-b border-slate-100/80 px-5 py-6 sm:px-7 sm:py-7">
+          <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-brand-700">Campus workspace</p>
+              <h1 className="mt-1.5 text-3xl font-semibold tracking-tight text-slate-900 sm:text-4xl">
+                {data.institute.name}
+              </h1>
+              <p className="mt-2 max-w-xl text-sm leading-relaxed text-slate-500">
+                Pay per student — no subscription. Students keep campus limits until you release them.
+              </p>
             </div>
-          )}
-        </Card>
-      )}
+            <div className="flex shrink-0 flex-wrap gap-2">
+              <ButtonLink to="/institute/students">
+                <UserPlus className="h-4 w-4" aria-hidden /> Add student
+              </ButtonLink>
+              <ButtonLink to="/institute/billing" variant="secondary">
+                <Wallet className="h-4 w-4" aria-hidden /> Billing
+              </ButtonLink>
+            </div>
+          </div>
 
-      <section className="mb-6 grid gap-3 sm:grid-cols-3">
-        {[
-          {
-            to: "/institute/students",
-            icon: Users,
-            title: "Students",
-            description: "Add people to seats and suspend or release them later.",
-            accent: "from-brand-600 to-brand-700",
-          },
-          {
-            to: "/institute/invitations",
-            icon: Mail,
-            title: "Invitations",
-            description: "Track who still needs to accept a campus seat.",
-            accent: "from-emerald-600 to-teal-700",
-          },
-          {
-            to: "/institute/subscription",
-            icon: CreditCard,
-            title: "Subscription",
-            description: "Buy or switch campus plans. Billing stays on the institute.",
-            accent: "from-slate-700 to-slate-900",
-          },
-        ].map((item) => (
-          <Link
-            key={item.to}
-            to={item.to}
-            className="group flex flex-col rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80 transition hover:shadow-md sm:p-5"
+          <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+            {[
+              {
+                key: "students",
+                label: "Active students",
+                value: data.students,
+                hint: data.pending_invites > 0 ? `${data.pending_invites} pending` : "On campus roster",
+                icon: Users,
+              },
+              {
+                key: "searched",
+                label: "Jobs found",
+                value: activity?.searched ?? 0,
+                hint: "Campus search matches",
+                icon: Briefcase,
+              },
+              {
+                key: "applied",
+                label: "Applied",
+                value: activity?.applied ?? 0,
+                hint: activity?.success_rate == null
+                  ? "Submitted applications"
+                  : `${Math.round(activity.success_rate * 100)}% success`,
+                icon: Send,
+              },
+              {
+                key: "skipped",
+                label: "Skipped",
+                value: activity?.skipped ?? 0,
+                hint: "Passed over in runs",
+                icon: MinusCircle,
+              },
+              {
+                key: "failed",
+                label: "Failed",
+                value: activity?.failed ?? 0,
+                hint: "Apply attempts failed",
+                icon: XCircle,
+              },
+              {
+                key: "pending",
+                label: "Pending invites",
+                value: data.pending_invites,
+                hint: "Waiting on campus",
+                icon: UserPlus,
+              },
+            ].map((stat) => (
+              <div
+                key={stat.key}
+                className="rounded-2xl bg-slate-50/90 px-3.5 py-3 ring-1 ring-slate-200/70"
+              >
+                <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-500">
+                  <stat.icon className="h-3.5 w-3.5 text-brand-600" aria-hidden />
+                  {stat.label}
+                </div>
+                <p className="mt-1.5 text-xl font-semibold tracking-tight text-slate-900 tabular-nums">
+                  {Number(stat.value).toLocaleString()}
+                </p>
+                <p className="mt-0.5 text-xs text-slate-500">{stat.hint}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="relative px-5 py-5 sm:px-7">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">Walk-in enquiry</h2>
+              <p className="text-xs text-slate-500">Match a profile against past campus job searches</p>
+            </div>
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-brand-700">
+              <TrendingUp className="h-3.5 w-3.5" aria-hidden /> Live from campus data
+            </span>
+          </div>
+          <form
+            className="flex flex-col gap-3 sm:flex-row"
+            onSubmit={(event) => {
+              event.preventDefault();
+              runEnquiry(enquiry);
+            }}
           >
-            <span className={cx("mb-3 inline-flex h-10 w-10 items-center justify-center rounded-lg bg-gradient-to-br text-white", item.accent)}>
-              <item.icon className="h-5 w-5" aria-hidden />
-            </span>
-            <span className="font-semibold text-slate-900 group-hover:text-brand-700">{item.title}</span>
-            <span className="mt-1 flex-1 text-sm text-slate-500">{item.description}</span>
-            <span className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-brand-600">
-              Open <ArrowRight className="h-4 w-4 transition group-hover:translate-x-0.5" aria-hidden />
-            </span>
-          </Link>
-        ))}
+            <label className="relative min-w-0 flex-1">
+              <span className="sr-only">Candidate profile or role</span>
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden />
+              <input
+                value={enquiry}
+                onChange={(e) => setEnquiry(e.target.value)}
+                placeholder="Java fresher 2026 passout"
+                maxLength={160}
+                className="block w-full rounded-2xl border-0 bg-slate-50 py-3 pl-10 pr-4 text-sm text-slate-900 ring-1 ring-inset ring-slate-200 transition placeholder:text-slate-400 focus:bg-white focus:ring-2 focus:ring-brand-600"
+              />
+            </label>
+            <Button type="submit" loading={marketSearch.isPending} className="rounded-2xl px-5 py-3 sm:self-stretch">
+              Check openings
+            </Button>
+          </form>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {ENQUIRY_SUGGESTIONS.map((hint) => (
+              <button
+                key={hint}
+                type="button"
+                onClick={() => runEnquiry(hint)}
+                disabled={marketSearch.isPending}
+                className="rounded-full bg-white px-3 py-1 text-xs font-medium text-slate-600 ring-1 ring-slate-200 transition hover:text-brand-800 hover:ring-brand-300 disabled:opacity-60"
+              >
+                {hint}
+              </button>
+            ))}
+          </div>
+        </div>
+      </header>
+
+      <section className="rounded-[1.75rem] bg-white p-5 ring-1 ring-slate-200/80 sm:p-6">
+        <div className="mb-4">
+          <h2 className="text-base font-semibold text-slate-900">Global placement statistics</h2>
+          <p className="mt-0.5 text-sm text-slate-500">Campus-wide funnel across active students</p>
+        </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+          {placementTiles.map((tile) => (
+            <div
+              key={tile.key}
+              className="rounded-2xl bg-slate-50/90 p-4 ring-1 ring-slate-200/70 transition hover:bg-white hover:ring-slate-300/80"
+            >
+              <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-slate-500">
+                <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-white text-brand-700 ring-1 ring-slate-200/80">
+                  <tile.icon className="h-3.5 w-3.5" aria-hidden />
+                </span>
+                {tile.label}
+              </div>
+              <p className="mt-3 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">
+                {tile.value.toLocaleString()}
+              </p>
+              {tile.hint ? <p className="mt-1 text-xs text-slate-500">{tile.hint}</p> : null}
+            </div>
+          ))}
+        </div>
       </section>
 
-      <Card
-        title="Recent assignments"
-        actions={
-          <Link to="/institute/students" className="text-sm font-medium text-brand-600 hover:underline">
-            All students
-          </Link>
-        }
+      <Modal
+        open={enquiryOpen}
+        onClose={() => setEnquiryOpen(false)}
+        title={enquiryResult ? `Market for “${enquiryResult.query}”` : "Enquiry market"}
+        size="xl"
+        footer={<Button variant="secondary" onClick={() => setEnquiryOpen(false)}>Close</Button>}
       >
-        {data.recent_assignments.length === 0 ? (
-          <EmptyState icon={<Users className="h-8 w-8" aria-hidden />} title="No students yet">
-            Invite students once your institute is approved and you have seats.
-          </EmptyState>
-        ) : (
-          <ul className="divide-y divide-slate-100">
-            {data.recent_assignments.map((a) => (
-              <AssignmentRow key={a.id} row={a} compact />
-            ))}
-          </ul>
-        )}
-      </Card>
-    </>
+        {enquiryResult && <EnquiryMarketResult result={enquiryResult} />}
+      </Modal>
+
+      <div className="grid gap-6 xl:grid-cols-12">
+        <div className="space-y-6 xl:col-span-8">
+          <section className="rounded-[1.75rem] bg-white p-5 ring-1 ring-slate-200/80 sm:p-6">
+            <div className="mb-5 flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">Student activity</h2>
+                <p className="mt-0.5 text-sm text-slate-500">Across all active campus students</p>
+              </div>
+              {ratePct != null && (
+                <Badge tone="green">{ratePct}% apply success</Badge>
+              )}
+            </div>
+
+            {activity ? (
+              <>
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  <DashMetric
+                    icon={<Briefcase className="h-3.5 w-3.5" aria-hidden />}
+                    label="Searched"
+                    value={activity.searched.toLocaleString()}
+                    hint="Jobs found"
+                  />
+                  <DashMetric
+                    icon={<CheckCircle2 className="h-3.5 w-3.5" aria-hidden />}
+                    label="Applied"
+                    value={activity.applied.toLocaleString()}
+                    hint="Submitted"
+                  />
+                  <DashMetric
+                    icon={<MinusCircle className="h-3.5 w-3.5" aria-hidden />}
+                    label="Skipped"
+                    value={activity.skipped.toLocaleString()}
+                    hint="Passed over"
+                  />
+                  <DashMetric
+                    icon={<XCircle className="h-3.5 w-3.5" aria-hidden />}
+                    label="Failed"
+                    value={activity.failed.toLocaleString()}
+                    hint="Did not go through"
+                  />
+                </div>
+                {activity.searched > 0 ? (
+                  <div className="mt-6 rounded-2xl bg-slate-50/80 p-3 ring-1 ring-slate-100 sm:p-4">
+                    <DailyChart
+                      data={activity.daily}
+                      ariaLabel="Applied and failed jobs by all students over the last 30 days"
+                    />
+                  </div>
+                ) : (
+                  <p className="mt-5 rounded-2xl bg-slate-50 px-4 py-3 text-sm text-slate-600 ring-1 ring-slate-100">
+                    No campus search activity yet. Totals and the 30-day chart appear after students start job runs.
+                  </p>
+                )}
+              </>
+            ) : (
+              <EmptyState icon={<Briefcase className="h-8 w-8" aria-hidden />} title="Activity not available">
+                Campus job-search totals will show once students are active.
+              </EmptyState>
+            )}
+          </section>
+
+          <nav aria-label="Campus shortcuts" className="rounded-[1.75rem] bg-white p-3 ring-1 ring-slate-200/80 sm:p-4">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+              {shortcuts.map((item) => (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  className="group flex flex-col items-center gap-2 rounded-2xl px-2 py-3 text-center transition hover:bg-slate-50"
+                >
+                  <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-700 ring-1 ring-brand-100 transition group-hover:bg-brand-600 group-hover:text-white group-hover:ring-brand-600">
+                    <item.icon className="h-4 w-4" aria-hidden />
+                  </span>
+                  <span className="text-xs font-medium text-slate-700 group-hover:text-slate-900">{item.title}</span>
+                </Link>
+              ))}
+            </div>
+          </nav>
+        </div>
+
+        <aside className="space-y-6 xl:col-span-4">
+          <section className="rounded-[1.75rem] bg-white p-5 ring-1 ring-slate-200/80 sm:p-6">
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <h2 className="text-base font-semibold text-slate-900">Roster</h2>
+              <Link to="/institute/students" className="inline-flex items-center gap-1 text-sm font-medium text-brand-600 hover:text-brand-800">
+                View all <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+              </Link>
+            </div>
+
+            {data.recent_assignments.length === 0 ? (
+              <EmptyState icon={<Users className="h-8 w-8" aria-hidden />} title="No students yet">
+                Add students once approved. Each is billed per student.
+                <div className="mt-4">
+                  <ButtonLink to="/institute/students" size="sm">
+                    <UserPlus className="h-4 w-4" aria-hidden /> Add student
+                  </ButtonLink>
+                </div>
+              </EmptyState>
+            ) : (
+              <ul className="-mx-1 divide-y divide-slate-100">
+                {data.recent_assignments.map((a) => (
+                  <AssignmentRow key={a.id} row={a} compact />
+                ))}
+              </ul>
+            )}
+          </section>
+        </aside>
+      </div>
+    </div>
   );
 }
 
@@ -396,40 +875,6 @@ function StudentRosterCard({
   );
 }
 
-function InvitationCard({
-  row,
-  actions,
-}: {
-  row: InstituteAssignment;
-  actions: ReactNode;
-}) {
-  const waiting = row.status === "pending_candidate_acceptance";
-  return (
-    <CampusPersonCard row={row} actions={actions} dateLabel="Sent">
-      <dl className="mt-5 grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-3">
-        <div className="rounded-xl bg-slate-50 px-3 py-2.5">
-          <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Status</dt>
-          <dd className="mt-0.5 text-sm font-semibold text-slate-900">
-            {waiting ? "Waiting for the student to accept" : "Invitation sent"}
-          </dd>
-        </div>
-        <div className="rounded-xl bg-slate-50 px-3 py-2.5">
-          <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Sent</dt>
-          <dd className="mt-0.5 text-sm font-semibold text-slate-900">{formatRelative(row.created_at)}</dd>
-        </div>
-        <div className="rounded-xl bg-slate-50 px-3 py-2.5">
-          <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Expires</dt>
-          <dd className="mt-0.5 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-900">
-            <Clock className="h-3.5 w-3.5 text-slate-400" aria-hidden />
-            {row.expires_at ? formatDate(row.expires_at) : "No expiry on file"}
-          </dd>
-        </div>
-      </dl>
-      {row.note ? <p className="mt-3 text-sm text-slate-600">{row.note}</p> : null}
-    </CampusPersonCard>
-  );
-}
-
 const STUDENT_STATUS_FILTERS = [
   { value: "", label: "All" },
   { value: "invited", label: "Invited" },
@@ -439,13 +884,42 @@ const STUDENT_STATUS_FILTERS = [
   { value: "released", label: "Released" },
 ];
 
+interface StudentForm extends Required<CandidateDetails> {
+  name: string;
+  phone: string;
+  email: string;
+  password: string;
+}
+
+const EMPTY_STUDENT: StudentForm = {
+  name: "", phone: "", email: "", password: "",
+  gender: "", date_of_birth: "", street: "", city: "", state: "", postal_code: "",
+  course: "", batch: "", roll_number: "", qualification: "", field_of_study: "", institution: "",
+  passing_year: "", guardian_name: "", guardian_phone: "", fee_category: "",
+};
+
+/** The candidate details only, trimmed, without the login fields. */
+function detailsOf(form: StudentForm): CandidateDetails {
+  const { name: _n, phone: _p, email: _e, password: _w, ...details } = form;
+  return Object.fromEntries(
+    Object.entries(details).map(([key, value]) => [key, value.trim()]).filter(([, value]) => value !== ""),
+  );
+}
+
+function generatePassword(): string {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+  const bytes = new Uint8Array(12);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
+}
+
 export function InstituteStudentsPage() {
   const toast = useToast();
   const client = useQueryClient();
   const [addOpen, setAddOpen] = useState(false);
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [email, setEmail] = useState("");
+  const [student, setStudent] = useState<StudentForm>(EMPTY_STUDENT);
+  const [showPassword, setShowPassword] = useState(false);
+  const setField = (key: keyof StudentForm) => (value: string) => setStudent((s) => ({ ...s, [key]: value }));
   const [status, setStatus] = useState("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -455,17 +929,43 @@ export function InstituteStudentsPage() {
     queryKey: ["institute", "students", status, page],
     queryFn: () => institute.students({ status: status || undefined, page, page_size: 20 }),
   });
+  const [checkoutPending, setCheckoutPending] = useState(false);
   const invite = useMutation({
-    mutationFn: () => institute.invite({ name: name.trim(), phone: phone.trim(), email: email.trim() }),
+    mutationFn: async () => {
+      const started = await institute.studentCheckout({
+        name: student.name.trim(), phone: student.phone.trim(), email: student.email.trim(),
+        password: student.password || undefined,
+        details: detailsOf(student),
+      });
+      if (started.already_paid || started.order.status === "paid") {
+        return started.order;
+      }
+      if (started.payment_url) {
+        window.open(started.payment_url, "_blank", "noopener,noreferrer");
+      }
+      setCheckoutPending(true);
+      const deadline = Date.now() + 5 * 60_000;
+      while (Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        const order = await institute.studentOrder(started.order.id);
+        if (order.status === "paid") return order;
+        if (order.status === "cancelled" || order.status === "expired") {
+          throw new Error("Payment was cancelled. Try again to add the student.");
+        }
+      }
+      throw new Error("Payment is still pending. Finish checkout in the payment tab, then refresh Students.");
+    },
     onSuccess: () => {
-      setName("");
-      setPhone("");
-      setEmail("");
+      setCheckoutPending(false);
+      setStudent(EMPTY_STUDENT);
       setAddOpen(false);
       client.invalidateQueries({ queryKey: ["institute"] });
-      toast.success("Student added. Login details were emailed.");
+      toast.success("Advance paid. Student added and login details were emailed.");
     },
-    onError: (e) => toast.error(errorMessage(e)),
+    onError: (e) => {
+      setCheckoutPending(false);
+      toast.error(errorMessage(e));
+    },
   });
   const release = useMutation({
     mutationFn: institute.release,
@@ -478,7 +978,10 @@ export function InstituteStudentsPage() {
     onError: (e) => { setConfirm(null); toast.error(errorMessage(e)); },
   });
   const busy = release.isPending || suspend.isPending;
-  const canInvite = name.trim().length > 0 && phone.trim().length >= 5 && email.includes("@");
+  const passwordShort = student.password !== "" && student.password.length < 10;
+  const fee = studentFeeQuote(student.fee_category);
+  const canInvite = student.name.trim().length > 0 && student.phone.trim().length >= 5
+    && student.email.includes("@") && !passwordShort && fee !== null;
   const query = search.trim().toLowerCase();
   const items = (data?.items ?? []).filter((a) => {
     if (!query) return true;
@@ -486,13 +989,9 @@ export function InstituteStudentsPage() {
       (value || "").toLowerCase().includes(query),
     );
   });
-  const seats = dash.data?.seats;
-  const occupancy = seats && seats.total > 0 ? Math.round((seats.assigned / seats.total) * 100) : 0;
-
   function openAdd() {
-    setName("");
-    setPhone("");
-    setEmail("");
+    setStudent(EMPTY_STUDENT);
+    setShowPassword(false);
     setAddOpen(true);
   }
 
@@ -502,6 +1001,20 @@ export function InstituteStudentsPage() {
     invite.mutate();
   }
 
+  const csvInputRef = useRef<HTMLInputElement>(null);
+  const bulkUpload = useMutation({
+    mutationFn: (file: File) => institute.bulkUpload(file),
+    onSuccess: (res) => {
+      if (res.created > 0) {
+        toast.success(`Uploaded ${res.created} student${res.created === 1 ? "" : "s"}${res.skipped ? ` (${res.skipped} skipped)` : ""}.`);
+      } else {
+        toast.error(res.errors[0]?.error || "No students were added from that CSV.");
+      }
+      client.invalidateQueries({ queryKey: ["institute"] });
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+
   function setStatusFilter(next: string) {
     setStatus(next);
     setPage(1);
@@ -509,32 +1022,35 @@ export function InstituteStudentsPage() {
 
   return (
     <>
+      <input
+        ref={csvInputRef}
+        type="file"
+        accept=".csv,text/csv"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) bulkUpload.mutate(f);
+        }}
+      />
       <PageHeader
         title="Students"
-        description="Campus roster. Add a student to a seat and email login details. Releasing a candidate unbinds them from campus billing; your seats stay with the institute."
+        description="Campus roster. Choose a student type, pay the advance online, then the student is added and emailed login details. No monthly package."
         actions={
-          <Button onClick={openAdd}>
-            <Plus className="h-4 w-4" aria-hidden /> Add student
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" loading={bulkUpload.isPending} onClick={() => csvInputRef.current?.click()}>
+              <Upload className="h-4 w-4" aria-hidden /> Bulk upload CSV
+            </Button>
+            <Button onClick={openAdd}>
+              <Plus className="h-4 w-4" aria-hidden /> Add student
+            </Button>
+          </div>
         }
       />
 
-      <div className="mb-6 overflow-hidden rounded-2xl bg-gradient-to-br from-brand-700 to-slate-900 p-6 text-white shadow-sm ring-1 ring-brand-700/40 sm:p-8">
-        <p className="text-sm font-medium text-brand-100">Campus roster</p>
-        <h2 className="mt-1 text-2xl font-bold tracking-tight">
-          {dash.data ? `${dash.data.students} active ${dash.data.students === 1 ? "student" : "students"}` : "Students on campus seats"}
-        </h2>
-        <p className="mt-2 max-w-xl text-sm text-blue-100">
-          {seats
-            ? `${seats.available} of ${seats.total} seats open${occupancy ? ` · ${occupancy}% occupied` : ""}. Login details go out by email when you add someone.`
-            : "Add students with name, phone, and email. Each one uses an open campus seat."}
-        </p>
-      </div>
-
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard icon={<Users className="h-4 w-4" aria-hidden />} label="Active students" value={dash.data?.students ?? "—"} sub="Assigned to a campus seat" />
-        <StatCard icon={<Mail className="h-4 w-4" aria-hidden />} label="Open invitations" value={dash.data?.pending_invites ?? "—"} sub="Waiting to accept" />
-        <StatCard icon={<Package className="h-4 w-4" aria-hidden />} label="Seats available" value={seats ? `${seats.available} / ${seats.total}` : "—"} sub="Ready to assign" />
+      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <StatCard icon={<Users className="h-4 w-4" aria-hidden />} label="Active students" value={dash.data?.students ?? "—"} sub="On campus roster" />
+        <StatCard icon={<Briefcase className="h-4 w-4" aria-hidden />} label="Jobs found" value={dash.data ? dash.data.activity.searched.toLocaleString() : "—"} sub="Campus search matches" />
         <StatCard icon={<CheckCircle2 className="h-4 w-4" aria-hidden />} label="Jobs applied" value={dash.data ? dash.data.activity.applied.toLocaleString() : "—"} sub="Across active students" />
       </div>
 
@@ -557,7 +1073,7 @@ export function InstituteStudentsPage() {
       {isLoading ? <Spinner /> : !data?.items.length ? (
         <Card>
           <EmptyState icon={<Users className="h-8 w-8" aria-hidden />} title="No students yet">
-            <p className="mb-4">Add a student with name, phone, and email to reserve a campus seat and send login details.</p>
+            <p className="mb-4">Add a student, choose their type, and pay the advance online to submit them.</p>
             <Button onClick={openAdd}>
               <Plus className="h-4 w-4" aria-hidden /> Add student
             </Button>
@@ -613,22 +1129,26 @@ export function InstituteStudentsPage() {
       )}
       <Modal
         open={addOpen}
-        onClose={() => { if (!invite.isPending) setAddOpen(false); }}
+        onClose={() => { if (!invite.isPending && !checkoutPending) setAddOpen(false); }}
         title="Add student"
+        size="xl"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setAddOpen(false)} disabled={invite.isPending}>Cancel</Button>
-            <Button type="submit" form="add-student-form" loading={invite.isPending} disabled={!canInvite}>
-              Add student
+            <Button variant="secondary" onClick={() => setAddOpen(false)} disabled={invite.isPending || checkoutPending}>Cancel</Button>
+            <Button type="submit" form="add-student-form" loading={invite.isPending || checkoutPending} disabled={!canInvite}>
+              {fee ? `Pay ${formatMoney(fee.advanceCents, "INR")} advance & add` : "Pay advance & add student"}
             </Button>
           </>
         }
       >
-        <form id="add-student-form" onSubmit={submitInvite} className="space-y-4">
+        <form id="add-student-form" onSubmit={submitInvite} className="space-y-6">
+          <fieldset className="space-y-4">
+            <legend className="mb-1 text-sm font-semibold text-slate-900">Login</legend>
+            <div className="grid gap-4 sm:grid-cols-2">
           <TextInput
             label="Name"
-            value={name}
-            onChange={setName}
+                value={student.name}
+                onChange={setField("name")}
             required
             autoFocus
             placeholder="Student full name"
@@ -636,22 +1156,132 @@ export function InstituteStudentsPage() {
           <TextInput
             label="Number"
             type="tel"
-            value={phone}
-            onChange={setPhone}
+                value={student.phone}
+                onChange={setField("phone")}
             required
             placeholder="Phone number"
           />
           <TextInput
-            label="Email ID"
+                label="Email ID (username)"
             type="email"
-            value={email}
-            onChange={setEmail}
+                value={student.email}
+                onChange={setField("email")}
             required
             placeholder="student@example.com"
-          />
+                hint="The student signs in with this email."
+              />
+              <div>
+                <TextInput
+                  label="Password"
+                  type={showPassword ? "text" : "password"}
+                  value={student.password}
+                  onChange={setField("password")}
+                  autoComplete="new-password"
+                  placeholder="Leave blank to generate one"
+                  error={passwordShort ? "Use at least 10 characters." : undefined}
+                  hint={passwordShort ? undefined : "At least 10 characters. It is emailed to the student."}
+                />
+                <div className="mt-1.5 flex gap-3 text-xs font-medium">
+                  <button type="button" className="text-brand-700 hover:underline"
+                          onClick={() => setStudent((s) => ({ ...s, password: generatePassword() }))}>
+                    Generate
+                  </button>
+                  <button type="button" className="text-brand-700 hover:underline"
+                          onClick={() => setShowPassword((v) => !v)}>
+                    {showPassword ? "Hide" : "Show"}
+                  </button>
+      </div>
+              </div>
+            </div>
+          </fieldset>
+
+          <fieldset className="space-y-4">
+            <legend className="mb-1 text-sm font-semibold text-slate-900">Fee</legend>
+            <Select
+              label="Student type"
+              value={student.fee_category}
+              onChange={setField("fee_category")}
+              required
+              options={[
+                { value: "", label: "Choose a type" },
+                ...STUDENT_FEES.map((row) => ({ value: row.id, label: `${row.label} · ${formatMoney(row.rupees * 100, "INR")}` })),
+              ]}
+            />
+            {fee && (
+              <dl className="grid gap-2 rounded-xl bg-slate-50 p-4 text-sm ring-1 ring-slate-200 sm:grid-cols-2">
+                <div className="flex justify-between gap-3"><dt className="text-slate-500">Fee</dt><dd className="font-medium text-slate-900">{formatMoney(fee.feeCents, "INR")}</dd></div>
+                <div className="flex justify-between gap-3"><dt className="text-slate-500">GST 18%</dt><dd className="font-medium text-slate-900">{formatMoney(fee.gstCents, "INR")}</dd></div>
+                <div className="flex justify-between gap-3"><dt className="text-slate-500">Total</dt><dd className="font-semibold text-slate-900">{formatMoney(fee.totalCents, "INR")}</dd></div>
+                <div className="flex justify-between gap-3"><dt className="text-slate-500">Advance due now, 10%</dt><dd className="font-semibold text-slate-900">{formatMoney(fee.advanceCents, "INR")}</dd></div>
+                <div className="flex justify-between gap-3 sm:col-span-2"><dt className="text-slate-500">Balance after the advance</dt><dd className="font-medium text-slate-900">{formatMoney(fee.balanceCents, "INR")}</dd></div>
+              </dl>
+            )}
+          </fieldset>
+
+          <fieldset className="space-y-4">
+            <legend className="mb-1 text-sm font-semibold text-slate-900">Campus</legend>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <TextInput label="Course" value={student.course} onChange={setField("course")} maxLength={120} placeholder="BCA" />
+              <TextInput label="Batch" value={student.batch} onChange={setField("batch")} maxLength={60} placeholder="2024-27" />
+              <TextInput label="Roll number" value={student.roll_number} onChange={setField("roll_number")} maxLength={60} />
+      </div>
+          </fieldset>
+
+          <fieldset className="space-y-4">
+            <legend className="mb-1 text-sm font-semibold text-slate-900">Personal</legend>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Select
+                label="Gender"
+                value={student.gender}
+                onChange={setField("gender")}
+                options={[
+                  { value: "", label: "Not set" },
+                  { value: "female", label: "Female" },
+                  { value: "male", label: "Male" },
+                  { value: "other", label: "Other" },
+                  { value: "prefer_not_to_say", label: "Prefers not to say" },
+                ]}
+              />
+            <TextInput
+                label="Date of birth"
+                type="date"
+                value={student.date_of_birth}
+                onChange={setField("date_of_birth")}
+                max={new Date().toISOString().slice(0, 10)}
+              />
+              <div className="sm:col-span-2">
+                <TextInput label="Address" value={student.street} onChange={setField("street")} maxLength={255} />
+          </div>
+              <TextInput label="City" value={student.city} onChange={setField("city")} maxLength={100} />
+              <TextInput label="State" value={student.state} onChange={setField("state")} maxLength={100} />
+              <TextInput label="Postal code" value={student.postal_code} onChange={setField("postal_code")} maxLength={16} />
+        </div>
+          </fieldset>
+
+          <fieldset className="space-y-4">
+            <legend className="mb-1 text-sm font-semibold text-slate-900">Education</legend>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <TextInput label="Highest qualification" value={student.qualification} onChange={setField("qualification")}
+                         maxLength={120} placeholder="Higher secondary" />
+              <TextInput label="Field of study" value={student.field_of_study} onChange={setField("field_of_study")} maxLength={120} />
+              <TextInput label="School or college" value={student.institution} onChange={setField("institution")} maxLength={190} />
+              <TextInput label="Passing year" inputMode="numeric" value={student.passing_year}
+                         onChange={(v) => setStudent((s) => ({ ...s, passing_year: v.replace(/\D/g, "").slice(0, 4) }))}
+                         placeholder="2026" />
+            </div>
+          </fieldset>
+
+          <fieldset className="space-y-4">
+            <legend className="mb-1 text-sm font-semibold text-slate-900">Guardian</legend>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <TextInput label="Guardian name" value={student.guardian_name} onChange={setField("guardian_name")} maxLength={190} />
+              <TextInput label="Guardian number" type="tel" value={student.guardian_phone} onChange={setField("guardian_phone")} maxLength={32} />
+            </div>
+          </fieldset>
+
           <p className="text-xs text-slate-500">
-            Uses one available seat. New students get login credentials by email; existing accounts stay on their
-            current password. Their plan is billed through your institute until you release the seat.
+            A new student gets their login by email at {student.email.trim() || "the address above"};
+            an existing account keeps its own password. GST is 18% of the fee. The advance due now is 10% of the fee plus GST.
           </p>
         </form>
       </Modal>
@@ -663,565 +1293,127 @@ export function InstituteStudentsPage() {
   );
 }
 
-const INVITE_STATUS_FILTERS = [
-  { value: "", label: "All" },
-  { value: "invited", label: "Invited" },
-  { value: "pending_candidate_acceptance", label: "Waiting" },
-];
+type PlacementRow = { role: string; company: string; student: string; year: string };
 
-export function InstituteInvitationsPage() {
-  const toast = useToast();
-  const client = useQueryClient();
+/** Only rows the institute actually recorded. Blank settings fields are
+ * skipped here — the public site fills blanks with samples, this report
+ * should not present samples as real placements. */
+function recordedPlacements(settings: InstituteSettings): PlacementRow[] {
+  return [
+    { role: settings.site_placement_1_role, company: settings.site_placement_1_company, student: settings.site_placement_1_student, year: settings.site_placement_1_year },
+    { role: settings.site_placement_2_role, company: settings.site_placement_2_company, student: settings.site_placement_2_student, year: settings.site_placement_2_year },
+    { role: settings.site_placement_3_role, company: settings.site_placement_3_company, student: settings.site_placement_3_student, year: settings.site_placement_3_year },
+  ].map((row) => ({
+    role: row.role.trim(),
+    company: row.company.trim(),
+    student: row.student.trim(),
+    year: row.year.trim(),
+  })).filter((row) => row.role || row.company || row.student || row.year);
+}
+
+const NO_YEAR = "Year not set";
+
+/** Every placement this campus recorded under Settings, with year and search filters. */
+export function InstitutePlacementsPage() {
+  const profile = useQuery({ queryKey: ["institute", "profile"], queryFn: institute.profile });
+  const [year, setYear] = useState("all");
   const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("");
-  const [confirm, setConfirm] = useState<{ id: string; email: string } | null>(null);
-  const dash = useQuery({ queryKey: ["institute", "dashboard"], queryFn: institute.dashboard });
-  const { data, isLoading } = useQuery({ queryKey: ["institute", "invitations"], queryFn: institute.invitations });
-  const release = useMutation({
-    mutationFn: institute.release,
-    onSuccess: () => {
-      setConfirm(null);
-      client.invalidateQueries({ queryKey: ["institute"] });
-      toast.success("Invitation cancelled.");
-    },
-    onError: (e) => { setConfirm(null); toast.error(errorMessage(e)); },
-  });
+  const settings = profile.data ? settingsOf(profile.data) : null;
+  const placements = settings ? recordedPlacements(settings) : [];
+  const companies = new Set(placements.map((row) => row.company).filter(Boolean));
+  const namedStudents = new Set(placements.map((row) => row.student).filter(Boolean));
+  const years = [...new Set(placements.map((row) => row.year || NO_YEAR))]
+    .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
   const query = search.trim().toLowerCase();
-  const items = (data?.items ?? []).filter((a) => {
-    if (status && a.status !== status) return false;
-    if (!query) return true;
-    return [a.candidate_name, a.candidate_email, a.candidate_phone].some((value) =>
-      (value || "").toLowerCase().includes(query),
-    );
-  });
-  const invited = (data?.items ?? []).filter((a) => a.status === "invited").length;
-  const waiting = (data?.items ?? []).filter((a) => a.status === "pending_candidate_acceptance").length;
-  const openCount = data?.items.length ?? dash.data?.pending_invites ?? 0;
-  const seats = dash.data?.seats;
+  const visible = placements.filter((row) =>
+    (year === "all" || (row.year || NO_YEAR) === year)
+    && (!query || [row.role, row.company, row.student].some((value) => value.toLowerCase().includes(query))));
 
   return (
     <>
       <PageHeader
-        title="Invitations"
-        description="Open seat invitations. Cancel one to free the seat before the student accepts."
+        title="Placements"
+        description="Placements recorded for this campus. They also appear on the public site."
         actions={
-          <ButtonLink to="/institute/students">
-            <Plus className="h-4 w-4" aria-hidden /> Add student
-          </ButtonLink>
+          <div className="flex flex-wrap gap-2">
+            <ButtonLink to="/institute/settings">
+              <Plus className="h-4 w-4" aria-hidden /> Add placement
+            </ButtonLink>
+            <ButtonLink to="/institute/reports" variant="secondary">Placement report</ButtonLink>
+          </div>
         }
       />
 
-      <div className="mb-6 overflow-hidden rounded-2xl bg-gradient-to-br from-brand-700 to-slate-900 p-6 text-white shadow-sm ring-1 ring-brand-700/40 sm:p-8">
-        <p className="text-sm font-medium text-brand-100">Waiting to join</p>
-        <h2 className="mt-1 text-2xl font-bold tracking-tight">
-          {openCount} open {openCount === 1 ? "invitation" : "invitations"}
-        </h2>
-        <p className="mt-2 max-w-xl text-sm text-blue-100">
-          {seats
-            ? `${seats.available} of ${seats.total} seats still open. Cancelling an invite returns that seat to the pool.`
-            : "Each open invitation holds a campus seat until the student accepts or you cancel it."}
-        </p>
-      </div>
-
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard icon={<Mail className="h-4 w-4" aria-hidden />} label="Open invitations" value={openCount} sub="Seats on hold" />
-        <StatCard icon={<UserPlus className="h-4 w-4" aria-hidden />} label="Invited" value={invited} sub="Invite sent" />
-        <StatCard icon={<Clock className="h-4 w-4" aria-hidden />} label="Waiting" value={waiting} sub="Student has not accepted" />
-        <StatCard icon={<Package className="h-4 w-4" aria-hidden />} label="Seats available" value={seats ? `${seats.available} / ${seats.total}` : "—"} sub="Ready to assign" />
-      </div>
-
-      <Card className="mb-6">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div className="relative w-full max-w-md">
-            <Search className="pointer-events-none absolute bottom-2.5 left-3 h-4 w-4 text-slate-400" aria-hidden />
-            <TextInput
-              label="Search"
-              value={search}
-              onChange={setSearch}
-              placeholder="Name, email, or phone"
-              className="pl-9"
-            />
-          </div>
-          <FilterChips options={INVITE_STATUS_FILTERS} value={status} onChange={setStatus} />
-        </div>
-      </Card>
-
-      {isLoading ? <Spinner /> : !data?.items.length ? (
+      {profile.isLoading ? <Spinner /> : profile.error && !profile.data ? (
+        <Alert kind="error">{errorMessage(profile.error)}</Alert>
+      ) : placements.length === 0 ? (
         <Card>
-          <EmptyState icon={<Mail className="h-8 w-8" aria-hidden />} title="No open invitations">
-            <p className="mb-4">New students are added from the Students page. If an invite is still waiting, it appears here until they join or you cancel it.</p>
-            <ButtonLink to="/institute/students">
-              <Plus className="h-4 w-4" aria-hidden /> Add student
-            </ButtonLink>
-          </EmptyState>
-        </Card>
-      ) : items.length === 0 ? (
-        <Card>
-          <EmptyState icon={<Search className="h-8 w-8" aria-hidden />} title="No matching invitations">
-            <p>Try a different name, email, or phone, or clear the filter.</p>
+          <EmptyState icon={<Briefcase className="h-8 w-8" aria-hidden />} title="No placements yet">
+            <p className="mb-4">Add a role, company, student, and year under Brand &amp; home, then Placements. Those records are listed here and on the public site.</p>
+            <ButtonLink to="/institute/settings">Add placements</ButtonLink>
           </EmptyState>
         </Card>
       ) : (
         <>
-          <p className="mb-4 text-sm text-slate-600">
-            Showing <span className="font-medium text-slate-900">{items.length}</span>
-            {query || status ? " match" : ""} of{" "}
-            <span className="font-medium text-slate-900">{data.items.length}</span> invitations
-          </p>
-          <ul className="grid gap-4">
-            {items.map((a) => (
-              <li key={a.id}>
-                <InvitationCard
-                  row={a}
-                  actions={
-                    <>
-                      <ButtonLink to={`/institute/students/${a.id}`} size="sm">
-                        <Eye className="h-4 w-4" aria-hidden /> View
-                      </ButtonLink>
-                      <Button size="sm" variant="secondary" onClick={() => setConfirm({ id: a.id, email: a.candidate_email })}>
-                        Cancel
-                      </Button>
-                    </>
-                  }
-                />
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-      {confirm && (
-        <ConfirmDialog
-          open
-          title="Cancel this invitation?"
-          message={`${confirm.email} loses this campus seat and the seat becomes available again.`}
-          confirmLabel="Cancel invite"
-          danger
-          loading={release.isPending}
-          onConfirm={() => release.mutate(confirm.id)}
-          onClose={() => setConfirm(null)}
-        />
-      )}
-    </>
-  );
-}
-
-const SEAT_STATUS_FILTERS = [
-  { value: "", label: "All" },
-  { value: "purchased", label: "Available" },
-  { value: "assigned", label: "Assigned" },
-  { value: "suspended", label: "Suspended" },
-  { value: "released", label: "Released" },
-  { value: "expired", label: "Expired" },
-];
-
-function seatNumberLabel(n: number): string {
-  return `Seat ${String(n).padStart(2, "0")}`;
-}
-
-export function InstituteSeatsPage() {
-  const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("");
-  const dash = useQuery({ queryKey: ["institute", "dashboard"], queryFn: institute.dashboard });
-  const { data, isLoading } = useQuery({ queryKey: ["institute", "seats"], queryFn: institute.seats });
-  const counts = data?.counts;
-  const assigned = counts?.assigned ?? 0;
-  const total = counts?.total ?? 0;
-  const available = counts?.available ?? 0;
-  const occupancy = total > 0 ? Math.round((assigned / total) * 100) : 0;
-  const query = search.trim().toLowerCase();
-  const numbered = (data?.items ?? []).map((seat, i) => ({ seat, number: i + 1 }));
-  const items = numbered.filter(({ seat, number }) => {
-    if (status && seat.status !== status) return false;
-    if (!query) return true;
-    const occupant = seat.assignment;
-    return [
-      seatNumberLabel(number),
-      String(number),
-      seat.id,
-      occupant?.candidate_name,
-      occupant?.candidate_email,
-      occupant?.candidate_phone,
-    ].some((value) => (value || "").toLowerCase().includes(query));
-  });
-  const inUse = items.filter(({ seat }) => seat.status === "assigned");
-  const open = items.filter(({ seat }) => seat.status === "purchased");
-  const other = items.filter(({ seat }) => seat.status !== "assigned" && seat.status !== "purchased");
-  const planName = dash.data?.subscription?.plan.name;
-
-  return (
-    <>
-      <PageHeader
-        title="Seats"
-        description="Campus seats you pay for. Releasing a candidate frees the seat back to this inventory; your purchased seats stay with the institute."
-        actions={
-          <div className="flex flex-wrap gap-2">
-            {available > 0 && (
-              <ButtonLink to="/institute/students">
-                <Plus className="h-4 w-4" aria-hidden /> Add student
-              </ButtonLink>
-            )}
-            <ButtonLink to="/institute/subscription" variant="secondary">
-              <CreditCard className="h-4 w-4" aria-hidden /> Manage plan
-            </ButtonLink>
-          </div>
-        }
-      />
-
-      <div className="mb-6 overflow-hidden rounded-2xl bg-gradient-to-br from-brand-700 to-slate-900 p-6 text-white shadow-sm ring-1 ring-brand-700/40 sm:p-8">
-        <p className="text-sm font-medium text-brand-100">Seat inventory</p>
-        <h2 className="mt-1 text-2xl font-bold tracking-tight">
-          {assigned} of {total} seats in use
-        </h2>
-        <p className="mt-2 max-w-xl text-sm text-blue-100">
-          {total === 0
-            ? "Buy a campus plan to create seats, then add students."
-            : `${available} open · ${occupancy}% occupied${planName ? ` · ${planName}` : ""}`}
-        </p>
-        {total > 0 && (
-          <div className="mt-5 h-2 overflow-hidden rounded-full bg-white/15" aria-hidden>
-            <div className="h-full rounded-full bg-white" style={{ width: `${occupancy}%` }} />
-          </div>
-        )}
-      </div>
-
-      {isLoading ? <Spinner /> : (
-        <>
-          <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatCard icon={<Package className="h-4 w-4" aria-hidden />} label="Total seats" value={total} sub={planName ?? "Campus plan"} />
-            <StatCard icon={<Users className="h-4 w-4" aria-hidden />} label="Assigned" value={assigned} sub="Held by students" />
-            <StatCard icon={<UserPlus className="h-4 w-4" aria-hidden />} label="Available" value={available} sub="Ready to assign" />
-            <StatCard icon={<CheckCircle2 className="h-4 w-4" aria-hidden />} label="Occupancy" value={`${occupancy}%`} sub="Assigned ÷ total" />
+          <div className="mb-6 grid gap-4 sm:grid-cols-3">
+            <StatCard icon={<Briefcase className="h-4 w-4" aria-hidden />} label="Placements" value={placements.length} sub="Recorded roles" />
+            <StatCard icon={<Building2 className="h-4 w-4" aria-hidden />} label="Companies" value={companies.size} sub="Hiring partners named" />
+            <StatCard icon={<Users className="h-4 w-4" aria-hidden />} label="Students" value={namedStudents.size} sub="Named on a placement" />
           </div>
 
-          {total > 0 && (
-            <Card className="mb-6" title="Occupancy">
-              <ProgressBar value={assigned} max={total} label="Assigned seats" usageKind="applications" />
-            </Card>
-          )}
-
-          <Card className="mb-6">
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-              <div className="relative w-full max-w-md">
-                <Search className="pointer-events-none absolute bottom-2.5 left-3 h-4 w-4 text-slate-400" aria-hidden />
-                <TextInput
-                  label="Search"
-                  value={search}
-                  onChange={setSearch}
-                  placeholder="Seat number, name, or email"
-                  className="pl-9"
-                />
-              </div>
-              <FilterChips options={SEAT_STATUS_FILTERS} value={status} onChange={setStatus} />
+          <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <FilterChips
+              options={[{ value: "all", label: "All years" }, ...years.map((value) => ({ value, label: value }))]}
+              value={year}
+              onChange={setYear}
+            />
+            <div className="relative w-full sm:w-72">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden />
+              <input
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search role, company, or student"
+                aria-label="Search placements"
+                className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
+              />
             </div>
-          </Card>
+          </div>
 
-          {!data?.items.length ? (
+          {visible.length === 0 ? (
             <Card>
-              <EmptyState icon={<Package className="h-8 w-8" aria-hidden />} title="No seats yet">
-                <p className="mb-4">Buy a campus plan to create seats, then add students from the roster.</p>
-                <ButtonLink to="/institute/subscription">
-                  <CreditCard className="h-4 w-4" aria-hidden /> Manage plan
-                </ButtonLink>
-              </EmptyState>
-            </Card>
-          ) : items.length === 0 ? (
-            <Card>
-              <EmptyState icon={<Search className="h-8 w-8" aria-hidden />} title="No matching seats">
-                <p>Try a different seat number, name, or email, or clear the filter.</p>
+              <EmptyState icon={<Search className="h-8 w-8" aria-hidden />} title="No matching placements">
+                <p>Try a different year or search term.</p>
               </EmptyState>
             </Card>
           ) : (
-            <div className="space-y-8">
-              {inUse.length > 0 && (
-                <section>
-                  <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-slate-500">
-                    In use · {inUse.length}
-                  </h2>
-                  <ul className="grid gap-4">
-                    {inUse.map(({ seat, number }) => (
-                      <li key={seat.id}>
-                        <AssignedSeatCard seat={seat} number={number} />
-                      </li>
+            <Card>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[34rem] text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                      <th scope="col" className="py-2 pr-4">Student</th>
+                      <th scope="col" className="py-2 pr-4">Role</th>
+                      <th scope="col" className="py-2 pr-4">Company</th>
+                      <th scope="col" className="py-2">Year</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {visible.map((row, index) => (
+                      <tr key={`${row.year}-${row.company}-${row.student}-${index}`}>
+                        <td className="py-3 pr-4 font-medium text-slate-900">{row.student || <span className="font-normal text-slate-400">Student not set</span>}</td>
+                        <td className="py-3 pr-4 text-slate-700">{row.role || <span className="text-slate-400">Role not set</span>}</td>
+                        <td className="py-3 pr-4 text-slate-700">{row.company || <span className="text-slate-400">Company not set</span>}</td>
+                        <td className="py-3"><Badge tone="brand">{row.year || NO_YEAR}</Badge></td>
+                      </tr>
                     ))}
-                  </ul>
-                </section>
-              )}
-              {open.length > 0 && (
-                <section>
-                  <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-slate-500">
-                    Open seats · {open.length}
-                  </h2>
-                  <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                    {open.map(({ seat, number }) => (
-                      <li key={seat.id}>
-                        <OpenSeatTile seat={seat} number={number} />
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
-              {other.length > 0 && (
-                <section>
-                  <h2 className="mb-4 text-sm font-semibold uppercase tracking-wide text-slate-500">
-                    Other · {other.length}
-                  </h2>
-                  <ul className="grid gap-3">
-                    {other.map(({ seat, number }) => (
-                      <li key={seat.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
-                        <div>
-                          <p className="font-semibold text-slate-900">{seatNumberLabel(number)}</p>
-                          <p className="text-xs text-slate-500">Added {formatDate(seat.created_at)}</p>
-                        </div>
-                        <Badge tone={seatStatusTone(seat.status)}>{seatStatusLabel(seat.status)}</Badge>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
-            </div>
-          )}
-        </>
-      )}
-    </>
-  );
-}
-
-function AssignedSeatCard({ seat, number }: { seat: InstituteSeat; number: number }) {
-  const occupant = seat.assignment;
-  const name = occupant ? studentPrimary(occupant) : "Assigned student";
-  return (
-    <article className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80 transition hover:shadow-md hover:ring-slate-300">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div className="flex min-w-0 gap-4">
-          <UserAvatar name={name} email={occupant?.candidate_email} />
-          <div className="min-w-0">
-            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{seatNumberLabel(number)}</p>
-            {occupant ? (
-              <Link to={`/institute/students/${occupant.id}`} className="text-base font-semibold text-slate-900 hover:text-brand-700">
-                {name}
-              </Link>
-            ) : (
-              <p className="text-base font-semibold text-slate-900">{name}</p>
-            )}
-            <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-500">
-              {occupant?.candidate_email && (
-                <span className="inline-flex items-center gap-1.5">
-                  <Mail className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                  {occupant.candidate_email}
-                </span>
-              )}
-              {occupant?.candidate_phone ? (
-                <span className="inline-flex items-center gap-1.5">
-                  <Phone className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                  {occupant.candidate_phone}
-                </span>
-              ) : null}
-              <span>Assigned {formatDate(occupant?.accepted_at || occupant?.created_at || seat.created_at)}</span>
-            </div>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 lg:flex-col lg:items-end">
-          <Badge tone={seatStatusTone(seat.status)}>{seatStatusLabel(seat.status)}</Badge>
-          {occupant && (
-            <div className="flex flex-wrap items-center gap-2">
-              {occupant.status !== "active" && <AssignmentBadge status={occupant.status} />}
-              <ButtonLink to={`/institute/students/${occupant.id}`} size="sm">
-                <Eye className="h-4 w-4" aria-hidden /> View
-              </ButtonLink>
-            </div>
-          )}
-        </div>
-      </div>
-    </article>
-  );
-}
-
-function OpenSeatTile({ seat, number }: { seat: InstituteSeat; number: number }) {
-  return (
-    <article className="flex h-full flex-col justify-between rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="font-semibold text-slate-900">{seatNumberLabel(number)}</p>
-          <p className="mt-1 text-xs text-slate-500">Added {formatDate(seat.created_at)}</p>
-        </div>
-        <Badge tone="green">{seatStatusLabel(seat.status)}</Badge>
-      </div>
-      <ButtonLink to="/institute/students" variant="secondary" size="sm" className="mt-4">
-        <Plus className="h-4 w-4" aria-hidden /> Add student
-      </ButtonLink>
-    </article>
-  );
-}
-
-function subStatusTone(status: string): "green" | "amber" | "red" | "slate" | "brand" {
-  const s = status.toLowerCase();
-  if (s === "active" || s === "trialing") return "green";
-  if (s === "pending") return "amber";
-  if (s === "past_due") return "red";
-  if (s === "cancelled" || s === "expired") return "slate";
-  return "brand";
-}
-
-function subscriptionBadge(sub: Subscription): { tone: "green" | "amber" | "red" | "slate" | "brand"; label: string } {
-  if (sub.cancel_at_period_end) return { tone: "amber", label: "Ending" };
-  return { tone: subStatusTone(sub.status), label: prettyStatus(sub.status) };
-}
-
-function packageCents(plan: Plan): number {
-  return plan.price_cents * (plan.limits.seats ?? 0);
-}
-
-export function InstituteSubscriptionPage() {
-  const toast = useToast();
-  const client = useQueryClient();
-  const { data, isLoading } = useQuery({ queryKey: ["institute", "subscription"], queryFn: institute.subscription });
-  const { data: plans, isLoading: plansLoading } = useQuery({ queryKey: ["institute", "plans"], queryFn: institute.plans });
-  const checkout = useMutation({
-    mutationFn: async (plan: Plan) => {
-      const started = await institute.checkout(plan.code);
-      if (started.checkout?.url) {
-        window.location.assign(started.checkout.url);
-        return { plan, status: "pending" as const };
-      }
-      if (!started.checkout?.key || !started.checkout?.subscription_id) {
-        throw new CheckoutError(
-          "Razorpay Checkout did not start. Enable Razorpay under Admin → Settings → Payments "
-          + "(save rzp_test_ or rzp_live_ keys, Test API keys, Sync plans), then try again.",
-        );
-      }
-      const paid = await openRazorpayCheckout(started.checkout);
-      if (!paid) return { plan, status: "dismissed" as const };
-      const confirmed = await billing.confirm({
-        payment_id: paid.razorpay_payment_id, subscription_id: paid.razorpay_subscription_id,
-        signature: paid.razorpay_signature,
-      });
-      return { plan, status: confirmed.subscription.status };
-    },
-    onSuccess: ({ plan, status }) => {
-      void client.invalidateQueries({ queryKey: ["institute"] });
-      if (status === "active" || status === "trialing") toast.success(`${plan.name} is active. Seats are ready to assign.`);
-      else if (status !== "dismissed") toast.success("Payment received. Confirming seats…");
-    },
-    onError: (e) => toast.error(checkoutError(e)),
-  });
-
-  const sub = data?.subscription ?? null;
-  const seats = data?.seats;
-  const assigned = seats?.assigned ?? 0;
-  const total = seats?.total ?? 0;
-  const available = seats?.available ?? 0;
-  const occupancy = total > 0 ? Math.round((assigned / total) * 100) : 0;
-  const catalog = (plans ?? []).find((p) => p.code === sub?.plan.code);
-  const starter = catalog ?? (plans ?? [])[0];
-  const billed = starter ? packageCents(starter) : (sub?.plan.price_cents ?? 0);
-  const currency = starter?.currency ?? sub?.plan.currency ?? "INR";
-  const amountLabel = billed > 0 ? formatMoney(billed, currency) : "—";
-  const badge = sub ? subscriptionBadge(sub) : null;
-
-  return (
-    <>
-      <PageHeader
-        title="Subscription"
-        description="Campus plans include a pool of student seats. Students do not pay while they are assigned."
-        actions={
-          <div className="flex flex-wrap gap-2">
-            {available > 0 && (
-              <ButtonLink to="/institute/students">
-                <Plus className="h-4 w-4" aria-hidden /> Add student
-              </ButtonLink>
-            )}
-            <ButtonLink to="/institute/seats" variant="secondary">
-              <Package className="h-4 w-4" aria-hidden /> View seats
-            </ButtonLink>
-          </div>
-        }
-      />
-
-      {isLoading || plansLoading ? <Spinner /> : (
-        <>
-          <div className="mb-6 overflow-hidden rounded-2xl bg-gradient-to-br from-brand-700 to-slate-900 p-6 text-white shadow-sm ring-1 ring-brand-700/40 sm:p-8">
-            <p className="text-sm font-medium text-brand-100">Campus plan</p>
-            <h2 className="mt-1 text-2xl font-bold tracking-tight">
-              {sub?.plan.name ?? "No campus plan yet"}
-            </h2>
-            <p className="mt-2 max-w-xl text-sm text-blue-100">
-              {sub
-                ? `${assigned} of ${total} seats in use · ${planLine(sub)}`
-                : "Buy a package to create seats, then add students from the roster."}
-            </p>
-            {total > 0 && (
-              <div className="mt-5 h-2 overflow-hidden rounded-full bg-white/15" aria-hidden>
-                <div className="h-full rounded-full bg-white" style={{ width: `${occupancy}%` }} />
+                  </tbody>
+                </table>
               </div>
-            )}
-          </div>
-
-          <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatCard
-              icon={<CreditCard className="h-4 w-4" aria-hidden />}
-              label="Current plan"
-              value={sub?.plan.name ?? "None"}
-              sub={badge ? badge.label : "Choose a package below"}
-            />
-            <StatCard
-              icon={<Package className="h-4 w-4" aria-hidden />}
-              label="Total seats"
-              value={total}
-              sub={catalog ? `${catalog.limits.seats ?? 0} in this package` : "From your campus plan"}
-            />
-            <StatCard
-              icon={<Users className="h-4 w-4" aria-hidden />}
-              label="Assigned"
-              value={assigned}
-              sub={`${available} ready to assign`}
-            />
-            <StatCard
-              icon={<Clock className="h-4 w-4" aria-hidden />}
-              label={sub ? "Package amount" : "Starting at"}
-              value={amountLabel}
-              sub={
-                !sub ? "Billed monthly"
-                  : sub.cancel_at_period_end ? `Ends ${formatDate(sub.current_period_end)}`
-                    : `Renews ${formatDate(sub.current_period_end)}`
-              }
-            />
-          </div>
-
-          {total > 0 && (
-            <Card className="mb-6" title="Seat occupancy" actions={<ButtonLink to="/institute/seats" variant="ghost" size="sm">View seats</ButtonLink>}>
-              <ProgressBar value={assigned} max={total} label="Assigned seats" usageKind="applications" />
-            </Card>
-          )}
-
-          <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-              <h2 className="text-base font-semibold text-slate-900">Campus packages</h2>
-              <p className="mt-1 text-sm text-slate-500">
-                Institute pays. Assigned students keep these limits until you release them.
+              <p className="mt-4 text-xs text-slate-500">
+                Showing {visible.length} of {placements.length}. These are placements you recorded; ApplyXAI does not track employer offers or hires.
               </p>
-            </div>
-            {badge && <Badge tone={badge.tone}>{badge.label}</Badge>}
-          </div>
-
-          {(plans ?? []).length === 0 ? (
-            <Card>
-              <EmptyState icon={<CreditCard className="h-8 w-8" aria-hidden />} title="No campus packages">
-                <p>Campus plans will show here once they are published.</p>
-              </EmptyState>
             </Card>
-          ) : (
-            <div className="grid gap-4 lg:grid-cols-2">
-              {(plans ?? []).map((p) => (
-                <CampusPlanCard
-                  key={p.code}
-                  plan={p}
-                  sub={sub}
-                  busy={checkout.isPending}
-                  loading={checkout.isPending && checkout.variables?.code === p.code}
-                  onChoose={() => checkout.mutate(p)}
-                />
-              ))}
-            </div>
           )}
         </>
       )}
@@ -1229,69 +1421,19 @@ export function InstituteSubscriptionPage() {
   );
 }
 
-function CampusPlanCard({ plan: p, sub, busy, loading, onChoose }: {
-  plan: Plan; sub: Subscription | null; busy: boolean; loading: boolean; onChoose: () => void;
-}) {
-  const current = sub?.plan.code === p.code;
-  const seats = p.limits.seats ?? 0;
-  const features = [
-    `${seats.toLocaleString()} student seats`,
-    `${formatMoney(p.price_cents, p.currency)} per student / ${p.interval}`,
-    `${p.limits.applications_per_month.toLocaleString()} applications / student / month`,
-    `${formatResumeLimit(p.limits.resumes)} resumes / student / month`,
-    p.limits.mock_interviews_per_month
-      ? `${p.limits.mock_interviews_per_month.toLocaleString()} mock interviews / student / month`
-      : null,
-    `Package: ${(p.limits.applications_per_month * seats).toLocaleString()} applications / month · ${
-      p.limits.resumes >= RESUMES_UNLIMITED
-        ? "unlimited resumes"
-        : `${(p.limits.resumes * seats).toLocaleString()} resumes / month`
-    }`,
-  ].filter((row): row is string => Boolean(row));
-
-  return (
-    <article className={cx(
-      "flex h-full flex-col rounded-2xl bg-white p-6 shadow-sm ring-1 transition",
-      current ? "ring-2 ring-brand-600 shadow-md" : "ring-slate-200/80 hover:shadow-md hover:ring-slate-300",
-    )}>
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-lg font-semibold text-slate-900">{p.name}</p>
-          <p className="mt-1 text-sm text-slate-500">{seats.toLocaleString()} minimum students</p>
-        </div>
-        {current ? <Badge tone="brand">Current</Badge> : null}
-      </div>
-      <p className="mt-4 text-3xl font-bold tracking-tight text-slate-900">
-        {formatMoney(packageCents(p), p.currency)}
-        {p.price_cents > 0 && <span className="text-sm font-normal text-slate-500"> / {p.interval}</span>}
-      </p>
-      <ul className="mt-5 flex-1 space-y-2.5">
-        {features.map((row) => (
-          <li key={row} className="flex gap-2 text-sm text-slate-600">
-            <Check className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" aria-hidden />
-            <span>{row}</span>
-          </li>
-        ))}
-        <li className="flex gap-2 text-sm text-slate-600">
-          <Check className="mt-0.5 h-4 w-4 shrink-0 text-brand-600" aria-hidden />
-          <span>Institute pays — students keep these limits until you release them</span>
-        </li>
-      </ul>
-      {current ? (
-        <p className="mt-6 text-sm font-medium text-brand-700">This is your active campus plan.</p>
-      ) : (
-        <Button className="mt-6 w-full" onClick={onChoose} loading={loading} disabled={busy}>
-          {sub ? `Switch to ${p.name}` : "Choose"}
-        </Button>
-      )}
-    </article>
-  );
-}
-
-const ASSIGNMENT_REPORT_ORDER = [
-  "active", "invited", "pending_candidate_acceptance", "suspended", "released", "rejected", "expired", "cancelled",
+const APPLICATION_REPORT_ORDER = [
+  "discovered", "queued", "running", "applied", "external", "failed", "skipped", "cancelled",
 ];
-const SEAT_REPORT_ORDER = ["assigned", "purchased", "suspended", "released", "expired"];
+const APPLICATION_STATUS_TONE: Record<string, "green" | "red" | "amber" | "blue" | "slate" | "brand"> = {
+  applied: "green",
+  external: "blue",
+  failed: "red",
+  skipped: "slate",
+  discovered: "slate",
+  queued: "amber",
+  running: "brand",
+  cancelled: "slate",
+};
 const TONE_BAR: Record<string, string> = {
   green: "bg-emerald-500",
   red: "bg-red-400",
@@ -1317,160 +1459,116 @@ function orderedCounts(source: Record<string, number> | undefined, order: string
   return rows;
 }
 
-function assignmentHref(status: string): string {
-  if (status === "invited" || status === "pending_candidate_acceptance") return "/institute/invitations";
-  return "/institute/students";
-}
-
 export function InstituteReportsPage() {
+  const profile = useQuery({ queryKey: ["institute", "profile"], queryFn: institute.profile });
   const reports = useQuery({ queryKey: ["institute", "reports"], queryFn: institute.reports });
-  const dash = useQuery({ queryKey: ["institute", "dashboard"], queryFn: institute.dashboard });
-  const seats = reports.data?.seats ?? dash.data?.seats;
-  const assigned = seats?.assigned ?? 0;
-  const total = seats?.total ?? 0;
-  const available = seats?.available ?? 0;
-  const occupancy = total > 0 ? Math.round((assigned / total) * 100) : 0;
-  const activity = dash.data?.activity;
-  const planName = dash.data?.subscription?.plan.name;
-  const students = dash.data?.students ?? 0;
-  const pending = dash.data?.pending_invites ?? 0;
-  const assignments = orderedCounts(reports.data?.assignments_by_status, ASSIGNMENT_REPORT_ORDER);
-  const assignmentTotal = assignments.reduce((sum, row) => sum + row.count, 0);
-  const liveAssignments = assignments.filter((row) => row.count > 0);
-  const seatRows = orderedCounts(seats?.by_status, SEAT_REPORT_ORDER).filter((row) => row.count > 0);
-  const across = students === 1 ? "1 active student" : `${students} active students`;
+  const data = profile.data;
+  const settings = data ? settingsOf(data) : null;
+  const placements = settings ? recordedPlacements(settings) : [];
+  const companies = new Set(placements.map((row) => row.company).filter(Boolean));
+  const namedStudents = new Set(placements.map((row) => row.student).filter(Boolean));
+
+  // Live application activity. ApplyXAI records applications submitted for
+  // students, not employer offers or hires, so this section never claims a
+  // student was placed.
+  const placement = reports.data?.placement;
+  const students = placement?.students ?? 0;
+  const applied = placement?.applied ?? 0;
+  const studentsApplied = placement?.students_applied ?? 0;
+  const appliedShare = students > 0 ? Math.round((studentsApplied / students) * 100) : 0;
+  const funnel = orderedCounts(placement?.applications_by_status, APPLICATION_REPORT_ORDER);
+  const funnelTotal = funnel.reduce((sum, row) => sum + row.count, 0);
+  const liveFunnel = funnel.filter((row) => row.count > 0);
+  const topCompanies = placement?.top_companies ?? [];
+  const maxCompanyApplied = Math.max(1, ...topCompanies.map((row) => row.applied));
+  const perStudent = placement?.per_student ?? [];
+  const recent = placement?.recent_applications ?? [];
+  const isLoading = profile.isLoading || reports.isLoading;
+  const loadError = (profile.error && !profile.data ? profile.error : null) ?? (reports.error && !reports.data ? reports.error : null);
 
   return (
     <>
       <PageHeader
-        title="Reports"
-        description="Seat occupancy, assignment mix, and job activity across students on this campus."
+        title="Placement Report"
+        description="Placements recorded for this campus, and applications submitted for its students."
         actions={
           <div className="flex flex-wrap gap-2">
-            <ButtonLink to="/institute/students">
+            <ButtonLink to="/institute/settings">Edit placements</ButtonLink>
+            <ButtonLink to="/institute/students" variant="secondary">
               <Users className="h-4 w-4" aria-hidden /> Students
-            </ButtonLink>
-            <ButtonLink to="/institute/seats" variant="secondary">
-              <Package className="h-4 w-4" aria-hidden /> View seats
             </ButtonLink>
           </div>
         }
       />
 
-      {reports.isLoading ? <Spinner /> : reports.error && !reports.data ? (
-        <Alert kind="error">{errorMessage(reports.error)}</Alert>
+      {isLoading ? <Spinner /> : loadError ? (
+        <Alert kind="error">{errorMessage(loadError)}</Alert>
       ) : (
         <>
-          <div className="mb-6 overflow-hidden rounded-2xl bg-gradient-to-br from-brand-700 to-slate-900 p-6 text-white shadow-sm ring-1 ring-brand-700/40 sm:p-8">
-            <p className="text-sm font-medium text-brand-100">Campus report</p>
-            <h2 className="mt-1 text-2xl font-bold tracking-tight">
-              {assigned} of {total} seats in use
-            </h2>
-            <p className="mt-2 max-w-xl text-sm text-blue-100">
-              {total === 0
-                ? "Buy a campus plan to create seats, then add students."
-                : `${students} active · ${pending} open invitation${pending === 1 ? "" : "s"} · ${occupancy}% occupied${planName ? ` · ${planName}` : ""}`}
-            </p>
-            {total > 0 && (
-              <div className="mt-5 h-2 overflow-hidden rounded-full bg-white/15" aria-hidden>
-                <div className="h-full rounded-full bg-white" style={{ width: `${occupancy}%` }} />
+          <h2 className="mb-4 text-base font-semibold text-slate-900">Recorded placements</h2>
+          {placements.length === 0 ? (
+            <Card className="mb-10">
+              <EmptyState icon={<Briefcase className="h-8 w-8" aria-hidden />} title="No placements yet">
+                <p className="mb-4">Add a role, company, student, and year under Brand &amp; home, then Placements. Those records appear here and on the public site.</p>
+                <ButtonLink to="/institute/settings">Add placements</ButtonLink>
+              </EmptyState>
+            </Card>
+          ) : (
+            <>
+              <div className="mb-4 grid gap-4 sm:grid-cols-3">
+                <StatCard icon={<Briefcase className="h-4 w-4" aria-hidden />} label="Placements" value={placements.length} sub="Recorded roles" />
+                <StatCard icon={<Building2 className="h-4 w-4" aria-hidden />} label="Companies" value={companies.size} sub="Hiring partners named" />
+                <StatCard icon={<Users className="h-4 w-4" aria-hidden />} label="Students" value={namedStudents.size} sub="Named on a placement" />
               </div>
-            )}
-          </div>
+              <div className="mb-10">
+                <ButtonLink to="/institute/placements" variant="secondary">
+                  View all placements <ArrowRight className="h-4 w-4" aria-hidden />
+                </ButtonLink>
+              </div>
+            </>
+          )}
 
+          <h2 className="mb-4 text-base font-semibold text-slate-900">Application activity</h2>
           <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatCard icon={<Package className="h-4 w-4" aria-hidden />} label="Total seats" value={total} sub={planName ?? "Campus plan"} />
-            <StatCard icon={<Users className="h-4 w-4" aria-hidden />} label="Assigned" value={assigned} sub="Held by students" />
-            <StatCard icon={<UserPlus className="h-4 w-4" aria-hidden />} label="Available" value={available} sub="Ready to assign" />
-            <StatCard icon={<CheckCircle2 className="h-4 w-4" aria-hidden />} label="Occupancy" value={`${occupancy}%`} sub="Assigned ÷ total" />
+            <StatCard icon={<Users className="h-4 w-4" aria-hidden />} label="Active students" value={students} sub={students === 1 ? "1 active student" : `${students} active students`} />
+            <StatCard icon={<Briefcase className="h-4 w-4" aria-hidden />} label="Applications submitted" value={applied.toLocaleString()} sub="Easy Apply submitted" />
+            <StatCard icon={<CheckCircle2 className="h-4 w-4" aria-hidden />} label="Students applied" value={`${studentsApplied} of ${students}`} sub={students > 0 ? `${appliedShare}% of students` : "No students yet"} />
+            <StatCard icon={<Building2 className="h-4 w-4" aria-hidden />} label="Companies applied to" value={topCompanies.length} sub="Top companies below" />
           </div>
-
-          {total > 0 && (
-            <Card className="mb-6" title="Seat occupancy" actions={<ButtonLink to="/institute/seats" variant="ghost" size="sm">View seats</ButtonLink>}>
-              <ProgressBar value={assigned} max={total} label="Assigned seats" usageKind="applications" />
-            </Card>
-          )}
-
-          {activity && (
-            <Card className="mb-6" title="Student activity" actions={<span className="text-sm text-slate-500">{across}</span>}>
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                <StatCard
-                  icon={<Briefcase className="h-4 w-4" aria-hidden />}
-                  label="Jobs searched"
-                  value={activity.searched.toLocaleString()}
-                  sub="Jobs found by all students"
-                />
-                <StatCard
-                  icon={<CheckCircle2 className="h-4 w-4" aria-hidden />}
-                  label="Applied"
-                  value={activity.applied.toLocaleString()}
-                  sub={
-                    activity.success_rate == null
-                      ? "Easy Apply submitted"
-                      : `${Math.round(activity.success_rate * 100)}% of applied + failed`
-                  }
-                />
-                <StatCard
-                  icon={<MinusCircle className="h-4 w-4" aria-hidden />}
-                  label="Skipped"
-                  value={activity.skipped.toLocaleString()}
-                  sub="Passed over during runs"
-                />
-                <StatCard
-                  icon={<XCircle className="h-4 w-4" aria-hidden />}
-                  label="Failed"
-                  value={activity.failed.toLocaleString()}
-                  sub="Apply attempts that did not go through"
-                />
-              </div>
-              {activity.searched > 0 && (
-                <div className="mt-6">
-                  <DailyChart
-                    data={activity.daily}
-                    ariaLabel="Applied and failed jobs by all students over the last 30 days"
-                  />
-                </div>
-              )}
-            </Card>
-          )}
 
           <Card
             className="mb-6"
-            title="Assignments by status"
-            actions={
-              assignmentTotal > 0
-                ? <span className="text-sm text-slate-500">{assignmentTotal} total</span>
-                : undefined
-            }
+            title="Application pipeline"
+            actions={funnelTotal > 0 ? <span className="text-sm text-slate-500">{funnelTotal} total</span> : undefined}
           >
-            {liveAssignments.length === 0 ? (
-              <EmptyState icon={<FileText className="h-8 w-8" aria-hidden />} title="No assignment data yet">
-                <p>Add students to see how roster seats break down by status.</p>
+            {liveFunnel.length === 0 ? (
+              <EmptyState icon={<FileText className="h-8 w-8" aria-hidden />} title="No applications yet">
+                <p>Applications submitted for students on this campus will appear here.</p>
               </EmptyState>
             ) : (
               <>
                 <div className="mb-5 flex h-3 overflow-hidden rounded-full bg-slate-100" aria-hidden>
-                  {liveAssignments.map((row) => (
+                  {liveFunnel.map((row) => (
                     <div
                       key={row.key}
-                      className={TONE_BAR[assignmentStatus(row.key).tone] ?? TONE_BAR.slate}
-                      style={{ width: `${assignmentTotal > 0 ? (row.count / assignmentTotal) * 100 : 0}%` }}
+                      className={TONE_BAR[APPLICATION_STATUS_TONE[row.key] ?? "slate"] ?? TONE_BAR.slate}
+                      style={{ width: `${funnelTotal > 0 ? (row.count / funnelTotal) * 100 : 0}%` }}
                     />
                   ))}
                 </div>
                 <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                  {liveAssignments.map((row) => {
-                    const meta = assignmentStatus(row.key);
-                    const share = assignmentTotal > 0 ? Math.round((row.count / assignmentTotal) * 100) : 0;
+                  {liveFunnel.map((row) => {
+                    const tone = APPLICATION_STATUS_TONE[row.key] ?? "slate";
+                    const share = funnelTotal > 0 ? Math.round((row.count / funnelTotal) * 100) : 0;
                     return (
                       <li key={row.key}>
                         <Link
-                          to={assignmentHref(row.key)}
+                          to="/institute/students"
                           className="flex h-full flex-col items-start rounded-2xl bg-slate-50 p-4 ring-1 ring-slate-200/80 transition hover:bg-white hover:shadow-sm hover:ring-slate-300"
                         >
-                          <Badge tone={meta.tone}>{meta.label}</Badge>
+                          <Badge tone={tone}>{prettyStatus(row.key)}</Badge>
                           <p className="mt-3 text-2xl font-bold tabular-nums tracking-tight text-slate-900">{row.count}</p>
-                          <p className="mt-1 text-xs text-slate-500">{share}% of assignments</p>
+                          <p className="mt-1 text-xs text-slate-500">{share}% of applications</p>
                         </Link>
                       </li>
                     );
@@ -1480,31 +1578,103 @@ export function InstituteReportsPage() {
             )}
           </Card>
 
-          {seatRows.length > 0 && (
-            <Card title="Seat inventory" actions={<ButtonLink to="/institute/seats" variant="ghost" size="sm">View seats</ButtonLink>}>
-              <div className="mb-5 flex h-3 overflow-hidden rounded-full bg-slate-100" aria-hidden>
-                {seatRows.map((row) => (
-                  <div
-                    key={row.key}
-                    className={TONE_BAR[seatStatusTone(row.key)] ?? TONE_BAR.slate}
-                    style={{ width: `${total > 0 ? (row.count / total) * 100 : 0}%` }}
-                  />
-                ))}
-              </div>
-              <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                {seatRows.map((row) => {
-                  const share = total > 0 ? Math.round((row.count / total) * 100) : 0;
-                  return (
-                    <li key={row.key} className="flex flex-col items-start rounded-2xl bg-slate-50 p-4 ring-1 ring-slate-200/80">
-                      <Badge tone={seatStatusTone(row.key)}>{seatStatusLabel(row.key)}</Badge>
-                      <p className="mt-3 text-2xl font-bold tabular-nums tracking-tight text-slate-900">{row.count}</p>
-                      <p className="mt-1 text-xs text-slate-500">{share}% of seats</p>
-                    </li>
-                  );
-                })}
-              </ul>
+          {placement && placement.searched > 0 && (
+            <Card className="mb-6" title="Applications over time">
+              <DailyChart
+                data={placement.daily}
+                ariaLabel="Applied and failed applications by all students over the last 30 days"
+              />
             </Card>
           )}
+
+          <div className="mb-6 grid gap-6 xl:grid-cols-2">
+            <Card title="Top companies">
+              {topCompanies.length === 0 ? (
+                <EmptyState icon={<Building2 className="h-8 w-8" aria-hidden />} title="No companies yet">
+                  <p>Companies students applied to will appear here.</p>
+                </EmptyState>
+              ) : (
+                <ul className="space-y-3">
+                  {topCompanies.map((row) => (
+                    <li key={row.company}>
+                      <div className="flex items-center justify-between gap-3 text-sm">
+                        <span className="font-medium text-slate-900">{row.company}</span>
+                        <span className="shrink-0 text-slate-500">
+                          {row.applied} applications · {row.students} {row.students === 1 ? "student" : "students"}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-100" aria-hidden>
+                        <div className="h-full rounded-full bg-brand-600" style={{ width: `${(row.applied / maxCompanyApplied) * 100}%` }} />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+
+            <Card title="Recent applications">
+              {recent.length === 0 ? (
+                <EmptyState icon={<FileText className="h-8 w-8" aria-hidden />} title="No recent applications">
+                  <p>The latest applications submitted for students will appear here.</p>
+                </EmptyState>
+              ) : (
+                <ul className="space-y-3">
+                  {recent.map((row) => (
+                    <li key={row.id} className="flex items-start justify-between gap-3 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200/80">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-slate-900">{row.job_title || "Untitled role"}</p>
+                        <p className="mt-0.5 truncate text-xs text-slate-500">
+                          {row.company || "Company not set"} · {row.student_name || row.student_email}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 flex-col items-end gap-1">
+                        <Badge tone={APPLICATION_STATUS_TONE[row.status] ?? "slate"}>{prettyStatus(row.status)}</Badge>
+                        <span className="text-xs text-slate-400">{formatDate(row.applied_at ?? row.updated_at)}</span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+          </div>
+
+          <Card title="Students" actions={<span className="text-sm text-slate-500">{perStudent.length} active</span>}>
+            {perStudent.length === 0 ? (
+              <EmptyState icon={<Users className="h-8 w-8" aria-hidden />} title="No active students">
+                <p>Add students to see their application activity here.</p>
+              </EmptyState>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[42rem] text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-xs font-medium uppercase tracking-wide text-slate-500">
+                      <th className="py-2 pr-3 font-medium">Student</th>
+                      <th className="py-2 pr-3 font-medium">Searched</th>
+                      <th className="py-2 pr-3 font-medium">Applied</th>
+                      <th className="py-2 pr-3 font-medium">Failed</th>
+                      <th className="py-2 font-medium">Success rate</th>
+                    </tr>
+                  </thead>
+                  <tbody className="text-slate-700">
+                    {perStudent.map((row) => (
+                      <tr key={row.assignment_id} className="border-b border-slate-200/80 last:border-0">
+                        <td className="py-2 pr-3">
+                          <p className="font-medium text-slate-900">{row.name}</p>
+                          <p className="text-xs text-slate-500">{row.email}</p>
+                        </td>
+                        <td className="py-2 pr-3 tabular-nums">{row.searched}</td>
+                        <td className="py-2 pr-3 tabular-nums">{row.applied}</td>
+                        <td className="py-2 pr-3 tabular-nums">{row.failed}</td>
+                        <td className="py-2 tabular-nums">
+                          {row.success_rate == null ? "—" : `${Math.round(row.success_rate * 100)}%`}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
         </>
       )}
     </>
@@ -1543,10 +1713,6 @@ export function InstituteProfilePage() {
 
   const displayName = form.name.trim() || data?.name || "Campus";
   const typeLabel = INSTITUTE_TYPE_LABELS[form.institute_type] ?? prettyStatus(form.institute_type || "other");
-  const seats = data?.seats;
-  const assigned = seats?.assigned ?? 0;
-  const total = seats?.total ?? 0;
-  const occupancy = total > 0 ? Math.round((assigned / total) * 100) : 0;
   const legalFilled = [form.gstin, form.pan_number].filter((value) => value.trim()).length;
   const legalSub = legalFilled === 2 ? "GSTIN and PAN on file" : legalFilled === 1 ? "1 of 2 tax IDs" : "Add GSTIN and PAN";
 
@@ -1554,7 +1720,7 @@ export function InstituteProfilePage() {
     <>
       <PageHeader
         title="Profile"
-        description="Campus identity and tax details shown on invoices and student invitations."
+        description="Campus identity and tax details shown on invoices and student emails."
         actions={
           <ButtonLink to="/institute/settings" variant="secondary">
             Settings
@@ -1577,19 +1743,14 @@ export function InstituteProfilePage() {
                 <p className="mt-2 max-w-xl text-sm text-blue-100">
                   {typeLabel}
                   {form.contact_name.trim() ? ` · ${form.contact_name.trim()}` : ""}
-                  {total > 0 ? ` · ${assigned} of ${total} seats in use` : ""}
+                  {" · Pay per student"}
                 </p>
               </div>
             </div>
-            {total > 0 && (
-              <div className="mt-5 h-2 overflow-hidden rounded-full bg-white/15" aria-hidden>
-                <div className="h-full rounded-full bg-white" style={{ width: `${occupancy}%` }} />
-              </div>
-            )}
           </div>
 
           <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatCard icon={<Building2 className="h-4 w-4" aria-hidden />} label="Type" value={typeLabel} sub="Shown on invitations" />
+            <StatCard icon={<Building2 className="h-4 w-4" aria-hidden />} label="Type" value={typeLabel} sub="Shown on student emails" />
             <StatCard
               icon={<Users className="h-4 w-4" aria-hidden />}
               label="Contact"
@@ -1663,6 +1824,443 @@ export function InstituteProfilePage() {
   );
 }
 
+function LayoutSketch({ id }: { id: string }) {
+  const tone = "bg-brand-600";
+  const paper = "bg-slate-200";
+  if (id === "split") {
+    return (
+      <span className="flex h-12 gap-1" aria-hidden>
+        <span className={`w-4 rounded-sm ${tone}`} />
+        <span className="flex flex-1 flex-col gap-1">
+          <span className={`h-5 rounded-sm ${paper}`} />
+          <span className={`h-2 rounded-sm ${paper}`} />
+          <span className={`h-2 rounded-sm ${paper}`} />
+        </span>
+      </span>
+    );
+  }
+  if (id === "editorial") {
+    return (
+      <span className="mx-auto flex h-12 w-2/3 flex-col gap-1" aria-hidden>
+        <span className={`h-2 w-1/3 rounded-sm ${tone}`} />
+        <span className={`h-4 rounded-sm ${paper}`} />
+        <span className="h-px bg-slate-300" />
+        <span className={`h-2 rounded-sm ${paper}`} />
+      </span>
+    );
+  }
+  if (id === "spotlight") {
+    return (
+      <span className="relative block h-12" aria-hidden>
+        <span className={`block h-8 rounded-sm ${tone}`} />
+        <span className="absolute inset-x-2 bottom-0 grid grid-cols-3 gap-1">
+          <span className={`h-5 rounded-sm ${paper}`} />
+          <span className={`h-5 rounded-sm ${paper}`} />
+          <span className={`h-5 rounded-sm ${paper}`} />
+        </span>
+      </span>
+    );
+  }
+  if (id === "studio") {
+    return (
+      <span className="grid h-12 grid-cols-3 gap-1" aria-hidden>
+        <span className={`col-span-2 rounded-sm ${tone}`} />
+        <span className={`rounded-sm ${paper}`} />
+        <span className={`rounded-sm ${paper}`} />
+        <span className={`rounded-sm ${paper}`} />
+        <span className={`rounded-sm ${paper}`} />
+      </span>
+    );
+  }
+  return (
+    <span className="flex h-12 flex-col gap-1" aria-hidden>
+      <span className="h-2 rounded-sm bg-slate-200" />
+      <span className={`h-5 rounded-sm ${tone}`} />
+      <span className="grid grid-cols-3 gap-1">
+        <span className="h-3 rounded-sm bg-slate-200" />
+        <span className="h-3 rounded-sm bg-slate-200" />
+        <span className="h-3 rounded-sm bg-slate-200" />
+      </span>
+    </span>
+  );
+}
+
+function HomeLayoutPreview({
+  layout, theme, campusName, banner, preview,
+}: {
+  layout: string;
+  theme: string;
+  campusName: string;
+  banner: string;
+  preview: ReturnType<typeof campusPageCopy>;
+}) {
+  const heroStyle = banner ? {
+    backgroundImage: `linear-gradient(rgb(0 0 0 / 0.55), rgb(0 0 0 / 0.55)), url("${banner}")`,
+    backgroundSize: "cover",
+    backgroundPosition: "center",
+  } : undefined;
+  const id = siteLayout(layout).id;
+  return (
+    <div className="overflow-hidden rounded-xl ring-1 ring-slate-200" style={instituteThemeStyle(theme)} data-layout={id}>
+      {id === "split" ? (
+        <div className="flex">
+          <div className="w-16 bg-brand-700 px-2 py-3 text-[10px] font-semibold text-white">{campusName}</div>
+          <div className="min-w-0 flex-1 bg-white p-3">
+            <h3 className="text-sm font-semibold text-slate-900">{preview.headline}</h3>
+            <p className="mt-1 line-clamp-2 text-[11px] text-slate-600">{preview.tagline}</p>
+            {preview.highlights.map((item) => (
+              <p key={item.title} className="mt-2 border-t border-slate-200 pt-2 text-[11px] text-slate-600">{item.title}</p>
+            ))}
+          </div>
+        </div>
+      ) : id === "editorial" ? (
+        <div className="bg-white px-6 py-4 text-center">
+          <h3 className="text-base font-semibold text-slate-900">{preview.headline}</h3>
+          <p className="mx-auto mt-1 line-clamp-3 max-w-[14rem] text-[11px] text-slate-600">{preview.tagline}</p>
+          <span className="mt-2 inline-block border-b-2 border-brand-600 text-[11px] font-semibold">{preview.ctaLabel}</span>
+        </div>
+      ) : id === "spotlight" ? (
+        <div>
+          <div className="bg-brand-700 px-4 py-8 text-center text-white" style={heroStyle}>
+            <h3 className="text-base font-semibold">{preview.headline}</h3>
+            <span className="mt-2 inline-flex rounded-full bg-white px-2 py-1 text-[11px] font-medium text-brand-700">{preview.ctaLabel}</span>
+          </div>
+          <div className="-mt-3 grid grid-cols-3 gap-1 px-2">
+            {preview.highlights.map((item) => (
+              <p key={item.title} className="rounded bg-white p-1 text-[10px] font-medium text-slate-800 shadow-sm ring-1 ring-slate-200">{item.title}</p>
+            ))}
+          </div>
+        </div>
+      ) : id === "studio" ? (
+        <div className="grid grid-cols-3 gap-1 bg-app-page p-2">
+          <div className="col-span-2 rounded-lg bg-brand-700 p-2 text-white" style={heroStyle}>
+            <h3 className="text-sm font-semibold">{preview.headline}</h3>
+          </div>
+          <div className="rounded-lg bg-white p-2 text-[10px] text-slate-700">{preview.contactTitle}</div>
+          {preview.highlights.map((item) => (
+            <p key={item.title} className="rounded-lg bg-white p-2 text-[10px] font-medium text-slate-800">{item.title}</p>
+          ))}
+        </div>
+      ) : (
+        <>
+          <div className="flex items-center justify-between bg-white px-3 py-2 text-xs font-semibold text-slate-900">
+            <span>{campusName}</span>
+            <span className="rounded-md bg-brand-600 px-2 py-1 text-white">Sign in</span>
+          </div>
+          <div className="bg-brand-700 px-4 py-6 text-white" style={heroStyle}>
+            <h3 className="text-lg font-semibold tracking-tight">{preview.headline}</h3>
+            <p className="mt-1 line-clamp-3 text-xs text-white/85">{preview.tagline}</p>
+            <span className="mt-3 inline-flex rounded-md bg-white px-2 py-1 text-xs font-medium text-brand-700">{preview.ctaLabel}</span>
+          </div>
+          <div className="space-y-2 bg-slate-50 p-3">
+            <p className="text-xs font-semibold text-slate-900">{preview.highlightsTitle}</p>
+            {preview.highlights.map((item) => (
+              <p key={item.title} className="text-xs text-slate-600"><span className="font-medium text-slate-800">{item.title}.</span> {item.body}</p>
+            ))}
+            <p className="text-xs font-semibold text-slate-900">{preview.advantagesTitle}</p>
+            {preview.advantages.map((item) => (
+              <p key={item.title} className="text-xs text-slate-600"><span className="font-medium text-slate-800">{item.title}.</span> {item.body}</p>
+            ))}
+            <p className="text-xs font-semibold text-slate-900">{preview.placementsTitle}</p>
+            {preview.placements.map((item, index) => (
+              <p key={`${item.role}-${index}`} className="text-xs text-slate-600"><span className="font-medium text-slate-800">{item.role}.</span> {item.company}</p>
+            ))}
+            <p className="text-xs font-semibold text-slate-900">{preview.reviewsTitle}</p>
+            {preview.reviews.map((item, index) => (
+              <p key={`${item.quote}-${index}`} className="text-xs text-slate-600">{item.quote}</p>
+            ))}
+          </div>
+        </>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-950 px-3 py-2 text-[11px] text-slate-300">
+        <span>{preview.copyright}</span>
+        <span className="text-white">♥ Powered by applyxai.com</span>
+      </div>
+    </div>
+  );
+}
+
+function HomePageSettings({
+  form, setForm, campusName, openUrl, openHost, bannerInput,
+  uploadBannerPending, removeBannerPending, onUploadBanner, onRemoveBanner,
+}: {
+  form: InstituteSettings;
+  setForm: (update: (form: InstituteSettings) => InstituteSettings) => void;
+  campusName: string;
+  openUrl: string;
+  openHost: string;
+  bannerInput: RefObject<HTMLInputElement | null>;
+  uploadBannerPending: boolean;
+  removeBannerPending: boolean;
+  onUploadBanner: (file: File) => void;
+  onRemoveBanner: () => void;
+}) {
+  const [part, setPart] = useState<"look" | "hero" | "programs" | "advantage" | "placements" | "reviews" | "join" | "contact" | "footer">("hero");
+  const set = (key: keyof InstituteSettings) => (value: string) => setForm((current) => ({ ...current, [key]: value }));
+  const preview = campusPageCopy({
+    name: campusName,
+    headline: form.site_headline,
+    tagline: form.site_tagline,
+    ctaLabel: form.site_cta_label,
+    highlightsTitle: form.site_highlights_title,
+    highlights: [
+      { title: form.site_highlight_1_title, body: form.site_highlight_1_body },
+      { title: form.site_highlight_2_title, body: form.site_highlight_2_body },
+      { title: form.site_highlight_3_title, body: form.site_highlight_3_body },
+    ],
+    advantagesTitle: form.site_advantages_title,
+    advantages: [
+      { title: form.site_advantage_1_title, body: form.site_advantage_1_body },
+      { title: form.site_advantage_2_title, body: form.site_advantage_2_body },
+      { title: form.site_advantage_3_title, body: form.site_advantage_3_body },
+    ],
+    placementsTitle: form.site_placements_title,
+    placements: [
+      { role: form.site_placement_1_role, company: form.site_placement_1_company, student: form.site_placement_1_student, year: form.site_placement_1_year },
+      { role: form.site_placement_2_role, company: form.site_placement_2_company, student: form.site_placement_2_student, year: form.site_placement_2_year },
+      { role: form.site_placement_3_role, company: form.site_placement_3_company, student: form.site_placement_3_student, year: form.site_placement_3_year },
+    ],
+    reviewsTitle: form.site_reviews_title,
+    reviews: [
+      { quote: form.site_review_1_quote, name: form.site_review_1_name, detail: form.site_review_1_detail },
+      { quote: form.site_review_2_quote, name: form.site_review_2_name, detail: form.site_review_2_detail },
+      { quote: form.site_review_3_quote, name: form.site_review_3_name, detail: form.site_review_3_detail },
+    ],
+    stepsTitle: form.site_steps_title,
+    steps: [form.site_step_1, form.site_step_2, form.site_step_3],
+    contactTitle: form.site_contact_title,
+    contactNote: form.site_contact_note,
+    copyright: form.site_copyright,
+  });
+  return (
+    <Card
+      title="Home page"
+      actions={openUrl ? (
+        <a href={openUrl} target="_blank" rel="noreferrer" className={buttonClass("secondary", "sm")}>
+          Open {openHost}
+        </a>
+      ) : undefined}
+    >
+      <p className="mb-4 text-sm text-slate-600">
+        Edit one part of the page at a time. Leave a field blank to keep its default. Only people invited by this campus can sign in there.
+      </p>
+      <div className="mb-4 flex flex-wrap gap-1" role="tablist" aria-label="Home page sections">
+        {([
+          ["look", "Look"],
+          ["hero", "Hero"],
+          ["programs", "Programs"],
+          ["advantage", "Advantage"],
+          ["placements", "Placements"],
+          ["reviews", "Reviews"],
+          ["join", "Join"],
+          ["contact", "Contact"],
+          ["footer", "Footer"],
+        ] as const).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={part === id}
+            onClick={() => setPart(id)}
+            className={part === id ? "rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white" : "rounded-lg px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100"}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_18rem]">
+        <div className="space-y-6">
+          {part === "look" && <>
+          <fieldset className="space-y-4">
+            <legend className="text-sm font-semibold text-slate-900">SEO</legend>
+            <TextInput
+              label="Page title"
+              value={form.site_seo_title}
+              onChange={set("site_seo_title")}
+              maxLength={200}
+              placeholder={campusName}
+              hint="Shown in the browser tab and search results. Leave blank to use the campus name."
+            />
+          </fieldset>
+          <fieldset>
+            <legend className="text-sm font-semibold text-slate-900" id="site-colour-label">Site colour</legend>
+            <p className="mb-3 mt-1 text-xs text-slate-500">Used on this public site and in the signed-in campus portal.</p>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="radiogroup" aria-labelledby="site-colour-label">
+              {INSTITUTE_THEMES.map((theme) => {
+                const selected = form.frontend_theme === theme.id;
+                return (
+                  <button
+                    key={theme.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => setForm((current) => ({ ...current, frontend_theme: theme.id }))}
+                    className={selected ? "overflow-hidden rounded-xl bg-white text-left ring-2 ring-brand-600" : "overflow-hidden rounded-xl bg-white text-left ring-1 ring-slate-200 hover:ring-slate-300"}
+                  >
+                    <span className="block h-8" style={{ backgroundColor: theme.swatch }} aria-hidden />
+                    <span className="block px-3 py-2 text-sm font-medium text-slate-900">{theme.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend className="text-sm font-semibold text-slate-900" id="site-layout-label">Page layout</legend>
+            <p className="mb-3 mt-1 text-xs text-slate-500">Five arrangements for the public home page. The words stay the same.</p>
+            <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-labelledby="site-layout-label">
+              {SITE_LAYOUTS.map((layout) => {
+                const selected = form.site_layout === layout.id;
+                return (
+                  <button
+                    key={layout.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => setForm((current) => ({ ...current, site_layout: layout.id }))}
+                    className={selected ? "rounded-xl bg-white p-3 text-left ring-2 ring-brand-600" : "rounded-xl bg-white p-3 text-left ring-1 ring-slate-200 hover:ring-slate-300"}
+                  >
+                    <LayoutSketch id={layout.id} />
+                    <span className="mt-2 block text-sm font-medium text-slate-900">{layout.label}</span>
+                    <span className="mt-0.5 block text-xs text-slate-500">{layout.detail}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+          </>}
+          {part === "hero" && <fieldset className="space-y-4">
+            <legend className="text-sm font-semibold text-slate-900">Hero</legend>
+            <TextInput label="Headline" value={form.site_headline} onChange={set("site_headline")} maxLength={120} placeholder={campusName} hint="Leave blank to use the brand name." />
+            <TextArea label="Tagline" rows={3} value={form.site_tagline} onChange={set("site_tagline")} maxLength={300} placeholder="One or two sentences about your campus." hint={`${form.site_tagline.length}/300`} />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <TextInput label="Button text" value={form.site_cta_label} onChange={set("site_cta_label")} maxLength={40} placeholder="Sign in" hint="Leave blank for Sign in." />
+              <Select
+                label="Button goes to"
+                value={form.site_cta_url === "/register" || form.site_cta_url === "/login" ? form.site_cta_url : form.site_cta_url ? "custom" : "/login"}
+                onChange={(value) => setForm((current) => ({ ...current, site_cta_url: value === "custom" ? "https://" : value }))}
+                options={[
+                  { value: "/login", label: "Sign in page" },
+                  { value: "/register", label: "Create a student account" },
+                  { value: "custom", label: "Another website" },
+                ]}
+              />
+            </div>
+            {form.site_cta_url !== "" && form.site_cta_url !== "/login" && form.site_cta_url !== "/register" && (
+              <TextInput label="Website address" value={form.site_cta_url} onChange={set("site_cta_url")} maxLength={512} placeholder="https://college.edu.in/admissions" hint="https address only." />
+            )}
+            <div className="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200/80">
+              <p className="text-sm font-medium text-slate-900">Banner image</p>
+              <input
+                ref={bannerInput}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                className="sr-only"
+                aria-label="Choose banner file"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) onUploadBanner(file);
+                  e.target.value = "";
+                }}
+              />
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <Button type="button" variant="secondary" size="sm" loading={uploadBannerPending} onClick={() => bannerInput.current?.click()}>
+                  <Upload className="h-4 w-4" aria-hidden /> {form.site_banner_url ? "Replace banner" : "Upload banner"}
+                </Button>
+                {form.site_banner_url && (
+                  <Button type="button" variant="ghost" size="sm" loading={removeBannerPending} onClick={onRemoveBanner}>
+                    <Trash2 className="h-4 w-4" aria-hidden /> Remove banner
+                  </Button>
+                )}
+              </div>
+              <p className="mt-2 text-xs text-slate-500">Wide PNG, JPG, WebP or GIF, up to 4 MB. Uploading saves the banner right away.</p>
+            </div>
+          </fieldset>}
+
+          {part === "programs" && <fieldset className="space-y-4">
+            <legend className="text-sm font-semibold text-slate-900">Programs</legend>
+            <TextInput label="Programs heading" value={form.site_highlights_title} onChange={set("site_highlights_title")} maxLength={80} placeholder={preview.highlightsTitle} />
+            {([1, 2, 3] as const).map((n) => (
+              <div key={n} className="grid gap-3 sm:grid-cols-[minmax(0,12rem)_1fr]">
+                <TextInput label={`Program ${n} title`} value={form[`site_highlight_${n}_title`]} onChange={set(`site_highlight_${n}_title`)} maxLength={60} placeholder={preview.highlights[n - 1].title} />
+                <TextInput label={`Program ${n} text`} value={form[`site_highlight_${n}_body`]} onChange={set(`site_highlight_${n}_body`)} maxLength={180} placeholder={preview.highlights[n - 1].body} />
+              </div>
+            ))}
+          </fieldset>}
+
+          {part === "advantage" && <fieldset className="space-y-4">
+            <legend className="text-sm font-semibold text-slate-900">Student advantage</legend>
+            <TextInput label="Advantage heading" value={form.site_advantages_title} onChange={set("site_advantages_title")} maxLength={80} placeholder={preview.advantagesTitle} />
+            {([1, 2, 3] as const).map((n) => (
+              <div key={n} className="grid gap-3 sm:grid-cols-[minmax(0,12rem)_1fr]">
+                <TextInput label={`Advantage ${n} title`} value={form[`site_advantage_${n}_title`]} onChange={set(`site_advantage_${n}_title`)} maxLength={60} placeholder={preview.advantages[n - 1].title} />
+                <TextInput label={`Advantage ${n} text`} value={form[`site_advantage_${n}_body`]} onChange={set(`site_advantage_${n}_body`)} maxLength={180} placeholder={preview.advantages[n - 1].body} />
+              </div>
+            ))}
+          </fieldset>}
+
+          {part === "placements" && <fieldset className="space-y-4">
+            <legend className="text-sm font-semibold text-slate-900">Placement history</legend>
+            <p className="text-xs text-slate-500">Replace the samples with real placements. A blank field keeps its sample.</p>
+            <TextInput label="Placements heading" value={form.site_placements_title} onChange={set("site_placements_title")} maxLength={80} placeholder={preview.placementsTitle} />
+            {([1, 2, 3] as const).map((n) => (
+              <div key={n} className="grid gap-3 sm:grid-cols-2">
+                <TextInput label={`Placement ${n} role`} value={form[`site_placement_${n}_role`]} onChange={set(`site_placement_${n}_role`)} maxLength={60} placeholder={preview.placements[n - 1].role} />
+                <TextInput label={`Placement ${n} company`} value={form[`site_placement_${n}_company`]} onChange={set(`site_placement_${n}_company`)} maxLength={80} placeholder={preview.placements[n - 1].company} />
+                <TextInput label={`Placement ${n} student`} value={form[`site_placement_${n}_student`]} onChange={set(`site_placement_${n}_student`)} maxLength={60} placeholder={preview.placements[n - 1].student} />
+                <TextInput label={`Placement ${n} year`} value={form[`site_placement_${n}_year`]} onChange={set(`site_placement_${n}_year`)} maxLength={20} placeholder={preview.placements[n - 1].year} />
+              </div>
+            ))}
+          </fieldset>}
+
+          {part === "reviews" && <fieldset className="space-y-4">
+            <legend className="text-sm font-semibold text-slate-900">Student reviews</legend>
+            <p className="text-xs text-slate-500">Replace the samples with real reviews. A blank field keeps its sample.</p>
+            <TextInput label="Reviews heading" value={form.site_reviews_title} onChange={set("site_reviews_title")} maxLength={80} placeholder={preview.reviewsTitle} />
+            {([1, 2, 3] as const).map((n) => (
+              <div key={n} className="space-y-3">
+                <TextInput label={`Review ${n}`} value={form[`site_review_${n}_quote`]} onChange={set(`site_review_${n}_quote`)} maxLength={180} placeholder={preview.reviews[n - 1].quote} />
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <TextInput label={`Review ${n} name`} value={form[`site_review_${n}_name`]} onChange={set(`site_review_${n}_name`)} maxLength={60} placeholder={preview.reviews[n - 1].name} />
+                  <TextInput label={`Review ${n} detail`} value={form[`site_review_${n}_detail`]} onChange={set(`site_review_${n}_detail`)} maxLength={80} placeholder={preview.reviews[n - 1].detail} />
+                </div>
+              </div>
+            ))}
+          </fieldset>}
+
+          {part === "join" && <fieldset className="space-y-4">
+            <legend className="text-sm font-semibold text-slate-900">How students join</legend>
+            <TextInput label="Join heading" value={form.site_steps_title} onChange={set("site_steps_title")} maxLength={80} placeholder={preview.stepsTitle} />
+            {([1, 2, 3] as const).map((n) => (
+              <TextInput key={n} label={`Step ${n}`} value={form[`site_step_${n}`]} onChange={set(`site_step_${n}`)} maxLength={180} placeholder={preview.steps[n - 1]} />
+            ))}
+          </fieldset>}
+
+          {part === "contact" && <fieldset className="space-y-4">
+            <legend className="text-sm font-semibold text-slate-900">Contact</legend>
+            <TextInput label="Contact heading" value={form.site_contact_title} onChange={set("site_contact_title")} maxLength={80} placeholder={preview.contactTitle} />
+            <TextArea label="Contact note" rows={2} value={form.site_contact_note} onChange={set("site_contact_note")} maxLength={240} placeholder={preview.contactNote} />
+          </fieldset>}
+
+          {part === "footer" && <fieldset className="space-y-4">
+            <legend className="text-sm font-semibold text-slate-900">Footer</legend>
+            <TextInput label="Copyright" value={form.site_copyright} onChange={set("site_copyright")} maxLength={160} placeholder={preview.copyright} hint="Leave blank for the year and campus name. Powered by applyxai.com stays at the end." />
+          </fieldset>}
+        </div>
+        <div className="xl:sticky xl:top-4">
+          <p className="mb-2 text-sm font-medium text-slate-700">Preview</p>
+          <HomeLayoutPreview
+            layout={form.site_layout}
+            theme={form.frontend_theme}
+            campusName={campusName}
+            banner={form.site_banner_url}
+            preview={preview}
+          />
+        </div>
+      </div>
+    </Card>
+  );
+}
+
 export function InstituteSettingsPage() {
   const toast = useToast();
   const client = useQueryClient();
@@ -1670,27 +2268,87 @@ export function InstituteSettingsPage() {
   const [form, setForm] = useState<InstituteSettings>({
     timezone: "Asia/Kolkata", notify_invites: true, notify_acceptances: true, notify_low_seats: true,
     low_seat_threshold: 3, invite_expiry_days: 7, invite_note: "",
+    custom_domain: "", custom_subdomain: "", frontend_theme: "ocean", site_layout: "classic",
+    white_label_enabled: false, brand_name: "", logo_url: "", hide_platform_name: false, support_email: "",
+    site_seo_title: "", site_headline: "", site_tagline: "", site_banner_url: "", site_cta_label: "", site_cta_url: "",
+    ...sitePageFields(null),
+    smtp_enabled: false, smtp_host: "", smtp_port: 587, smtp_username: "", smtp_from_address: "",
+    smtp_password: "", smtp_password_configured: false,
   });
   useEffect(() => { if (data) setForm(settingsOf(data)); }, [data]);
   const save = useMutation({
     mutationFn: () => institute.saveSettings({ ...form }),
     onSuccess: (updated) => {
       client.setQueryData(["institute", "profile"], updated);
+      const saved = settingsOf(updated);
+      client.setQueryData(ME_KEY, (current: User | null | undefined) => (
+        current ? {
+          ...current,
+          frontend_theme: saved.frontend_theme,
+          white_label: {
+            enabled: saved.white_label_enabled,
+            brand_name: saved.brand_name.trim() || updated.name,
+            logo_url: saved.logo_url,
+            hide_platform_name: saved.hide_platform_name,
+            support_email: saved.support_email,
+          },
+        } : current
+      ));
       toast.success("Settings saved.");
     },
     onError: (e) => toast.error(errorMessage(e)),
   });
-  const alertsOn = [form.notify_invites, form.notify_acceptances, form.notify_low_seats].filter(Boolean).length;
+  // The upload and remove calls save on the server straight away. Only the logo field of the form changes,
+  // so anything else typed on this page and not saved yet is kept.
+  const logoInput = useRef<HTMLInputElement>(null);
+  const applyLogo = (updated: Institute) => {
+    const logo = settingsOf(updated).logo_url;
+    setForm((f) => ({ ...f, logo_url: logo }));
+    client.setQueryData(ME_KEY, (current: User | null | undefined) => (
+      current?.white_label ? { ...current, white_label: { ...current.white_label, logo_url: logo } } : current
+    ));
+  };
+  const uploadLogo = useMutation({
+    mutationFn: (file: File) => institute.uploadLogo(file),
+    onSuccess: (updated) => { applyLogo(updated); toast.success("Logo uploaded."); },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  const removeLogo = useMutation({
+    mutationFn: () => institute.deleteLogo(),
+    onSuccess: (updated) => { applyLogo(updated); toast.success("Logo removed."); },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  const bannerInput = useRef<HTMLInputElement>(null);
+  const applyBanner = (updated: Institute) => {
+    setForm((f) => ({ ...f, site_banner_url: settingsOf(updated).site_banner_url }));
+  };
+  const uploadBanner = useMutation({
+    mutationFn: (file: File) => institute.uploadBanner(file),
+    onSuccess: (updated) => { applyBanner(updated); toast.success("Banner uploaded."); },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  const removeBanner = useMutation({
+    mutationFn: () => institute.deleteBanner(),
+    onSuccess: (updated) => { applyBanner(updated); toast.success("Banner removed."); },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  const [section, setSection] = useState<"site" | "brand" | "email">("site");
+  const [testTo, setTestTo] = useState("");
+  const testMail = useMutation({
+    mutationFn: () => institute.testEmail(testTo.trim()),
+  });
+  const alertsOn = [form.notify_acceptances, form.notify_low_seats].filter(Boolean).length;
   const available = data?.seats.available ?? 0;
   const total = data?.seats.total ?? 0;
-  const lowSeats = total > 0 && available <= form.low_seat_threshold;
-  const expiryLabel = form.invite_expiry_days === 1 ? "1 day" : `${form.invite_expiry_days} days`;
+  // Seats are created per student, so having none open is normal and shows no banner.
+  // Low seats means some seats remain, at or below the warning.
+  const lowSeats = total > 0 && available > 0 && available <= form.low_seat_threshold;
 
   return (
     <>
       <PageHeader
         title="Settings"
-        description="Invitation defaults and email alerts for this campus. Students do not pay while they are assigned."
+        description="Domain, branding, the home page, and the mailbox used for candidate emails."
         actions={
           <ButtonLink to="/institute/profile" variant="secondary">
             Profile
@@ -1701,44 +2359,284 @@ export function InstituteSettingsPage() {
       {isLoading ? <Spinner /> : error || !data ? (
         <Alert kind="error">{errorMessage(error)}</Alert>
       ) : (
-        <>
-          <div className="mb-6 overflow-hidden rounded-2xl bg-gradient-to-br from-brand-700 to-slate-900 p-6 text-white shadow-sm ring-1 ring-brand-700/40 sm:p-8">
-            <p className="text-sm font-medium text-brand-100">Campus settings</p>
-            <h2 className="mt-1 text-2xl font-bold tracking-tight">Invitation defaults</h2>
-            <p className="mt-2 max-w-xl text-sm text-blue-100">
-              {form.timezone} · Invites expire in {expiryLabel} · {alertsOn} of 3 email alerts on
-            </p>
-            <div className="mt-5 h-2 overflow-hidden rounded-full bg-white/15" aria-hidden>
-              <div className="h-full rounded-full bg-white" style={{ width: `${Math.round((alertsOn / 3) * 100)}%` }} />
-            </div>
-          </div>
-
-          <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <StatCard icon={<Clock className="h-4 w-4" aria-hidden />} label="Timezone" value={form.timezone} sub="Used on invitation emails" />
-            <StatCard icon={<Mail className="h-4 w-4" aria-hidden />} label="Invite expiry" value={form.invite_expiry_days} sub={form.invite_expiry_days === 1 ? "Day until the invite lapses" : "Days until the invite lapses"} />
-            <StatCard
-              icon={<Package className="h-4 w-4" aria-hidden />}
-              label="Low-seat warning"
-              value={form.low_seat_threshold}
-              sub={total > 0 ? `${available} seats available now` : "Email when open seats drop to this"}
-            />
-            <StatCard icon={<Bell className="h-4 w-4" aria-hidden />} label="Email alerts" value={`${alertsOn} / 3`} sub={alertsOn === 3 ? "All alerts on" : `${3 - alertsOn} turned off`} />
+        <form onSubmit={(e) => { e.preventDefault(); save.mutate(); }} className="space-y-6">
+          <div className="flex flex-wrap gap-2">
+            <Badge tone="brand"><Palette className="mr-1 inline h-3.5 w-3.5" aria-hidden />{instituteTheme(form.frontend_theme).label}</Badge>
+            <Badge tone="slate"><Globe className="mr-1 inline h-3.5 w-3.5" aria-hidden />{form.custom_domain.trim() || form.custom_subdomain.trim() || data.domains?.subdomain?.hostname || "Platform address"}</Badge>
+            <Badge tone={alertsOn === 2 ? "green" : "amber"}>{alertsOn} of 2 alerts</Badge>
+            <Badge tone={form.white_label_enabled ? "green" : "slate"}>{form.white_label_enabled ? "White label on" : "White label off"}</Badge>
+            <Badge tone={form.smtp_enabled && form.smtp_host.trim() ? "green" : "slate"}>
+              <Mail className="mr-1 inline h-3.5 w-3.5" aria-hidden />
+              {form.smtp_enabled && form.smtp_host.trim() ? "Campus mailbox" : "Platform mailbox"}
+            </Badge>
           </div>
 
           {lowSeats && form.notify_low_seats && (
-            <div className="mb-6">
               <Alert kind="info">
                 {available} open seat{available === 1 ? "" : "s"} — at or below the warning of {form.low_seat_threshold}.
-                A low-seat email will go out when this campus hits that threshold.
               </Alert>
-            </div>
           )}
 
-          <form onSubmit={(e) => { e.preventDefault(); save.mutate(); }} className="space-y-6">
+          <div className="grid items-start gap-6 lg:grid-cols-[13.5rem_minmax(0,1fr)]">
+            <AdminSettingsSideNav
+              ariaLabel="Settings sections"
+              value={section}
+              onChange={setSection}
+              tabs={[
+                { id: "site", label: "Site" },
+                { id: "brand", label: "Brand & home" },
+                { id: "email", label: "Email" },
+              ]}
+            />
+            <div className="min-w-0 space-y-6">
+              {section === "site" && (
+            <Card title="Campus site">
+              <p className="mb-4 text-sm text-slate-600">
+                Enter a hostname this campus owns, then choose the colours students see. Save settings stores the request. The name does not serve until DNS verification, routing, and SSL are active.
+              </p>
             <div className="grid gap-6 lg:grid-cols-2">
-              <Card title="Invitations">
+                <div className="space-y-4">
+                  {data.domains?.subdomain && (
+                    <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700 ring-1 ring-slate-200/80">
+                      Your ApplyXAI address is <span className="font-medium break-all">{data.domains.subdomain.hostname}</span>.
+                      It was assigned automatically and needs no setup.
+                    </p>
+                  )}
+                  <TextInput
+                    label="Custom domain"
+                    value={form.custom_domain}
+                    onChange={(custom_domain) => setForm((f) => ({ ...f, custom_domain }))}
+                    placeholder="college.edu.in"
+                    maxLength={253}
+                    hint="A domain this campus owns, such as college.edu.in. Leave blank for none."
+                  />
+                  <TextInput
+                    label="Custom subdomain"
+                    value={form.custom_subdomain}
+                    onChange={(custom_subdomain) => setForm((f) => ({ ...f, custom_subdomain }))}
+                    placeholder="students.college.edu.in"
+                    maxLength={253}
+                    hint="A name under a domain this campus owns, such as students.college.edu.in. Leave blank for none."
+                  />
+                </div>
+                <div>
+                  <span className="mb-2 block text-sm font-medium text-slate-700" id="campus-theme-label">Frontend theme</span>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="radiogroup" aria-labelledby="campus-theme-label">
+                    {INSTITUTE_THEMES.map((theme) => {
+                      const selected = form.frontend_theme === theme.id;
+                      return (
+                        <button
+                          key={theme.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          onClick={() => setForm((f) => ({ ...f, frontend_theme: theme.id }))}
+                          className={
+                            selected
+                              ? "overflow-hidden rounded-xl bg-white text-left ring-2 ring-brand-600"
+                              : "overflow-hidden rounded-xl bg-white text-left ring-1 ring-slate-200 hover:ring-slate-300"
+                          }
+                        >
+                          <span className="block h-8" style={{ backgroundColor: theme.swatch }} aria-hidden />
+                          <span className="block px-3 py-2 text-sm font-medium text-slate-900">{theme.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-2 text-xs text-slate-500">Applied to this campus portal and to students who hold a seat here.</p>
+                </div>
+              </div>
+              <details className="mt-6 rounded-xl bg-slate-50 ring-1 ring-slate-200/80" open>
+                <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-slate-900">How to configure DNS</summary>
+                <div className="border-t border-slate-200 px-4 py-4">
+                  <DnsInstructions hostname={form.custom_domain || form.custom_subdomain} />
+                </div>
+              </details>
+            </Card>
+              )}
+              {section === "brand" && (
+            <Card title="White label">
                 <p className="mb-4 text-sm text-slate-500">
-                  These defaults apply to new invitations. Billing stays on the institute until you release a student.
+                Show this campus name and logo to institute staff and to students on a campus seat. ApplyXAI stays in the sidebar until you turn this on.
+              </p>
+              <div className="grid gap-6 lg:grid-cols-2">
+                <div className="space-y-4">
+                  <div className="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200/80">
+                    <Toggle
+                      label="Enable white label"
+                      checked={form.white_label_enabled}
+                      onChange={(white_label_enabled) => setForm((f) => ({ ...f, white_label_enabled }))}
+                      hint="Replaces the ApplyXAI name in the campus and student sidebars"
+                    />
+                  </div>
+                  <div className="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200/80">
+                    <p className="text-sm font-medium text-slate-900">Campus addresses</p>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      Where students and staff reach this campus. Add a custom domain or subdomain in the Site tab.
+                    </p>
+                    <ul className="mt-3 divide-y divide-slate-200/80 text-sm" aria-label="Campus addresses">
+                      {campusAddressRows(form, data.domains).map((row) => (
+                        <li key={row.slot} className="py-2.5 first:pt-0 last:pb-0">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-medium text-slate-800">{row.label}</span>
+                            {row.saved ? (
+                              <Badge tone={addressTone(row.saved.status)}>{row.saved.status_label}</Badge>
+                            ) : row.unsaved ? (
+                              <Badge tone="amber">Not saved yet</Badge>
+                            ) : null}
+                          </div>
+                          {row.saved ? (
+                            row.saved.status === "active" ? (
+                              <a href={row.saved.url} target="_blank" rel="noreferrer" className="mt-0.5 block break-all font-medium text-brand-700 hover:underline">
+                                {row.saved.hostname}
+                              </a>
+                            ) : (
+                              <span className="mt-0.5 block break-all text-slate-700">{row.saved.hostname}</span>
+                            )
+                          ) : row.unsaved ? (
+                            <span className="mt-0.5 block break-all text-slate-700">{row.unsaved}</span>
+                          ) : (
+                            <span className="mt-0.5 flex flex-wrap items-center gap-x-3 text-slate-500">
+                              {row.slot === "subdomain" ? "Not assigned yet" : "Not added"}
+                              {row.slot !== "subdomain" && (
+                                <button
+                                  type="button"
+                                  onClick={() => setSection("site")}
+                                  className="text-xs font-medium text-brand-700 hover:underline"
+                                >
+                                  Add in Site tab
+                                </button>
+                              )}
+                            </span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <TextInput
+                    label="Brand name"
+                    value={form.brand_name}
+                    onChange={(brand_name) => setForm((f) => ({ ...f, brand_name }))}
+                    maxLength={80}
+                    placeholder={data.name}
+                    hint="Shown next to the logo. Leave blank to use the campus name."
+                  />
+                  <div className="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200/80">
+                    <p className="text-sm font-medium text-slate-900">Logo</p>
+                    <div className="mt-3 flex flex-wrap items-center gap-4">
+                      <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white ring-1 ring-slate-200">
+                        {form.logo_url ? (
+                          <img src={form.logo_url} alt="Campus logo" className="max-h-full max-w-full object-contain" />
+                        ) : (
+                          <Building2 className="h-6 w-6 text-slate-400" aria-hidden />
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          ref={logoInput}
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/gif"
+                          className="sr-only"
+                          aria-label="Choose logo file"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (file) uploadLogo.mutate(file);
+                            e.target.value = "";
+                          }}
+                        />
+                        <Button type="button" variant="secondary" size="sm" loading={uploadLogo.isPending}
+                                onClick={() => logoInput.current?.click()}>
+                          <Upload className="h-4 w-4" aria-hidden /> {form.logo_url ? "Replace logo" : "Upload logo"}
+                        </Button>
+                        {form.logo_url && (
+                          <Button type="button" variant="ghost" size="sm" loading={removeLogo.isPending}
+                                  onClick={() => removeLogo.mutate()}>
+                            <Trash2 className="h-4 w-4" aria-hidden /> Remove
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                    <p className="mt-2 text-xs text-slate-500">
+                      PNG, JPG, WebP or GIF, up to 2 MB. Uploading saves the logo right away. A broken image falls back to the default mark.
+                    </p>
+                    <div className="mt-3">
+                      <TextInput
+                        label="Or use a logo URL"
+                        value={form.logo_url.startsWith("/api/institute/logo/") ? "" : form.logo_url}
+                        onChange={(logo_url) => setForm((f) => ({ ...f, logo_url }))}
+                        maxLength={512}
+                        placeholder="https://cdn.college.edu.in/logo.png"
+                        hint="https address only. Save the settings to apply a typed address."
+                      />
+                    </div>
+                  </div>
+                  <TextInput
+                    label="Support email"
+                    type="email"
+                    value={form.support_email}
+                    onChange={(support_email) => setForm((f) => ({ ...f, support_email }))}
+                    maxLength={320}
+                    placeholder="help@college.edu.in"
+                    hint="Shown to institute staff at the bottom of the sidebar"
+                  />
+                  <div className="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200/80">
+                    <Toggle
+                      label="Hide the platform badge"
+                      checked={form.hide_platform_name}
+                      onChange={(hide_platform_name) => setForm((f) => ({ ...f, hide_platform_name }))}
+                      hint="Removes the Institute label beside the brand"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <p className="mb-2 text-sm font-medium text-slate-700">Preview</p>
+                  <div className="overflow-hidden rounded-xl ring-1 ring-slate-200" style={instituteThemeStyle(form.frontend_theme)}>
+                    <div className="bg-brand-700 px-4 py-3 text-sm font-medium text-white">
+                      {form.white_label_enabled ? (form.brand_name.trim() || data.name) : "ApplyXAI"}
+                    </div>
+                    <div className="bg-app-page p-4">
+                      <div className="rounded-xl bg-white p-4 ring-1 ring-slate-200">
+                        <Logo
+                          to="/institute"
+                          brandName={form.white_label_enabled ? (form.brand_name.trim() || data.name) : undefined}
+                          logoUrl={form.white_label_enabled ? form.logo_url : undefined}
+                        />
+                        <p className="mt-3 text-xs text-slate-500">
+                          {form.white_label_enabled
+                            ? form.hide_platform_name
+                              ? "Students and staff see this brand without the Institute badge."
+                              : "Students and staff see this brand with the Institute badge."
+                            : "White label is off. The sidebar keeps the ApplyXAI name."}
+                        </p>
+                        {form.support_email.trim() && (
+                          <p className="mt-2 text-xs text-slate-500">Support: {form.support_email.trim()}</p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </Card>
+              )}
+              {section === "brand" && (
+            <HomePageSettings
+              form={form}
+              setForm={setForm}
+              campusName={(form.white_label_enabled && form.brand_name.trim()) || data.name}
+              openUrl={data.domains?.subdomain?.is_active ? data.domains.subdomain.url : ""}
+              openHost={data.domains?.subdomain?.is_active ? data.domains.subdomain.hostname : ""}
+              bannerInput={bannerInput}
+              uploadBannerPending={uploadBanner.isPending}
+              removeBannerPending={removeBanner.isPending}
+              onUploadBanner={(file) => uploadBanner.mutate(file)}
+              onRemoveBanner={() => removeBanner.mutate()}
+            />
+              )}
+              {section === "site" && (
+            <div className="grid gap-6 lg:grid-cols-2">
+              <Card title="Student defaults">
+                <p className="mb-4 text-sm text-slate-500">
+                  Billing stays on the institute until you release a student.
                 </p>
                 <div className="space-y-4">
                   <TextInput
@@ -1748,29 +2646,13 @@ export function InstituteSettingsPage() {
                     hint="IANA name, for example Asia/Kolkata"
                   />
                   <TextInput
-                    label="Invite expiry (days)"
-                    type="number"
-                    min={1}
-                    max={30}
-                    value={String(form.invite_expiry_days)}
-                    onChange={(v) => setForm((f) => ({ ...f, invite_expiry_days: Number(v) || 7 }))}
-                    hint="1–30 days"
-                  />
-                  <TextInput
                     label="Low-seat warning at"
                     type="number"
                     min={1}
                     max={50}
                     value={String(form.low_seat_threshold)}
                     onChange={(v) => setForm((f) => ({ ...f, low_seat_threshold: Number(v) || 3 }))}
-                    hint="Email when available seats drop to this number"
-                  />
-                  <TextArea
-                    label="Default invite note"
-                    value={form.invite_note}
-                    onChange={(invite_note) => setForm((f) => ({ ...f, invite_note }))}
-                    maxLength={500}
-                    hint="Optional line included in invitation emails"
+                    hint="Warn when available seats drop to this number"
                   />
                 </div>
               </Card>
@@ -1781,15 +2663,7 @@ export function InstituteSettingsPage() {
                 <div className="space-y-3">
                   <div className="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200/80">
                     <Toggle
-                      label="Email when an invitation is sent"
-                      checked={form.notify_invites}
-                      onChange={(notify_invites) => setForm((f) => ({ ...f, notify_invites }))}
-                      hint="Confirms each invite from this campus"
-                    />
-                  </div>
-                  <div className="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200/80">
-                    <Toggle
-                      label="Email when a student accepts"
+                      label="Email when a student is added"
                       checked={form.notify_acceptances}
                       onChange={(notify_acceptances) => setForm((f) => ({ ...f, notify_acceptances }))}
                       hint="When someone takes a seat"
@@ -1800,22 +2674,121 @@ export function InstituteSettingsPage() {
                       label="Email when seats run low"
                       checked={form.notify_low_seats}
                       onChange={(notify_low_seats) => setForm((f) => ({ ...f, notify_low_seats }))}
-                      hint={`Fires at ${form.low_seat_threshold} open seat${form.low_seat_threshold === 1 ? "" : "s"}`}
+                      hint={`Warns at ${form.low_seat_threshold} open seat${form.low_seat_threshold === 1 ? "" : "s"}`}
                     />
                   </div>
                 </div>
                 <div className="mt-6 flex flex-wrap gap-2">
-                  <Badge tone={form.notify_invites ? "green" : "slate"}>Invites {form.notify_invites ? "on" : "off"}</Badge>
-                  <Badge tone={form.notify_acceptances ? "green" : "slate"}>Acceptances {form.notify_acceptances ? "on" : "off"}</Badge>
+                  <Badge tone={form.notify_acceptances ? "green" : "slate"}>New students {form.notify_acceptances ? "on" : "off"}</Badge>
                   <Badge tone={form.notify_low_seats ? "green" : "slate"}>Low seats {form.notify_low_seats ? "on" : "off"}</Badge>
                 </div>
               </Card>
             </div>
-            <div className="flex justify-end">
+              )}
+              {section === "email" && (
+            <Card
+              title="Candidate email"
+              actions={
+                <Badge tone={form.smtp_enabled && form.smtp_host.trim() && (form.smtp_password_configured || form.smtp_password.trim()) ? "green" : "amber"}>
+                  {form.smtp_enabled && form.smtp_host.trim() && (form.smtp_password_configured || form.smtp_password.trim()) ? "Campus mailbox" : "Platform mailbox"}
+                </Badge>
+              }
+            >
+              <p className="mb-4 text-sm text-slate-600">
+                Login details, enrollment, and release messages to candidates use this mailbox when it is on and a password is saved.
+                Otherwise those messages use the ApplyXAI mailbox. Leave the password blank to keep the one already saved.
+              </p>
+              <div className="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200/80">
+                <Toggle
+                  label="Send candidate email from this campus"
+                  checked={form.smtp_enabled}
+                  onChange={(smtp_enabled) => setForm((f) => ({ ...f, smtp_enabled }))}
+                  hint="Off uses the platform mailbox"
+                />
+              </div>
+              <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                <TextInput
+                  label="Mail server"
+                  value={form.smtp_host}
+                  onChange={(smtp_host) => setForm((f) => ({ ...f, smtp_host }))}
+                  maxLength={255}
+                  placeholder="smtp.college.edu.in"
+                  hint="Hostname only, such as smtp.gmail.com"
+                />
+                <TextInput
+                  label="Port"
+                  type="number"
+                  min={1}
+                  max={65535}
+                  value={String(form.smtp_port || 587)}
+                  onChange={(v) => setForm((f) => ({ ...f, smtp_port: Number(v) || 587 }))}
+                  hint="587 for STARTTLS, 465 for SSL"
+                />
+                <TextInput
+                  label="Username"
+                  value={form.smtp_username}
+                  onChange={(smtp_username) => setForm((f) => ({ ...f, smtp_username }))}
+                  maxLength={320}
+                  placeholder="mailer@college.edu.in"
+                  autoComplete="off"
+                />
+                <TextInput
+                  label="From address"
+                  type="email"
+                  value={form.smtp_from_address}
+                  onChange={(smtp_from_address) => setForm((f) => ({ ...f, smtp_from_address }))}
+                  maxLength={320}
+                  placeholder="students@college.edu.in"
+                  hint="What candidates see as the sender. Leave blank to use the username."
+                />
+                <TextInput
+                  label="Password"
+                  type="password"
+                  value={form.smtp_password}
+                  onChange={(smtp_password) => setForm((f) => ({ ...f, smtp_password }))}
+                  maxLength={200}
+                  autoComplete="new-password"
+                  configured={form.smtp_password_configured}
+                  configuredMessage="Password saved"
+                />
+              </div>
+              <div className="mt-6 border-t border-slate-200 pt-4">
+                <p className="mb-3 text-sm font-medium text-slate-900">Send a test</p>
+                <p className="mb-3 text-sm text-slate-500">Uses the mailbox saved on the server. Save settings first if you just changed them.</p>
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                  <div className="min-w-0 flex-1">
+                    <TextInput
+                      label="Send test to"
+                      type="email"
+                      value={testTo}
+                      onChange={setTestTo}
+                      maxLength={320}
+                      placeholder={data.email}
+                    />
+                  </div>
+                  <Button type="button" variant="secondary" loading={testMail.isPending} onClick={() => testMail.mutate()}>
+                    Send test
+                  </Button>
+                </div>
+                {testMail.error && <div className="mt-3"><Alert kind="error">{errorMessage(testMail.error)}</Alert></div>}
+                {testMail.data && (
+                  <div className="mt-3">
+                    {!testMail.data.delivered ? <Alert kind="error">Refused: {testMail.data.error}</Alert>
+                      : testMail.data.mode === "console" ? <Alert kind="info">Printed in the API console. No mailbox is configured yet.</Alert>
+                      : <Alert kind="success">
+                          Accepted by the {testMail.data.source === "campus" ? "campus" : "platform"} mail server.
+                        </Alert>}
+                  </div>
+                )}
+              </div>
+            </Card>
+              )}
+            <div className="flex justify-end border-t border-slate-200 pt-4">
               <Button type="submit" loading={save.isPending}>Save settings</Button>
             </div>
+            </div>
+            </div>
           </form>
-        </>
       )}
     </>
   );

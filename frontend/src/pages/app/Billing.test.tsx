@@ -20,16 +20,16 @@ const plans: Plan[] = [
     limits: { applications_per_month: 10, resumes: 999_999, mock_interviews_per_month: 3 },
   },
   {
-    code: "starter", name: "Starter", price_cents: 49900, currency: "INR", interval: "month",
-    limits: { applications_per_month: 100, resumes: 999_999, mock_interviews_per_month: 10 },
+    code: "it_fresher", name: "IT Fresher", price_cents: 1000000, currency: "INR", interval: "month",
+    limits: { applications_per_month: 999_999, resumes: 999_999, mock_interviews_per_month: 999_999 },
   },
   {
-    code: "pro", name: "Pro", price_cents: 99900, currency: "INR", interval: "month",
-    limits: { applications_per_month: 500, resumes: 999_999, mock_interviews_per_month: 30 },
+    code: "non_it_fresher", name: "Non-IT Fresher", price_cents: 5000000, currency: "INR", interval: "month",
+    limits: { applications_per_month: 999_999, resumes: 999_999, mock_interviews_per_month: 999_999 },
   },
 ];
-const starterSub: Subscription = {
-  id: "s1", plan: { code: "starter", name: "Starter", price_cents: 49900, currency: "INR", interval: "month" },
+const fresherSub: Subscription = {
+  id: "s1", plan: { code: "it_fresher", name: "IT Fresher", price_cents: 1000000, currency: "INR", interval: "month" },
   status: "active", provider: "razorpay", current_period_start: "2026-10-07T00:00:00+00:00",
   current_period_end: "2026-11-07T00:00:00+00:00", cancel_at_period_end: false, created_at: "2026-10-07T00:00:00+00:00",
 };
@@ -73,14 +73,14 @@ describe("BillingPage", () => {
       "GET /api/billing": () => current,
       "GET /api/plans": { plans },
       "POST /api/billing/checkout": {
-        subscription: { ...starterSub, status: "pending" }, replaces: null,
+        subscription: { ...fresherSub, status: "pending" }, replaces: null,
         checkout: { key: "rzp_test_key", subscription_id: "sub_1", name: "ApplyXAI", description: "Starter plan",
                     prefill: { email: "a@example.com", name: "" } },
       },
       "POST /api/billing/confirm": (init?: RequestInit) => {
         confirmed = JSON.parse(String(init?.body));
-        current = overview({ subscription: starterSub, usage: { ...usage, plan: "starter", plan_name: "Starter" } });
-        return { subscription: starterSub };
+        current = overview({ subscription: fresherSub, usage: { ...usage, plan: "it_fresher", plan_name: "IT Fresher" } });
+        return { subscription: fresherSub };
       },
     });
     vi.stubGlobal("Razorpay", vi.fn(function (this: unknown, options: Record<string, unknown>) {
@@ -90,12 +90,12 @@ describe("BillingPage", () => {
     }));
     const user = userEvent.setup();
     renderPage();
-    await user.click(await screen.findByRole("button", { name: "Upgrade to Starter" }));
+    await user.click(await screen.findByRole("button", { name: "Upgrade to IT Fresher" }));
 
     expect(razorpayOptions.subscription_id).toBe("sub_1");
     expect(razorpayOptions.key).toBe("rzp_test_key");
     expect(confirmed).toEqual({ payment_id: "pay_1", subscription_id: "sub_1", signature: "sig" });
-    expect(await screen.findByText("You're on the Starter plan now.")).toBeInTheDocument();
+    expect(await screen.findByText("You're on the IT Fresher plan now.")).toBeInTheDocument();
     expect(await screen.findByText(/Renews on/)).toBeInTheDocument();
   });
 
@@ -104,7 +104,7 @@ describe("BillingPage", () => {
       "GET /api/billing": overview(),
       "GET /api/plans": { plans },
       "POST /api/billing/checkout": {
-        subscription: { ...starterSub, status: "pending" }, replaces: null,
+        subscription: { ...fresherSub, status: "pending" }, replaces: null,
         checkout: { key: "k", subscription_id: "sub_1", name: "ApplyXAI", description: "", prefill: { email: "", name: "" } },
       },
     });
@@ -113,18 +113,18 @@ describe("BillingPage", () => {
     }));
     const user = userEvent.setup();
     renderPage();
-    await user.click(await screen.findByRole("button", { name: "Upgrade to Pro" }));
+    await user.click(await screen.findByRole("button", { name: "Upgrade to Non-IT Fresher" }));
     expect(fetchMock.mock.calls.some(([u]) => u === "/api/billing/confirm")).toBe(false);
   });
 
   it("warns before switching that the old plan ends with no refund", async () => {
     mockApi({
-      "GET /api/billing": overview({ subscription: starterSub, usage: { ...usage, plan: "starter", plan_name: "Starter" } }),
+      "GET /api/billing": overview({ subscription: fresherSub, usage: { ...usage, plan: "it_fresher", plan_name: "IT Fresher" } }),
       "GET /api/plans": { plans },
     });
     const user = userEvent.setup();
     renderPage();
-    await user.click(await screen.findByRole("button", { name: "Switch to Pro" }));
+    await user.click(await screen.findByRole("button", { name: "Switch to Non-IT Fresher" }));
     expect(await screen.findByText(/unused days\s+aren't refunded/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Pay/ })).toBeInTheDocument();
     expect(screen.getByText("Cancel your plan to move to Free.")).toBeInTheDocument();
@@ -134,11 +134,11 @@ describe("BillingPage", () => {
     let cancelled = false;
     mockApi({
       "GET /api/billing": () => overview({
-        subscription: { ...starterSub, cancel_at_period_end: cancelled },
-        usage: { ...usage, plan: "starter", plan_name: "Starter" },
+        subscription: { ...fresherSub, cancel_at_period_end: cancelled },
+        usage: { ...usage, plan: "it_fresher", plan_name: "IT Fresher" },
       }),
       "GET /api/plans": { plans },
-      "POST /api/billing/cancel": () => { cancelled = true; return { subscription: { ...starterSub, cancel_at_period_end: true } }; },
+      "POST /api/billing/cancel": () => { cancelled = true; return { subscription: { ...fresherSub, cancel_at_period_end: true } }; },
     });
     const user = userEvent.setup();
     renderPage();

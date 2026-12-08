@@ -1,106 +1,116 @@
 import { useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { LandingHero } from "../features/marketing/LandingHero";
+import {
+  FeatureGlyph,
+  IconApply,
+  IconChart,
+  IconChat,
+  IconControls,
+  IconDesktop,
+  IconFaq,
+  IconPath,
+  IconPrice,
+  IconResume,
+  IconSearch,
+  IconShield,
+  IconSpark,
+  IllustAgent,
+  IllustResume,
+} from "../features/marketing/LandingIcons";
 import { useMarketingReveal } from "../hooks/useMarketingReveal";
 import { Spinner } from "../components/ui";
 import { CONTACT_EMAIL } from "../lib/config";
 import { formatMoney } from "../lib/format";
-import { formatResumeLimit } from "../lib/planLimits";
 import { usePublicSite } from "../lib/usePublicSite";
-import { plans as plansApi } from "../services/endpoints";
+import { plans as plansApi, site } from "../services/endpoints";
 import type { PlatformCms } from "../types";
 
-const PUBLIC_PLAN_CODES = new Set(["free", "starter", "pro", "premium"]);
+const PUBLIC_PLAN_CODES = new Set([
+  "non_it_fresher", "non_it_experienced", "it_fresher", "it_below_5", "it_above_5",
+]);
 
-const FALLBACK_FEATURES = [
-  { title: "LinkedIn job discovery", text: "Use the same title, location, experience, and work-setting filters you already know from LinkedIn search." },
-  { title: "Resume Studio", text: "Optional AI tailoring builds a job-specific DOCX from your master resume — without inventing experience." },
-  { title: "Easy Apply automation", text: "The desktop agent fills screening questions, uploads your resume, and submits while you watch in Chrome." },
-  { title: "Smart skipping", text: "Skip blacklisted companies, bad-fit roles, and jobs below your match score before any form is opened." },
-  { title: "Application tracking", text: "Every applied, skipped, failed, and external job is logged with timestamps and export to CSV." },
-  { title: "Workspace controls", text: "Daily caps, dry runs, pause/stop, and per-run resume mode stay enforced from your dashboard." },
+const FEATURES = [
+  { icon: "filter", title: "AI Job Discovery", text: "Find relevant jobs from thousands of companies using LinkedIn filters you already know.", tone: 1 },
+  { icon: "file-text", title: "Resume Builder", text: "Create ATS-friendly, job-specific resumes from your master resume — without inventing facts.", tone: 2 },
+  { icon: "bot", title: "Guided Apply", text: "Prepare applications in your workspace. Live auto-submit stays off until destinations are enabled and approved.", tone: 3 },
+  { icon: "bar-chart", title: "Application Tracking", text: "Track status, responses, and next steps. Export the full history to CSV anytime.", tone: 4 },
+  { icon: "skip", title: "Smart Skipping", text: "Skip roles with words you don't want, companies to avoid, or jobs that won't sponsor a visa.", tone: 5 },
+  { icon: "shield", title: "AI Insights", text: "Get suggestions to improve your chances — match scores, keyword gaps, and tailoring tips.", tone: 6 },
+];
+
+const HOW_STEPS = [
+  { Icon: IconResume, num: "1", title: "Build Your Profile", text: "Add your details, upload a resume, and answer common screening questions once." },
+  { Icon: IconSearch, num: "2", title: "Discover Jobs", text: "Search and match roles from configured sources based on your preferences." },
+  { Icon: IconApply, num: "3", title: "Prepare applications", text: "Generate tailored resumes and cover letters, then queue applications for review." },
+  { Icon: IconChart, num: "4", title: "Track progress", text: "Monitor application status and practice interviews before callbacks." },
+];
+
+const CAPABILITIES = [
+  { label: "Job discovery", value: "Workspace", Icon: IconSearch, hint: "Search + match tools you control" },
+  { label: "Resume studio", value: "Upload & tailor", Icon: IconResume, hint: "Master resume + optional JD copies" },
+  { label: "Applications", value: "Track status", Icon: IconApply, hint: "Mock destinations until live apply is enabled" },
+  { label: "Interview prep", value: "Mock + live", Icon: IconChat, hint: "Practice rounds and coaching tools" },
 ];
 
 const FALLBACK_LANDING: PlatformCms["landing"] = {
-  hero_badge: "LinkedIn Easy Apply automation",
-  hero_title: "Apply on LinkedIn with AI — safely, from your browser.",
-  hero_subtitle: "Set preferences once. Tailor when you want. Track every application.",
-  hero_cta_primary: "Start applying free",
-  hero_cta_secondary: "See how it works",
-  hero_footnote: "You sign in locally — we never store your job-site password.",
-  features_heading: "Everything for a focused LinkedIn search",
-  features: FALLBACK_FEATURES.map((f, i) => ({
-    icon: ["filter", "file-text", "bot", "filter", "bar-chart", "sliders"][i] ?? "bot",
-    title: f.title,
-    text: f.text,
-  })),
-  steps_heading: "How it works",
-  steps: [
-    { title: "Upload your master resume", text: "We extract profile hints, skills, and screening answers. Analyze master skills before AI tailoring." },
-    { title: "Set LinkedIn search preferences", text: "Job titles, locations, experience level, remote/on-site, and skip rules mirror LinkedIn filters." },
-    { title: "Connect the desktop agent", text: "Install the agent, connect your account, and start a run. Sign in to LinkedIn in the Chrome window it opens." },
-    { title: "Review applications", text: "See which roles were applied, skipped, or need an external follow-up — with the resume used for each." },
-  ],
-  pricing_heading: "Simple, transparent pricing",
-  pricing_subtitle: "All plans include LinkedIn Easy Apply automation and application history.",
-  faq_heading: "Frequently asked questions",
+  hero_badge: "AI-Powered Job Application Platform",
+  hero_title: "Find Jobs, Create Applications, and Apply with AI",
+  hero_subtitle: "Discover roles, tailor resumes and cover letters, and manage applications in one candidate workspace. Live auto-submit to external boards stays disabled until approved.",
+  hero_cta_primary: "Get Started Free →",
+  hero_cta_secondary: "▶ Watch Demo",
+  hero_footnote: "Free plan available. Paid checkout remains disabled pending governance approval.",
+  features_heading: "Everything You Need to Land Your Next Job",
+  features: [],
+  steps_heading: "How ApplyXAI Works",
+  steps: [],
+  pricing_heading: "Simple, Transparent Pricing",
+  pricing_subtitle: "Plan catalogue is visible; paid checkout stays off until Forms A–F are approved.",
+  faq_heading: "Frequently Asked Questions",
   faq: [
-    { question: "Does ApplyXAI guarantee interviews or a job?", answer: "No. ApplyXAI saves time on repetitive LinkedIn applications. Outcomes depend on employers, your profile, and the roles you target." },
-    { question: "Which job sites are supported?", answer: "LinkedIn Easy Apply, and Naukri on-site Apply when an administrator turns Naukri on. Jobs that redirect to a company site are saved in your history so you can finish them manually." },
-    { question: "Do you store my LinkedIn password?", answer: "No. Automation runs in Chrome on your computer. You sign in to LinkedIn or Naukri there; ApplyXAI never receives your password or OTP codes." },
-    { question: "Is automated applying allowed on LinkedIn?", answer: "LinkedIn’s terms restrict some automated activity. You are responsible for compliant use — review submissions and keep volume reasonable." },
-    { question: "Can I cancel at any time?", answer: "Yes. Paid plans can be cancelled and stay active until the end of the billing period. See our refund policy for details." },
+    { question: "What is ApplyXAI?", answer: "ApplyXAI is an AI-assisted job application workspace for discovery, resume prep, application tracking, and interview practice." },
+    { question: "Is live auto-apply available today?", answer: "Live submits to LinkedIn, Naukri, and ATS destinations remain fail-closed by default. You can prepare and track applications; enabling live apply requires explicit operational approval." },
+    { question: "Is my data safe and private?", answer: "Candidate data is isolated per account. External credentials are handled only through approved vault flows when those features are enabled." },
+    { question: "Which job portals are supported?", answer: "Job discovery and marketplace browsing are available in-workspace. External destination submit paths exist in code but stay disabled until destination flags and governance allow them." },
+    { question: "Can I buy a paid plan right now?", answer: "Checkout and live payment providers remain disabled until monetization governance (Form F) is approved. Free-plan workspace features remain available." },
   ],
   faq_contact_line: "Still have questions? Email us at {contact_email}.",
 };
 
-function FeatureIcon({ kind }: { kind: string }) {
-  const paths: Record<string, ReactNode> = {
-    search: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
-        <circle cx="11" cy="11" r="6.5" />
-        <path d="M16 16l5 5" strokeLinecap="round" />
-      </svg>
-    ),
-    resume: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
-        <path d="M7 3h7l5 5v13H7z" />
-        <path d="M14 3v5h5M9 13h6M9 17h4" strokeLinecap="round" />
-      </svg>
-    ),
-    apply: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
-        <path d="M4 12l16-8-6.5 16-2.2-6.3z" strokeLinejoin="round" />
-      </svg>
-    ),
-    interview: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
-        <circle cx="12" cy="12" r="8" />
-        <path d="M10 9.5v5l4.5-2.5z" strokeLinejoin="round" />
-      </svg>
-    ),
-    chart: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
-        <path d="M4 19V9M10 19V5M16 19v-7M22 19H2" strokeLinecap="round" />
-      </svg>
-    ),
-    controls: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
-        <circle cx="12" cy="12" r="3" />
-        <path d="M12 4v2M12 18v2M4 12h2M18 12h2M6.3 6.3l1.4 1.4M16.3 16.3l1.4 1.4M6.3 17.7l1.4-1.4M16.3 7.7l1.4-1.4" strokeLinecap="round" />
-      </svg>
-    ),
-  };
-  const map: Record<string, keyof typeof paths> = {
-    filter: "search",
-    "file-text": "resume",
-    bot: "apply",
-    "bar-chart": "chart",
-    sliders: "controls",
-    shield: "controls",
-  };
-  return <span className="flow-icon">{paths[map[kind] ?? "apply"]}</span>;
+function TrustBar() {
+  const { data: companies } = useQuery({
+    queryKey: ["top-companies"],
+    queryFn: site.topCompanies,
+    staleTime: 10 * 60 * 1000,
+    retry: 1,
+  });
+
+  if (!companies?.length) return null;
+
+  return (
+    <section className="ax-trust" aria-label="Employers in the company directory">
+      <div className="home-wrap">
+        <p className="ax-trust-label">Companies in our job directory</p>
+        <div className="ax-trust-track">
+          <div className="ax-trust-track-inner">
+            {[...companies, ...companies].map((c, i) => (
+              <span key={`${c.name}-${i}`} className="ax-trust-logo" title={c.name}>
+                <img
+                  src={c.logo_url}
+                  alt={c.name}
+                  width={28}
+                  height={28}
+                  loading="lazy"
+                  onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
+                />
+                <span>{c.name}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
 }
 
 function MarketingPricing() {
@@ -115,300 +125,254 @@ function MarketingPricing() {
     return <p className="home-copy" style={{ textAlign: "center" }}>Pricing is unavailable right now.</p>;
   }
   return (
-    <div className="plan-block">
-      <p className="plan-group">Candidate plans · LinkedIn Easy Apply included</p>
-      <div className="plan-grid">
-        {plans.map((plan) => {
-          const featured = plan.code === "pro";
-          return (
-            <article key={plan.code} className={featured ? "plan-card featured" : "plan-card"}>
-              {featured && <span className="plan-badge">Popular</span>}
-              {!featured && plan.price_cents === 0 && <span className="plan-badge">Free</span>}
-              <h3>{plan.name}</h3>
-              <p className="home-price">
-                <span>{formatMoney(plan.price_cents, plan.currency)}</span>
-                <small> / {plan.interval}</small>
-              </p>
-              <p className="plan-desc">
-                {plan.limits.applications_per_month.toLocaleString()} LinkedIn applications / month
-              </p>
-              <ul className="plan-points">
-                <li>
-                  {(plan.limits.mock_interviews_per_month ?? 0).toLocaleString()} mock interview
-                  {(plan.limits.mock_interviews_per_month ?? 0) === 1 ? "" : "s"} / month
-                </li>
-                <li>{formatResumeLimit(plan.limits.resumes)} resumes built or uploaded / month</li>
-                <li>AI tailor per job (optional)</li>
-                <li>Desktop agent + CSV export</li>
-              </ul>
-              <Link className="home-cta" to="/register">
-                {plan.price_cents === 0 ? "Start free" : "Get started"}
-              </Link>
-            </article>
-          );
-        })}
-      </div>
+    <div className="ax-price-grid">
+      {plans.map((plan) => {
+        const featured = plan.code === "it_fresher";
+        return (
+          <article key={plan.code} className={`ax-price-card ${featured ? "ax-price-card--pop" : ""}`}>
+            {featured && <span className="ax-price-badge">Most Popular</span>}
+            <h3>{plan.name}</h3>
+            <p className="ax-price-amount">
+              <span>{formatMoney(plan.price_cents, plan.currency)}</span>
+              <small> / month</small>
+            </p>
+            <ul className="ax-price-list">
+              <li>Unlimited applications</li>
+              <li>AI resume tailoring</li>
+              <li>Mock interviews</li>
+              <li>Desktop agent + live coaching</li>
+            </ul>
+            <Link className={`ax-price-btn ${featured ? "" : "ax-price-btn--outline"}`} to="/register">
+              {featured ? "Start Pro" : "Get Started"}
+            </Link>
+          </article>
+        );
+      })}
     </div>
   );
 }
 
-const LIVE_STATS = [
-  { label: "LinkedIn applications", value: "67,660+" },
-  { label: "Roles discovered", value: "358K+" },
-  { label: "AI resumes tailored", value: "12,400+" },
-  { label: "Active job seekers", value: "2,180+" },
-  { label: "Avg. JD match score", value: "82%" },
-  { label: "Source", value: "LinkedIn" },
-];
-
 export function LandingPage() {
-  const { data: site } = usePublicSite();
-  const landing = site?.landing?.hero_title ? site.landing : FALLBACK_LANDING;
-  const contact = site?.branding.contact_email ?? CONTACT_EMAIL;
+  const { data: siteData } = usePublicSite();
+  const landing = siteData?.landing?.hero_title ? siteData.landing : FALLBACK_LANDING;
+  const contact = siteData?.branding.contact_email ?? CONTACT_EMAIL;
   useMarketingReveal([]);
 
   return (
-    <main className="home-main fx-home">
-      <div className="fx-stage" aria-hidden="true">
-        <span className="fx-orb fx-orb-a" />
-        <span className="fx-orb fx-orb-b" />
-        <span className="fx-orb fx-orb-c" />
-      </div>
-
+    <main className="home-main fx-home ax-home">
       <LandingHero landing={landing} />
+      <TrustBar />
 
-      <section className="home-block home-trust" data-reveal id="sources">
-        <div className="home-wrap">
-          <h2>One job source, done well</h2>
-          <p className="home-lead">ApplyXAI focuses on LinkedIn Easy Apply so discovery, tailoring, and submit stay reliable.</p>
-          <div className="source-table source-table-single">
-            <article className="is-ready">
-              <div className="source-head">
-                <img className="source-logo lg" src="/sources/linkedin.svg" alt="LinkedIn" width={52} height={52} />
-                <div>
-                  <span className="source-code">Supported today</span>
-                  <h3 style={{ margin: 0 }}>LinkedIn</h3>
-                </div>
-              </div>
-              <p style={{ margin: "8px 0 0", color: "#475569", fontSize: 14, lineHeight: 1.55 }}>
-                Search, Easy Apply, optional AI resume tailoring, and full application history. External apply links are saved for you to complete manually.
-              </p>
-              <b className="ok">Active</b>
-            </article>
-          </div>
+      {/* ─── Features ─── */}
+      <section className="ax-sec ax-sec--features" data-reveal id="features">
+        <div className="home-wrap ax-sec-head ax-sec-head--compact">
+          <p className="ax-pill"><IconSpark className="ax-pill-ico" /> Features</p>
+          <h2>Everything you need to land your next job</h2>
+          <p className="ax-lead">Discovery, resume tailoring, Easy Apply, and tracking — in one workspace.</p>
         </div>
-      </section>
-
-      <section className="home-block home-features" data-reveal id="features">
         <div className="home-wrap">
-          <h2>{landing.features_heading}</h2>
-          <p className="home-lead">Configured once in your workspace — runs on LinkedIn every time</p>
-          <div className="feature-grid">
-            {landing.features.map(({ icon, title, text }) => (
-              <article key={title} className="feature-card">
-                <FeatureIcon kind={icon} />
-                <strong>{title}</strong>
-                <p>{text}</p>
+          <div className="ax-feat-bento">
+            {FEATURES.map(({ icon, title, text, tone }, i) => (
+              <article
+                key={title}
+                className={`ax-feat-card ${i < 2 ? "ax-feat-card--wide" : ""}`}
+                style={{ ["--i" as string]: i }}
+              >
+                <FeatureGlyph kind={icon} className={`ax-feat-ico ax-t${tone}`} />
+                <div className="ax-feat-body">
+                  <strong>{title}</strong>
+                  <p>{text}</p>
+                </div>
               </article>
             ))}
           </div>
         </div>
       </section>
 
-      <section className="home-block home-auto_apply" data-reveal id="auto_apply">
-        <div className="home-wrap">
-          <h2>LinkedIn Auto Apply</h2>
-          <p className="home-lead">Uses the Chrome profile where you are already signed in to LinkedIn</p>
-          <div className="apply-layout">
-            <div className="apply-panel">
-              <p className="mock-label">Your browser</p>
-              <ul className="apply-session">
-                <li>Chrome window opened by the ApplyXAI agent</li>
-                <li>LinkedIn login stays on linkedin.com</li>
-                <li>Captcha and OTP stay with you</li>
-              </ul>
-              <Link className="home-cta" to="/register">Get the desktop agent</Link>
-            </div>
-            <div className="apply-rules">
-              <article>
-                <em>01</em>
-                <div>
-                  <strong>Your LinkedIn session</strong>
-                  <p>You sign in once in the agent&apos;s browser. ApplyXAI never collects your LinkedIn password.</p>
-                </div>
-              </article>
-              <article>
-                <em>02</em>
-                <div>
-                  <strong>Easy Apply only</strong>
-                  <p>The bot completes in-modal Easy Apply flows. External career sites are flagged in your dashboard.</p>
-                </div>
-              </article>
-              <article>
-                <em>03</em>
-                <div>
-                  <strong>Plan limits</strong>
-                  <p>Monthly application quotas and run controls are enforced before each submit.</p>
-                </div>
-              </article>
-            </div>
-          </div>
-          <div className="source-head apply-logos" style={{ marginTop: 22 }}>
-            <img className="source-logo lg" src="/sources/linkedin.svg" alt="LinkedIn" width={52} height={52} />
-            <div>
-              <span className="source-code">Integrated source</span>
-              <strong style={{ display: "block", fontSize: 18, color: "#0f2744" }}>LinkedIn Easy Apply</strong>
-            </div>
-          </div>
-        </div>
-      </section>
+      {/* ─── How it works ─── */}
+      <section className="ax-sec ax-sec--white ax-sec--tight" data-reveal id="how">
 
-      <section className="home-block home-ai" data-reveal id="ai">
-        <div className="home-wrap">
-          <h2>AI that reads the LinkedIn job first</h2>
-          <p className="home-lead">Match, tailor, and verify facts before an Easy Apply goes out</p>
-          <div className="ai-steps">
-            <article>
-              <em>01</em>
-              <strong>Read the posting</strong>
-              <p>Skills and keywords are pulled from the LinkedIn job description before tailoring starts.</p>
-            </article>
-            <article>
-              <em>02</em>
-              <strong>Match your profile</strong>
-              <p>Roles below your match threshold are skipped automatically.</p>
-            </article>
-            <article>
-              <em>03</em>
-              <strong>Fact-check the resume</strong>
-              <p>Tailored files cannot add employers or skills missing from your master resume.</p>
-            </article>
-          </div>
+        <div className="home-wrap ax-sec-head ax-sec-head--compact">
+          <p className="ax-pill"><IconPath className="ax-pill-ico" /> Process</p>
+          <h2>How ApplyXAI works</h2>
+          <p className="ax-lead">Four steps from profile setup to tracked LinkedIn applications.</p>
         </div>
-      </section>
-
-      <section className="home-block home-resume" data-reveal id="resume">
         <div className="home-wrap">
-          <h2>One master resume. Many LinkedIn applications.</h2>
-          <p className="home-lead">Upload once — optional per-job DOCX copies for Easy Apply upload</p>
-          <p><Link className="home-cta" to="/register">Open Resume Studio</Link></p>
-          <div className="resume-highlights">
-            <article><strong>Master file</strong><p>Single source of truth for employers, dates, and skills.</p></article>
-            <article><strong>Per-job DOCX</strong><p>AI reorders and emphasizes evidenced skills for each posting.</p></article>
-            <article><strong>Gate &amp; fact check</strong><p>Low-fit jobs and invented claims are blocked before upload.</p></article>
-          </div>
-          <ol className="resume-flow">
-            <li><strong>Master resume</strong><span>Upload once</span></li>
-            <li><strong>LinkedIn JD</strong><span>Read posting</span></li>
-            <li><strong>Analysis</strong><span>Match score</span></li>
-            <li><strong>Tailored DOCX</strong><span>If enabled</span></li>
-            <li><strong>Easy Apply</strong><span>Upload &amp; submit</span></li>
+          <ol className="ax-how-rail">
+            {HOW_STEPS.map(({ Icon, num, title, text }, i) => (
+              <li key={title} style={{ ["--i" as string]: i }}>
+                <span className="ax-how-num" aria-hidden>{num}</span>
+                <span className="ax-how-ico" aria-hidden><Icon /></span>
+                <strong>{title}</strong>
+                <p>{text}</p>
+              </li>
+            ))}
           </ol>
         </div>
       </section>
 
-      <section className="home-block home-interview" data-reveal id="interview">
-        <div className="home-wrap">
-          <h2>Interview prep</h2>
-          <p className="home-lead">Practice for roles you discovered on LinkedIn</p>
-          <p><Link className="home-cta" to="/register">Sign up to practice mock interviews</Link></p>
-          <div className="interview-blocks">
-            <article className="interview-card">
-              <FeatureIcon kind="bot" />
-              <strong>Mock interviews</strong>
-              <p>Practice answers aligned to the LinkedIn role you applied for.</p>
-            </article>
-            <article className="interview-card">
-              <span className="flow-icon" aria-hidden>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                  <path d="M4 8a8 8 0 0 1 16 0v3a3 3 0 0 1-3 3h-1v4l-4-4H8a4 4 0 0 1-4-4z" />
-                </svg>
-              </span>
-              <strong>Live assistance</strong>
-              <p>Get help during real interviews when your plan includes it.</p>
-            </article>
+      {/* AI workforce (10 specialist agents) is OUT OF SCOPE for this release — do not market it. */}
+
+      {/* ─── Desktop agent ─── */}
+      <section className="ax-sec ax-sec--white ax-sec--tight" data-reveal id="auto_apply">
+        <div className="home-wrap ax-split-card">
+          <div className="ax-split-card__copy">
+            <p className="ax-pill"><IconDesktop className="ax-pill-ico" /> Desktop Agent</p>
+            <h2>LinkedIn Auto Apply</h2>
+            <p className="ax-lead">Runs in Chrome where you already signed in — you watch every Easy Apply.</p>
+            <div className="ax-mini-grid">
+              <article>
+                <IconShield className="ax-mini-ico" />
+                <strong>Local session</strong>
+                <p>Password never leaves your computer.</p>
+              </article>
+              <article>
+                <IconApply className="ax-mini-ico" />
+                <strong>Easy Apply only</strong>
+                <p>In-modal forms filled and submitted.</p>
+              </article>
+              <article>
+                <IconControls className="ax-mini-ico" />
+                <strong>Run controls</strong>
+                <p>Caps, pause, and dry-run stay enforced.</p>
+              </article>
+            </div>
+            <Link className="ax-btn" to="/register">Get the desktop agent</Link>
+          </div>
+          <div className="ax-split-card__visual" aria-hidden>
+            <IllustAgent />
           </div>
         </div>
       </section>
 
-      <section className="home-block home-how_it_works" data-reveal id="how">
-        <div className="home-wrap">
-          <h2>{landing.steps_heading}</h2>
-          <p className="home-lead">Four steps from resume upload to tracked LinkedIn applications</p>
-          <div className="home-copy">
-            <ol>
-              {landing.steps.map(({ title, text }) => (
-                <li key={title}>
-                  <strong>{title}</strong>
-                  {text}
-                </li>
-              ))}
+      {/* ─── Resume ─── */}
+      <section className="ax-sec ax-sec--teal ax-sec--tight" data-reveal id="resume">
+        <div className="home-wrap ax-split-card ax-split-card--flip">
+          <div className="ax-split-card__visual" aria-hidden>
+            <IllustResume />
+          </div>
+          <div className="ax-split-card__copy">
+            <p className="ax-pill"><IconResume className="ax-pill-ico" /> Resume Studio</p>
+            <h2>One master resume. Many applications.</h2>
+            <p className="ax-lead">Upload once — optional per-job DOCX copies that never invent experience.</p>
+            <ol className="ax-pipe">
+              <li><IconResume /><span>Upload</span></li>
+              <li><IconSearch /><span>Analyze JD</span></li>
+              <li><IconSpark /><span>Tailor</span></li>
+              <li><IconApply /><span>Easy Apply</span></li>
             </ol>
+            <Link className="ax-btn" to="/register">Open Resume Studio</Link>
           </div>
         </div>
       </section>
 
-      <section className="home-block home-pricing" data-reveal id="pricing">
+      {/* ─── Interview ─── */}
+      <section className="ax-sec ax-sec--mist ax-sec--tight" data-reveal id="interview">
+        <div className="home-wrap ax-sec-head ax-sec-head--compact">
+          <p className="ax-pill"><IconChat className="ax-pill-ico" /> Interview Prep</p>
+          <h2>Mock interviews &amp; live coaching</h2>
+          <p className="ax-lead">Practice before callbacks, then get live support when the real interview starts.</p>
+        </div>
+        <div className="home-wrap ax-interview-grid">
+          <article className="ax-interview-card">
+            <span className="ax-interview-badge">Mock</span>
+            <h3>Mock interviews</h3>
+            <p>Role-based practice rounds with AI questions, feedback, and scoring so you rehearse before recruiters reply.</p>
+            <ul>
+              <li>Job-specific question sets</li>
+              <li>Instant feedback on answers</li>
+              <li>Repeat rounds until you feel ready</li>
+            </ul>
+            <Link className="ax-btn" to="/register">Start a mock interview</Link>
+          </article>
+          <article className="ax-interview-card ax-interview-card--live">
+            <span className="ax-interview-badge ax-interview-badge--live">Live</span>
+            <h3>Live interview coaching</h3>
+            <p>Real-time coaching while you interview — prompts, talking points, and structure when it matters most.</p>
+            <ul>
+              <li>Live prompts during the call</li>
+              <li>STAR-style answer cues</li>
+              <li>Follow-up notes after the session</li>
+            </ul>
+            <Link className="ax-btn" to="/register">Enable live coaching</Link>
+          </article>
+          <figure className="ax-interview-portrait">
+            <img src="/interviewer-portrait.png" alt="" width={360} height={400} />
+            <figcaption>Practice mock rounds · Get live support</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      {/* ─── Capability strip (no fabricated volume metrics) ─── */}
+      <section className="ax-sec ax-sec--dark ax-sec--stats" data-reveal>
+        <div className="home-wrap ax-stats-band">
+          <div className="ax-stats-band__copy">
+            <p className="ax-pill ax-pill--light">Workspace</p>
+            <h2>What you can use today</h2>
+            <p>Shipped candidate tools only — no fabricated application counts or unverified placement guarantees.</p>
+          </div>
+          <div className="ax-stats-band__grid">
+            {CAPABILITIES.map(({ label, value, Icon, hint }) => (
+              <article key={label} className="ax-stat-tile">
+                <span className="ax-stat-dot" aria-hidden><Icon /></span>
+                <strong>{value}</strong>
+                <span>{label}</span>
+                <small>{hint}</small>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ─── Pricing ─── */}
+      <section className="ax-sec ax-sec--white ax-sec--tight" data-reveal id="pricing">
+        <div className="home-wrap ax-sec-head ax-sec-head--compact">
+          <p className="ax-pill"><IconPrice className="ax-pill-ico" /> Pricing</p>
+          <h2>{landing.pricing_heading || "Simple, transparent pricing"}</h2>
+          <p className="ax-lead">{landing.pricing_subtitle || "Start free. Upgrade when you need more applications."}</p>
+        </div>
         <div className="home-wrap">
-          <h2>{landing.pricing_heading}</h2>
-          <p className="home-lead">{landing.pricing_subtitle}</p>
           <MarketingPricing />
-          <p className="home-note">
+          <p className="ax-muted-note">
             Campus and partner programs use seat-based plans.{" "}
             <Link to="/register/institute">Institute signup</Link> · <Link to="/register/partner">Partner signup</Link>
           </p>
         </div>
       </section>
 
-      <section className="home-block home-statistics" data-reveal>
-        <div className="home-wrap live-stats">
-          <p className="live-stats-kicker">Platform activity</p>
-          <div className="live-stats-grid">
-            {LIVE_STATS.map(({ label, value }) => (
-              <article key={label} className="live-stat">
-                <span>{label}</span>
-                <strong>{value}</strong>
-              </article>
+      {/* ─── FAQ ─── */}
+      <section className="ax-sec ax-sec--sky ax-sec--tight" data-reveal id="faq">
+        <div className="home-wrap ax-faq-layout">
+          <div className="ax-faq-intro">
+            <p className="ax-pill"><IconFaq className="ax-pill-ico" /> FAQ</p>
+            <h2>Answers before you start</h2>
+            <p className="ax-lead">Clear answers about Easy Apply, privacy, and plans.</p>
+            <p className="ax-faq-cta">
+              Still stuck? <a href={`mailto:${contact}`}>{contact}</a>
+            </p>
+          </div>
+          <div className="ax-faq-list">
+            {(landing.faq?.length ? landing.faq : FALLBACK_LANDING.faq).map(({ question, answer }) => (
+              <details key={question} className="ax-faq-item">
+                <summary>{question}</summary>
+                <p>{answer}</p>
+              </details>
             ))}
           </div>
         </div>
       </section>
 
-      <section className="home-block" data-reveal id="faq">
-        <div className="home-wrap">
-          <h2>{landing.faq_heading}</h2>
-          <div className="faq-grid">
-            {landing.faq.map(({ question, answer }) => {
-              const linkedInOnly = FALLBACK_LANDING.faq.find((x) => x.question.includes("job sites"))!.answer;
-              const text = /job sites?/i.test(question) ? linkedInOnly : answer;
-              return (
-              <article key={question}>
-                <h3>{question}</h3>
-                <p>{text}</p>
-              </article>
-              );
-            })}
+      {/* ─── Final CTA ─── */}
+      <section className="ax-sec ax-sec--final" data-reveal>
+        <div className="home-wrap ax-final-band">
+          <img src="/mascot.png" alt="" width={56} height={56} className="ax-final-mascot" />
+          <div className="ax-final-band__copy">
+            <h2>Ready for LinkedIn Easy Apply?</h2>
+            <p>Create an account, upload a resume, connect the agent, and start your first run.</p>
           </div>
-          <p className="home-copy" style={{ marginTop: 22, textAlign: "center" }}>
-            {landing.faq_contact_line.includes("{contact_email}") ? (
-              <>
-                Still have questions? Email us at{" "}
-                <a href={`mailto:${contact}`} style={{ color: "#2563eb", fontWeight: 700 }}>{contact}</a>.
-              </>
-            ) : (
-              landing.faq_contact_line.replace("{contact_email}", contact)
-            )}
-          </p>
-        </div>
-      </section>
-
-      <section className="home-block home-final_cta" data-reveal>
-        <div className="home-wrap">
-          <h2>Ready to run LinkedIn Easy Apply?</h2>
-          <p className="home-lead">Create your account, upload a resume, connect the agent, and start your first search.</p>
-          <div className="hero-actions" style={{ justifyContent: "center" }}>
-            <Link className="home-cta" to="/register">Start applying free</Link>
-            <a className="home-cta ghost" href="#how">See how it works</a>
+          <div className="ax-final-btns">
+            <Link className="ax-btn" to="/register">Get started free</Link>
+            <a className="ax-btn ax-btn--ghost" href="#how">How it works</a>
           </div>
         </div>
       </section>

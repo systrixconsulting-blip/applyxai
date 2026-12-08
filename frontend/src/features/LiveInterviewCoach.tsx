@@ -1,4 +1,4 @@
-import { Loader2, MessageSquare, Mic, Minus, Plus, X } from "lucide-react";
+import { Loader2, MessageSquare, Mic, Minus, Plus, Sparkles, X } from "lucide-react";
 import {
   createContext,
   useContext,
@@ -22,10 +22,18 @@ const ROLE_LABEL: Record<string, string> = {
 
 function phaseLabel(phase: LiveInterviewCoachPhase): string {
   if (phase === "waiting") return "Waiting for audio…";
-  if (phase === "listening") return "Listening";
+  if (phase === "listening") return "Listening · Indian English";
   if (phase === "answering") return "Drafting answer…";
   if (phase === "problem") return "Needs attention";
   return "Coach";
+}
+
+function phaseStatusHint(phase: LiveInterviewCoachPhase): string {
+  if (phase === "waiting") return "Connecting capture…";
+  if (phase === "listening") return "Listening";
+  if (phase === "answering") return "Drafting";
+  if (phase === "problem") return "Check audio";
+  return "Ready";
 }
 
 const DRAG_THRESHOLD_PX = 5;
@@ -80,12 +88,12 @@ function ChatTurn({ turn }: { turn: LiveInterviewTurn }) {
     <div className={cx("flex w-full", isCandidate ? "justify-end" : "justify-start")}>
       <div
         className={cx(
-          "max-w-[92%] rounded-lg px-3 py-2 text-sm shadow-sm backdrop-blur-sm",
+          "max-w-[92%] rounded-xl px-3 py-2 text-sm shadow-sm backdrop-blur-sm",
           isSuggestion
-            ? "border border-emerald-400/60 bg-emerald-50/90 text-emerald-950"
+            ? "border border-emerald-300/45 bg-emerald-400/15 text-emerald-50"
             : isCandidate
-              ? "border border-sky-300/50 bg-sky-50/90 text-sky-950"
-              : "border border-white/40 bg-white/90 text-slate-900",
+              ? "border border-sky-300/35 bg-sky-400/15 text-sky-50"
+              : "border border-white/20 bg-white/12 text-slate-50",
         )}
       >
         <p className="text-[10px] font-bold uppercase tracking-wide opacity-80">{ROLE_LABEL[role] ?? role}</p>
@@ -131,19 +139,28 @@ function DetachedSupportAgent({
   );
 
   return (
-    <div className="flex h-screen min-h-0 w-screen flex-col border border-white/50 bg-transparent shadow-[0_0_0_1px_rgba(148,163,184,0.35)]">
+    <div className="flex h-screen min-h-0 w-screen flex-col overflow-hidden border border-sky-200/40 bg-[linear-gradient(165deg,#0b1f3a_0%,#123a66_42%,#0f2847_100%)] shadow-[0_0_0_1px_rgba(14,40,80,0.45)]">
       <header
-        className="flex shrink-0 cursor-grab touch-none items-center gap-2 bg-[#e65100] px-2 py-2 text-white active:cursor-grabbing"
+        className="flex shrink-0 cursor-grab touch-none items-center gap-2 border-b border-white/10 bg-[#0b1f3a]/90 px-2.5 py-2.5 text-white backdrop-blur-md active:cursor-grabbing"
         onPointerDown={windowDrag.onPointerDown}
         onPointerMove={windowDrag.onPointerMove}
         onPointerUp={(event) => windowDrag.endDrag(event)}
         onPointerCancel={(event) => windowDrag.endDrag(event)}
         title="Drag to move"
       >
-        <img src="/mascot.png" alt="" className="h-9 w-9 shrink-0 rounded bg-white/10 object-contain" />
-        <p className="min-w-0 flex-1 text-center text-sm font-semibold leading-tight sm:text-base">
-          Live interview support agent
-        </p>
+        <img src="/mascot.png" alt="" className="h-9 w-9 shrink-0 rounded-lg bg-white/10 object-contain ring-1 ring-white/20" />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-semibold leading-tight tracking-tight sm:text-[15px]">
+            Live support agent
+          </p>
+          <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide text-sky-200/90">
+            <span className="inline-flex items-center gap-1 rounded-full bg-sky-400/15 px-1.5 py-0.5 text-sky-100 ring-1 ring-sky-300/30">
+              <Sparkles className="h-2.5 w-2.5" aria-hidden />
+              Indian English
+            </span>
+            <span className="opacity-80">{phaseStatusHint(phase)}</span>
+          </p>
+        </div>
         <button
           type="button"
           onPointerDown={stopHeaderDrag}
@@ -152,9 +169,9 @@ function DetachedSupportAgent({
             onEnd();
           }}
           disabled={!canEnd || ending}
-          className="shrink-0 rounded bg-white px-2.5 py-1 text-xs font-semibold text-slate-900 hover:bg-slate-100 disabled:opacity-50"
+          className="shrink-0 rounded-md bg-white px-2.5 py-1 text-xs font-semibold text-slate-900 hover:bg-sky-50 disabled:opacity-50"
         >
-          {ending ? "Saving…" : "End interview"}
+          {ending ? "Saving…" : "End"}
         </button>
         <button
           type="button"
@@ -163,27 +180,27 @@ function DetachedSupportAgent({
             event.stopPropagation();
             onClose();
           }}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-white text-lg font-bold leading-none text-slate-900 hover:bg-slate-100"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-white/10 text-white ring-1 ring-white/20 hover:bg-white/20"
           aria-label="Hide coach"
         >
-          <X className="h-5 w-5" aria-hidden />
+          <X className="h-4 w-4" aria-hidden />
         </button>
       </header>
 
-      <main className="min-h-0 flex-1 space-y-2 overflow-y-auto bg-transparent px-2 py-2">
+      <main className="min-h-0 flex-1 space-y-2 overflow-y-auto px-2.5 py-2.5">
         {phase === "problem" && statusMessage && (
-          <p className="rounded-lg border border-red-300/60 bg-red-50/90 px-3 py-2 text-xs text-red-900 backdrop-blur-sm">
+          <p className="rounded-lg border border-red-300/50 bg-red-500/15 px-3 py-2 text-xs text-red-100 backdrop-blur-sm">
             {statusMessage}
           </p>
         )}
         {phase === "waiting" && statusMessage && (
-          <p className="rounded-lg border border-white/40 bg-white/75 px-3 py-2 text-xs text-slate-700 backdrop-blur-sm">
+          <p className="rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-xs text-sky-50 backdrop-blur-sm">
             {statusMessage}
           </p>
         )}
         {transcriptWithoutLiveSuggestion.length === 0 && !showLiveSuggestion && phase === "listening" && (
-          <p className="rounded-lg border border-white/35 bg-white/70 px-3 py-2 text-center text-xs text-slate-600 backdrop-blur-sm">
-            Transcription and suggested answers appear here when the interviewer speaks.
+          <p className="rounded-lg border border-dashed border-sky-200/25 bg-white/5 px-3 py-3 text-center text-xs leading-relaxed text-sky-100/85 backdrop-blur-sm">
+            Speak naturally — tuned for Indian English. Questions and suggested answers appear here.
           </p>
         )}
         {transcriptWithoutLiveSuggestion.map((turn, index) => (
@@ -191,14 +208,14 @@ function DetachedSupportAgent({
         ))}
         {showLiveSuggestion && (
           <div className="flex justify-start">
-            <div className="max-w-[92%] rounded-lg border border-emerald-400/60 bg-emerald-50/90 px-3 py-2 text-sm shadow-sm backdrop-blur-sm">
-              <p className="text-[10px] font-bold uppercase tracking-wide text-emerald-800">
+            <div className="max-w-[92%] rounded-xl border border-emerald-300/50 bg-emerald-400/15 px-3 py-2 text-sm shadow-sm backdrop-blur-sm">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-emerald-200">
                 Suggested answer{answering || phase === "answering" ? "…" : ""}
               </p>
               {suggestion ? (
-                <p className="mt-0.5 whitespace-pre-wrap leading-snug text-emerald-950">{suggestion}</p>
+                <p className="mt-0.5 whitespace-pre-wrap leading-snug text-emerald-50">{suggestion}</p>
               ) : (
-                <p className="mt-1 flex items-center gap-2 text-emerald-900">
+                <p className="mt-1 flex items-center gap-2 text-emerald-100">
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
                   Drafting…
                 </p>
@@ -208,13 +225,13 @@ function DetachedSupportAgent({
         )}
       </main>
 
-      <footer className="flex shrink-0 items-center justify-between gap-2 bg-[#1a365d] px-2 py-2 text-xs font-medium text-white">
+      <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-white/10 bg-[#071628]/95 px-2 py-2 text-xs font-medium text-sky-50">
         <div className="flex items-center gap-1">
           <button
             type="button"
             title="Narrow panel"
             aria-label="Narrow panel"
-            className="flex h-7 w-7 items-center justify-center rounded bg-white/15 hover:bg-white/25"
+            className="flex h-7 w-7 items-center justify-center rounded-md bg-white/10 hover:bg-white/20"
             onClick={() => void desktop?.resizeCoachWindow?.(-48)}
           >
             <Minus className="h-4 w-4" aria-hidden />
@@ -223,18 +240,24 @@ function DetachedSupportAgent({
             type="button"
             title="Widen panel"
             aria-label="Widen panel"
-            className="flex h-7 w-7 items-center justify-center rounded bg-white/15 hover:bg-white/25"
+            className="flex h-7 w-7 items-center justify-center rounded-md bg-white/10 hover:bg-white/20"
             onClick={() => void desktop?.resizeCoachWindow?.(48)}
           >
             <Plus className="h-4 w-4" aria-hidden />
           </button>
         </div>
-        <p className="min-w-0 flex-1 text-center leading-snug">
-          Understand the question and answer carefully
+        <p className="min-w-0 flex-1 text-center leading-snug text-[11px] text-sky-100/90">
+          Answer in your own words
           {phase === "listening" && (
-            <span className="ml-1 inline-flex items-center gap-1 opacity-90">
+            <span className="ml-1.5 inline-flex items-center gap-1 text-emerald-300">
               <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" aria-hidden />
-              Listening
+              Live
+            </span>
+          )}
+          {phase === "answering" && (
+            <span className="ml-1.5 inline-flex items-center gap-1 text-amber-200">
+              <Loader2 className="h-3 w-3 animate-spin" aria-hidden />
+              AI
             </span>
           )}
         </p>
@@ -320,17 +343,20 @@ export function LiveInterviewCoach({
         <div
           className={`${anchor} bottom-20 right-4 z-50 flex w-[min(24rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-200`}
         >
-          <header className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
+          <header className="flex items-center justify-between gap-2 border-b border-slate-100 bg-gradient-to-r from-[#0b1f3a] to-[#123a66] px-4 py-3 text-white">
             <div>
-              <p className="text-sm font-semibold text-slate-900">Live interview coach</p>
-              <p className="text-xs text-slate-500">{phaseLabel(phase)}</p>
+              <p className="text-sm font-semibold tracking-tight">Live support agent</p>
+              <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-sky-200/90">
+                <Sparkles className="h-3 w-3" aria-hidden />
+                Indian English · {phaseLabel(phase)}
+              </p>
             </div>
             <Badge
               tone={
                 phase === "listening" ? "green" : phase === "problem" ? "red" : phase === "answering" ? "amber" : "blue"
               }
             >
-              {phaseLabel(phase)}
+              {phaseStatusHint(phase)}
             </Badge>
           </header>
           {statusMessage && (
@@ -345,7 +371,7 @@ export function LiveInterviewCoach({
           )}
           <div className="max-h-64 flex-1 space-y-3 overflow-y-auto px-4 py-3 text-sm">
             {transcript.length === 0 && !suggestion && !answering && phase !== "answering" && (
-              <p className="text-slate-500">Questions and suggested answers appear here during the call.</p>
+              <p className="text-slate-500">Speak naturally — tuned for Indian English. Q&amp;A appears here.</p>
             )}
             {transcript.map((turn, index) => (
               <div key={`${turn.role}-${index}`}>

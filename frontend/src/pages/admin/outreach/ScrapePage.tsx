@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { Loader2 } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
 import { TextArea, TextInput } from "../../../components/form";
-import { Modal } from "../../../components/Modal";
+import { ConfirmDialog, Modal } from "../../../components/Modal";
 import { Pagination } from "../../../components/Pagination";
 import { useToast } from "../../../components/Toast";
 import { Alert, Badge, Button, ButtonLink, Card, EmptyState, PageHeader, Spinner, cx } from "../../../components/ui";
@@ -33,7 +33,7 @@ function jobStatusTone(status: string): "green" | "red" | "amber" | "slate" {
   const s = status.toLowerCase();
   if (s === "completed") return "green";
   if (s === "completed_with_errors") return "amber";
-  if (s === "failed") return "red";
+  if (s === "failed" || s === "cancelled") return "red";
   if (s === "running" || s === "processing" || s === "pending" || s === "queued") return "amber";
   return "slate";
 }
@@ -74,6 +74,9 @@ export function AdminOutreachScrapePage() {
   const [attest, setAttest] = useState(false);
   const [jobsPage, setJobsPage] = useState(1);
   const [detailId, setDetailId] = useState<string | null>(null);
+  const [sendMinSec, setSendMinSec] = useState(60);
+  const [sendMaxSec, setSendMaxSec] = useState(120);
+  const [cancelId, setCancelId] = useState<string | null>(null);
 
   useEffect(() => {
     const c = platform.data?.outreach?.campaign;
@@ -89,6 +92,8 @@ export function AdminOutreachScrapePage() {
     setSources(c.sources?.length ? c.sources : ["google"]);
     setMaxResults(c.max_results ?? 10);
     setAttest(c.public_listing_attestation ?? false);
+    setSendMinSec(c.send_interval_min_sec ?? 60);
+    setSendMaxSec(c.send_interval_max_sec ?? 120);
   }, [platform.data?.outreach?.campaign]);
 
   const saveCampaign = useMutation({
@@ -100,8 +105,8 @@ export function AdminOutreachScrapePage() {
           sources,
           max_results: maxResults,
           public_listing_attestation: attest,
-          send_interval_min_sec: 60,
-          send_interval_max_sec: 120,
+          send_interval_min_sec: Math.max(15, Math.min(sendMinSec, sendMaxSec)),
+          send_interval_max_sec: Math.max(sendMinSec, sendMaxSec),
         },
       }),
     onSuccess: () => {
@@ -126,6 +131,16 @@ export function AdminOutreachScrapePage() {
     queryKey: ["admin-outreach-job", detailId],
     queryFn: () => admin.outreachScrapeJob(detailId!),
     enabled: Boolean(detailId),
+  });
+
+  const cancelScrape = useMutation({
+    mutationFn: (id: string) => admin.outreachCancelScrape(id),
+    onSuccess: () => {
+      setCancelId(null);
+      toast.success("Scrape cancelled");
+      void qc.invalidateQueries({ queryKey: ["admin-outreach-jobs"] });
+    },
+    onError: (err) => { setCancelId(null); toast.error(errorMessage(err)); },
   });
 
   const startScrape = useMutation({
@@ -224,6 +239,26 @@ export function AdminOutreachScrapePage() {
               max={50}
               value={String(maxResults)}
               onChange={(v) => setMaxResults(Number(v) || 10)}
+            />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <TextInput
+              label="Send interval min (seconds)"
+              type="number"
+              min={15}
+              max={3600}
+              value={String(sendMinSec)}
+              onChange={(v) => setSendMinSec(Number(v) || 60)}
+              hint="Wait at least this long between automated outreach sends."
+            />
+            <TextInput
+              label="Send interval max (seconds)"
+              type="number"
+              min={15}
+              max={7200}
+              value={String(sendMaxSec)}
+              onChange={(v) => setSendMaxSec(Number(v) || 120)}
+              hint="Randomize up to this many seconds between sends."
             />
           </div>
           <div className="flex flex-col gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
@@ -371,6 +406,11 @@ export function AdminOutreachScrapePage() {
                               <Button variant="ghost" size="sm" onClick={() => setDetailId(j.id)}>
                                 Details
                               </Button>
+                              {jobIsActive(j.status) ? (
+                                <Button variant="ghost" size="sm" onClick={() => setCancelId(j.id)}>
+                                  Cancel
+                                </Button>
+                              ) : null}
                               {j.leads_found > 0 ? (
                                 <ButtonLink to="/admin/outreach/leads" variant="ghost" size="sm">
                                   View leads
@@ -403,6 +443,17 @@ export function AdminOutreachScrapePage() {
           )}
         </Card>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(cancelId)}
+        title="Cancel this scrape?"
+        message="Queued or running jobs stop as soon as possible. Leads already found are kept."
+        confirmLabel="Cancel scrape"
+        danger
+        loading={cancelScrape.isPending}
+        onConfirm={() => cancelId && cancelScrape.mutate(cancelId)}
+        onClose={() => setCancelId(null)}
+      />
 
       <Modal open={Boolean(detailId)} onClose={() => setDetailId(null)} title="Scrape job" size="lg">
         {jobDetail.isLoading ? (
@@ -439,6 +490,7 @@ function ScrapeJobDetailBody({ job }: { job: OutreachScrapeJob }) {
         {job.started_at ? ` · started ${formatDateTime(job.started_at)}` : ""}
         {job.finished_at ? ` · finished ${formatDateTime(job.finished_at)}` : ""}
       </p>
+
     </div>
   );
 }

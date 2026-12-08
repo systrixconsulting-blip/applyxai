@@ -6,16 +6,16 @@ body{margin:0}
   --brand-primary:#2563eb;
 }
 html{scroll-behavior:smooth}
-.marketing-surface{font-family:"Plus Jakarta Sans",Segoe UI,sans-serif;background:#f4f7ff;color:#0f172a;width:100%;max-width:100%;min-width:0;overflow-x:clip}
+.marketing-surface{font-family:"Figtree","Plus Jakarta Sans",Segoe UI,sans-serif;background:#f5f7fa;color:#0f172a;width:100%;max-width:100%;min-width:0;overflow-x:clip}
 .fx-home{position:relative;overflow:clip;background:
-  radial-gradient(1200px 480px at 10% -10%,rgba(91,140,255,.28),transparent 55%),
-  radial-gradient(900px 400px at 100% 8%,rgba(16,185,129,.18),transparent 50%),
-  linear-gradient(180deg,#f7f9ff 0%,#eef3ff 40%,#f8fafc 100%)}
+  radial-gradient(1200px 480px at 10% -10%,rgba(20,184,166,.16),transparent 55%),
+  radial-gradient(900px 400px at 100% 8%,rgba(36,59,83,.1),transparent 50%),
+  linear-gradient(180deg,#f5f7fa 0%,#eef3f7 40%,#f7f9fb 100%)}
 .fx-stage{position:fixed;inset:0;pointer-events:none;z-index:0;transition:transform .6s ease}
-.fx-orb{position:absolute;border-radius:50%;filter:blur(64px);opacity:.55;animation:fx-float 14s ease-in-out infinite}
-.fx-orb-a{width:340px;height:340px;left:-80px;top:80px;background:#93c5fd}
-.fx-orb-b{width:280px;height:280px;right:-40px;top:220px;background:#6ee7b7;animation-delay:-4s}
-.fx-orb-c{width:220px;height:220px;left:40%;bottom:10%;background:#c4b5fd;animation-delay:-8s}
+.fx-orb{position:absolute;border-radius:50%;filter:blur(64px);opacity:.4;animation:fx-float 14s ease-in-out infinite}
+.fx-orb-a{width:340px;height:340px;left:-80px;top:80px;background:#99f6e4}
+.fx-orb-b{width:280px;height:280px;right:-40px;top:220px;background:#cbd5e1;animation-delay:-4s}
+.fx-orb-c{width:220px;height:220px;left:40%;bottom:10%;background:#5eead4;animation-delay:-8s}
 @keyframes fx-float{0%,100%{transform:translate3d(0,0,0) scale(1)}50%{transform:translate3d(30px,-24px,0) scale(1.08)}}
 @keyframes fx-rise{from{opacity:0;transform:translateY(28px)}to{opacity:1;transform:none}}
 @keyframes fx-shine{0%{background-position:0% 50%}100%{background-position:100% 50%}}

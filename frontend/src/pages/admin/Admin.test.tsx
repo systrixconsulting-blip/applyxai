@@ -8,12 +8,16 @@ import { RequireAdmin } from "../../auth/session";
 import { ToastProvider } from "../../components/Toast";
 import type { AdminCandidate, AdminInstituteDetail, AdminPartnerDetail, AdminPlan, AdminPlatformSettings, AdminRun, AdminUser, AdminUserDetail, User } from "../../types";
 import { AdminCompanyPage } from "./Company";
-import { AdminCompaniesPage, AdminRunsPage } from "./Lists";
+import { AdminJobsPage } from "./Jobs";
+import { AdminEntitlementsPage } from "./Entitlements";
+import { AdminCompaniesPage, AdminPaymentsPage, AdminRunsPage } from "./Lists";
+import PortalsPage from "./Portals";
+import { AdminJobSourcesPage } from "./JobSources";
 import { AdminInstitutePage, AdminInstitutesPage, AdminPartnerPage, AdminPartnersPage } from "./Orgs";
 import { AdminPlansPage } from "./Plans";
 import { AdminSystemPage } from "./System";
 import { AdminUserLiveInterviewPage } from "./UserCandidate";
-import { AdminUserPage, AdminUsersPage } from "./Users";
+import { AdminCandidatesPage, AdminUserPage, AdminUsersPage } from "./Users";
 
 const me: User = {
   id: "admin-1", email: "boss@example.com", first_name: "", last_name: "", is_verified: true, is_admin: true,
@@ -36,12 +40,18 @@ const detail = (over: Partial<AdminUserDetail> = {}): AdminUserDetail => ({
 });
 const plans = [
   {
-    code: "free", name: "Free", price_cents: 0, currency: "INR", interval: "month",
-    limits: { applications_per_month: 10, resumes: 999_999, mock_interviews_per_month: 3 },
+    code: "it_fresher", name: "IT Fresher", price_cents: 1_000_000, currency: "INR", interval: "month",
+    limits: {
+      applications_per_month: 999_999, resumes: 999_999, mock_interviews_per_month: 999_999,
+      gst_percent: 18, advance_percent: 10,
+    },
   },
   {
-    code: "starter", name: "Starter", price_cents: 49900, currency: "INR", interval: "month",
-    limits: { applications_per_month: 100, resumes: 999_999, mock_interviews_per_month: 10 },
+    code: "non_it_fresher", name: "Non-IT Fresher", price_cents: 5_000_000, currency: "INR", interval: "month",
+    limits: {
+      applications_per_month: 999_999, resumes: 999_999, mock_interviews_per_month: 999_999,
+      gst_percent: 18, advance_percent: 10,
+    },
   },
 ];
 
@@ -161,6 +171,15 @@ function renderAt(path: string, routes: ReactNode) {
 
 afterEach(() => vi.unstubAllGlobals());
 
+// jsdom has no showModal, so a <dialog> never counts as open; find it in the document instead.
+async function openDialog(): Promise<HTMLElement> {
+  return vi.waitFor(() => {
+    const el = document.querySelector("dialog");
+    if (!el) throw new Error("no dialog yet");
+    return el as HTMLElement;
+  });
+}
+
 describe("admin area", () => {
   it("keeps non-admins out", async () => {
     mockApi({ "GET /api/auth/me": { user: { ...me, is_admin: false } } });
@@ -184,6 +203,49 @@ describe("admin area", () => {
     expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Disabled" }));
     await vi.waitFor(() => expect(calls.some((c) => c.url.includes("status=disabled"))).toBe(true));
+  });
+
+  it("keeps admins and agents on Users, and candidates on their own page", async () => {
+    const agent = { ...alice, id: "u2", email: "agent@example.com", staff_role: "internal_agent" };
+    const calls = mockApi({
+      "GET /api/auth/me": { user: me },
+      "GET /api/admin/users": { items: [agent], total: 1, page: 1, page_size: 25 },
+      "GET /api/plans": { plans },
+    });
+    renderAt("/admin/users", <Route path="/admin/users" element={<AdminUsersPage />} />);
+    expect(await screen.findByRole("link", { name: "agent@example.com" })).toBeInTheDocument();
+    expect(screen.getByText("Internal agent")).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Plan" })).not.toBeInTheDocument();
+    expect(calls.some((c) => c.url.includes("kind=team"))).toBe(true);
+  });
+
+  it("shows the user list as cards, not a table, on a narrow screen", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {},
+    }));
+    mockApi({
+      "GET /api/auth/me": { user: me },
+      "GET /api/admin/users": { items: [alice], total: 1, page: 1, page_size: 25 },
+      "GET /api/plans": { plans },
+    });
+    renderAt("/admin/candidates", <Route path="/admin/candidates" element={<AdminCandidatesPage />} />);
+    expect(await screen.findByRole("link", { name: "alice@example.com" })).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.getByText("Last sign-in")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
+  });
+
+  it("lists candidates with plans and no admin filter", async () => {
+    const calls = mockApi({
+      "GET /api/auth/me": { user: me },
+      "GET /api/admin/users": { items: [alice], total: 1, page: 1, page_size: 25 },
+      "GET /api/plans": { plans },
+    });
+    renderAt("/admin/candidates", <Route path="/admin/candidates" element={<AdminCandidatesPage />} />);
+    expect(await screen.findByRole("link", { name: "alice@example.com" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Plan" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Admins" })).not.toBeInTheDocument();
+    expect(calls.some((c) => c.url.includes("kind=candidates"))).toBe(true);
   });
 
   it("disables an account only after confirming what it does", async () => {
@@ -211,7 +273,7 @@ describe("admin area", () => {
       "GET /api/admin/users/u1": () => current,
       "POST /api/admin/users/u1/grant-plan": () => {
         current = detail({
-          usage: { ...usage, plan: "starter", plan_name: "Starter" },
+          usage: { ...usage, plan: "it_fresher", plan_name: "IT Fresher" },
           subscription: { id: "s1", plan: { ...plans[1] }, status: "active", provider: "admin",
                           current_period_start: "2026-10-07T00:00:00+00:00", current_period_end: "2027-01-05T00:00:00+00:00",
                           cancel_at_period_end: true, created_at: "2026-10-07T00:00:00+00:00" },
@@ -222,71 +284,74 @@ describe("admin area", () => {
     renderAt("/admin/users/u1", <Route path="/admin/users/:id" element={<AdminUserPage />} />);
     await userEvent.click(await screen.findByRole("button", { name: "Give a plan" }));
     const dialog = await screen.findByRole("dialog");
-    await userEvent.selectOptions(within(dialog).getByLabelText("Plan"), "starter");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Plan"), "it_fresher");
     await userEvent.selectOptions(within(dialog).getByLabelText("For"), "3");
     await userEvent.type(within(dialog).getByLabelText(/Note/), "Beta tester");
     await userEvent.click(within(dialog).getByRole("button", { name: "Give plan" }));
     expect(await screen.findByText("Complimentary")).toBeInTheDocument();
-    expect(calls.find((c) => c.key.endsWith("/grant-plan"))?.body).toEqual({ plan: "starter", months: 3, note: "Beta tester" });
+    expect(calls.find((c) => c.key.endsWith("/grant-plan"))?.body).toEqual({ plan: "it_fresher", months: 3, note: "Beta tester" });
   });
 
   it("edits a plan's price in the currency's main unit and sends cents", async () => {
     const adminPlans: AdminPlan[] = plans.map((p, i) => ({
-      ...p, kind: "personal", is_active: true, sort_order: i, provider_plan_id: "", subscribers: i,
+      ...p, kind: "personal", is_active: true, sort_order: i, provider_plan_id: "",
+      // Need existing subscribers so the price-change hint is shown.
+      subscribers: p.code === "it_fresher" ? 2 : i,
     }));
     const calls = mockApi({
       "GET /api/admin/plans": { plans: adminPlans },
-      "PUT /api/admin/plans/starter": (init?: RequestInit) => ({ ...adminPlans[1], ...JSON.parse(String(init?.body)) }),
+      "PUT /api/admin/plans/it_fresher": (init?: RequestInit) => ({ ...adminPlans[0], ...JSON.parse(String(init?.body)) }),
     });
     renderAt("/admin/plans", <Route path="/admin/plans" element={<AdminPlansPage />} />);
-    expect(await screen.findByRole("heading", { name: "Candidate plans" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Training institute plans" })).toBeInTheDocument();
-    const row = (await screen.findByText("Starter")).closest("tr")!;
+    expect(await screen.findByRole("heading", { name: "Candidate packages" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Institute packages" })).toBeInTheDocument();
+    const candidateSection = screen.getByRole("heading", { name: "Candidate packages" }).closest("section")
+      ?? screen.getByRole("heading", { name: "Candidate packages" }).parentElement!;
+    const row = within(candidateSection).getByText("IT Fresher").closest("tr")!;
     await userEvent.click(within(row).getByRole("button", { name: "Edit" }));
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("individual candidates");
     const price = within(dialog).getByLabelText(/Price per month/);
     await userEvent.clear(price);
-    await userEvent.type(price, "599");
-    expect(dialog).toHaveTextContent("current subscriber keep their price");
+    await userEvent.type(price, "12000");
+    expect(dialog).toHaveTextContent("current subscriber");
+    expect(dialog).toHaveTextContent("keep their price");
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
-    await vi.waitFor(() => expect(calls.some((c) => c.key === "PUT /api/admin/plans/starter")).toBe(true));
-    expect(calls.find((c) => c.key === "PUT /api/admin/plans/starter")?.body).toEqual({
-      name: "Starter", price_cents: 59900, applications_per_month: 100, mock_interviews_per_month: 10,
-      resumes_per_month: 999_999, is_active: true, sort_order: 1,
+    await vi.waitFor(() => expect(calls.some((c) => c.key === "PUT /api/admin/plans/it_fresher")).toBe(true));
+    expect(calls.find((c) => c.key === "PUT /api/admin/plans/it_fresher")?.body).toEqual({
+      name: "IT Fresher", price_cents: 1_200_000, applications_per_month: 999_999, mock_interviews_per_month: 999_999,
+      resumes_per_month: 999_999, is_active: true, sort_order: 0,
     });
   });
 
-  it("lists campus plans under training institutes and can edit seats", async () => {
+  it("lists campus plans under institutes and can edit seats", async () => {
     const adminPlans: AdminPlan[] = [
-      { code: "free", name: "Free", kind: "personal", price_cents: 0, currency: "INR", interval: "month",
-        limits: { applications_per_month: 10, resumes: 999_999, mock_interviews_per_month: 3 },
+      { code: "it_fresher", name: "IT Fresher", kind: "personal", price_cents: 1_000_000, currency: "INR", interval: "month",
+        limits: { applications_per_month: 999_999, resumes: 999_999, mock_interviews_per_month: 999_999, gst_percent: 18, advance_percent: 10 },
         is_active: true, sort_order: 0, provider_plan_id: "", subscribers: 0 },
-      { code: "campus", name: "Campus", kind: "institute", price_cents: 49900, currency: "INR", interval: "month",
-        limits: { applications_per_month: 100, resumes: 999_999, mock_interviews_per_month: 3, seats: 10 },
+      { code: "campus_it_fresher", name: "IT Fresher", kind: "institute", price_cents: 1_000_000, currency: "INR", interval: "month",
+        limits: { applications_per_month: 999_999, resumes: 999_999, mock_interviews_per_month: 999_999, seats: 1, gst_percent: 18, advance_percent: 10 },
         is_active: true, sort_order: 4, provider_plan_id: "", subscribers: 0 },
     ];
     const calls = mockApi({
       "GET /api/admin/plans": { plans: adminPlans },
-      "PUT /api/admin/plans/campus": (init?: RequestInit) => ({ ...adminPlans[1], ...JSON.parse(String(init?.body)) }),
+      "PUT /api/admin/plans/campus_it_fresher": (init?: RequestInit) => ({ ...adminPlans[1], ...JSON.parse(String(init?.body)) }),
     });
     renderAt("/admin/plans", <Route path="/admin/plans" element={<AdminPlansPage />} />);
-    const row = (await screen.findByText("Campus")).closest("tr")!;
-    expect(row).toHaveTextContent("10");
-    expect(row).toHaveTextContent("4,990");
-    expect(row).toHaveTextContent("1,000 apps");
-    expect(row).toHaveTextContent("30 mock interviews");
-    await userEvent.click(within(row).getByRole("button", { name: "Edit" }));
+    const instituteHeading = await screen.findByRole("heading", { name: "Institute packages" });
+    const instituteSection = instituteHeading.closest("section") ?? instituteHeading.parentElement!;
+    const instituteRow = within(instituteSection).getByText("IT Fresher").closest("tr")!;
+    expect(instituteRow).toHaveTextContent("18%");
+    expect(instituteRow).toHaveTextContent("Unlimited");
+    await userEvent.click(within(instituteRow).getByRole("button", { name: "Edit" }));
     const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveTextContent("per student");
-    expect(dialog).toHaveTextContent("Amount =");
-    expect(dialog).toHaveTextContent("Package: 1,000 applications / month and 30 mock interviews / month");
+    expect(dialog).toHaveTextContent("Per-student fee");
     const seats = within(dialog).getByLabelText("Minimum students");
     await userEvent.clear(seats);
     await userEvent.type(seats, "25");
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
-    await vi.waitFor(() => expect(calls.some((c) => c.key === "PUT /api/admin/plans/campus")).toBe(true));
-    expect(calls.find((c) => c.key === "PUT /api/admin/plans/campus")?.body).toMatchObject({ seats: 25 });
+    await vi.waitFor(() => expect(calls.some((c) => c.key === "PUT /api/admin/plans/campus_it_fresher")).toBe(true));
+    expect(calls.find((c) => c.key === "PUT /api/admin/plans/campus_it_fresher")?.body).toMatchObject({ seats: 25 });
   });
 
   it("sends a test email and shows the mail server's refusal", async () => {
@@ -298,7 +363,7 @@ describe("admin area", () => {
     renderAt("/admin/system", <Route path="/admin/system" element={<AdminSystemPage />} />);
     await userEvent.click(await screen.findByRole("button", { name: "Email & SMTP" }));
     expect(await screen.findByDisplayValue("smtp.example.com")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "2" })).toHaveAttribute("href", "/admin/users?status=unverified");
+    expect(screen.getByRole("link", { name: "2" })).toHaveAttribute("href", "/admin/candidates?status=unverified");
     await userEvent.type(screen.getByLabelText("To"), "ops@example.com");
     await userEvent.click(screen.getByRole("button", { name: "Send test" }));
     expect(await screen.findByText(/SMTPAuthenticationError: bad login/)).toBeInTheDocument();
@@ -424,11 +489,126 @@ describe("admin area", () => {
     expect(screen.getByText("4")).toBeInTheDocument();
   });
 
+  it("shows what the AI concluded about each company", async () => {
+    mockApi({
+      "GET /api/admin/companies": {
+        items: [
+          { company: "Infosys", users: 0, user_emails: [], jobs: 9, applied: 0, search_filters: 0, last_seen: null,
+            website: "https://barrigroup.example", location: "Bangalore",
+            ai: { verdict: "genuine", confidence: 96, company_type: "it_services", summary: "A listed IT services company." } },
+          { company: "Mystery Co", users: 0, user_emails: [], jobs: 1, applied: 0, search_filters: 0, last_seen: null, ai: null },
+        ],
+        total: 2, page: 1, page_size: 25,
+      },
+    });
+    renderAt("/admin/companies", <Route path="/admin/companies" element={<AdminCompaniesPage />} />);
+    expect(await screen.findByText("Genuine")).toBeInTheDocument();
+    expect(screen.getByText(/96% sure · it services/)).toBeInTheDocument();
+    expect(screen.getByText("Checking…")).toBeInTheDocument();
+    expect(screen.getByText("barrigroup.example")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "AI: scam" })).toBeInTheDocument();
+  });
+
+  it("syncs companies from jobs and job sources", async () => {
+    let imported = false;
+    mockApi({
+      "GET /api/admin/companies": { items: [], total: 0, page: 1, page_size: 25 },
+      "POST /api/admin/companies/import": () => {
+        imported = true;
+        return {
+          found: 9000, created: 3, already_listed: 2, with_website: 1,
+          message: "Synced 3 new companies (1 from jobs, 2 from job sources). 2 already listed.",
+        };
+      },
+    });
+    renderAt("/admin/companies", <Route path="/admin/companies" element={<AdminCompaniesPage />} />);
+    await userEvent.click(await screen.findByRole("button", { name: /Sync companies/ }));
+    expect(await screen.findByText(/Synced 3 new companies/)).toBeInTheDocument();
+    expect(imported).toBe(true);
+  });
+
+  it("runs an AI check on companies from the filter bar", async () => {
+    let checked = false;
+    mockApi({
+      "GET /api/admin/companies": {
+        items: [{ company: "Mystery Co", users: 0, user_emails: [], jobs: 1, applied: 0, search_filters: 0, last_seen: null, ai: null }],
+        total: 1, page: 1, page_size: 25,
+      },
+      "POST /api/admin/companies/ai-check": () => {
+        checked = true;
+        return { reviewed: 1, jobs_updated: 2, candidates: 1, pending: 0, message: "Checked 1 company; updated 2 related job verification(s)." };
+      },
+    });
+    renderAt("/admin/companies", <Route path="/admin/companies" element={<AdminCompaniesPage />} />);
+    await userEvent.click(await screen.findByRole("button", { name: /Run AI check/ }));
+    expect(await screen.findByText(/Checked 1 company/)).toBeInTheDocument();
+    expect(checked).toBe(true);
+  });
+
+  it("queues bulk HR profiling from the filter bar", async () => {
+    let queued = false;
+    const calls = mockApi({
+      "GET /api/admin/companies": {
+        items: [{ company: "MLYMPIX", users: 0, user_emails: [], jobs: 0, applied: 0, search_filters: 0, last_seen: null, ai: null }],
+        total: 1, page: 1, page_size: 25,
+      },
+      "POST /api/admin/companies/enrich-bulk": () => {
+        queued = true;
+        return { queued: 1, skipped_ready: 0, skipped_running: 0, candidates: 1, scanned: 0, background: true, companies: [], message: "HR profiling started in the background for 1 company in this filter. Firecrawl runs off the request — refresh the list to see contacts as they fill in." };
+      },
+    });
+    renderAt("/admin/companies", <Route path="/admin/companies" element={<AdminCompaniesPage />} />);
+    expect(await screen.findByRole("button", { name: /Bulk HR profiling/ })).toBeInTheDocument();
+    expect(screen.getByText("Activity")).toBeInTheDocument();
+    expect(screen.getByText("AI")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Bulk HR profiling/ }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByText(/every company under/i)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Start in background/i }));
+    expect(await screen.findByText(/HR profiling started in the background for 1 company/)).toBeInTheDocument();
+    expect(queued).toBe(true);
+    const enrichCall = calls.find((c) => c.key === "POST /api/admin/companies/enrich-bulk");
+    expect(enrichCall?.url).not.toMatch(/limit=/);
+  });
+
+  it("lists every job in the catalogue and opens one in full", async () => {
+    const verification = {
+      verdict: "genuine", status: "genuine", label: "Genuine", tone: "green", score: 88, flags: [], signals: [], summary: "Looks real.",
+      decision: "", decision_note: "", decided_at: null, checked_at: null, can_apply: true, needs_approval: false, blocked: false,
+    };
+    mockApi({
+      "GET /api/admin/jobs": {
+        items: [{
+          id: "j1", title: "Cloud Engineer", company: "Infosys", location: "Bangalore", source: "naukri", job_url: "https://example.test/1",
+          discovered_at: "2026-12-04T10:00:00+00:00", listing_status: "active", candidates_matched: 3, applied: 1, verification,
+        }],
+        total: 1, page: 1, page_size: 25, counts: { genuine: 1, doubt: 0, blocked: 0 },
+        sources: [{ key: "naukri", count: 1 }], ai_pending: 0,
+      },
+      "GET /api/admin/jobs/j1": {
+        id: "j1", title: "Cloud Engineer", company: "Infosys", location: "Bangalore", source: "naukri", job_url: "https://example.test/1",
+        application_url: "", employer_website: "", discovered_at: "2026-12-04T10:00:00+00:00", posted_at: null, expires_at: null,
+        employment_type: "", work_setting: "", experience_level: "", experience_min: null, experience_max: null, salary_min: null,
+        salary_max: null, salary_currency: "", salary_period: "", education: "", industry: "", description: "Build cloud things.",
+        responsibilities: "", required_skills: ["AWS"], preferred_skills: [], contacts: [], jd_status: "captured", listing_status: "active",
+        verification, company_review: null, candidates_matched: 3, applied: 1,
+      },
+    });
+    renderAt("/admin/jobs", <Route path="/admin/jobs" element={<AdminJobsPage />} />);
+    expect(await screen.findByRole("heading", { name: "Jobs" })).toBeInTheDocument();
+    expect(await screen.findByText("Cloud Engineer")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "View Cloud Engineer" }));
+    expect(await screen.findByText("Build cloud things.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Re-check with AI/ })).toBeInTheDocument();
+  });
+
   it("opens a company dashboard with jobs and a contact directory", async () => {
     mockApi({
       "GET /api/admin/companies/detail": {
         company: "Acme", users: 1, jobs: 2, applied: 3, search_filters: 1, locations: ["India"],
-        last_seen: "2026-10-10T08:00:00+00:00",
+        location: "Bengaluru", website: "https://acme.example", industry: "Financial services",
+        about: "Acme builds payments software.", last_seen: "2026-10-10T08:00:00+00:00",
+        ai: null, trust: null, portals: [],
         job_list: [{ id: "j1", title: "Backend Engineer", location: "India", job_url: "https://www.linkedin.com/jobs/view/1", applied: 3, other: 1, users: 1, last_seen: "2026-10-10T08:00:00+00:00" }],
         contacts: [{ name: "Priya Shah", email: "hiring@acme.com", phone: "+91 98450 11223", role: "Recruiter", link: "", jobs: [{ title: "Backend Engineer", job_url: "" }] }],
       },
@@ -436,7 +616,16 @@ describe("admin area", () => {
     renderAt("/admin/companies/Acme", <Route path="/admin/companies/:company" element={<AdminCompanyPage />} />);
     expect(await screen.findByRole("heading", { name: "Acme" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Overview" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Merge" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Run AI check" }).length).toBeGreaterThan(0);
+    expect(screen.getByText("AI unchecked")).toBeInTheDocument();
     expect(screen.getByText("Automation funnel")).toBeInTheDocument();
+    expect(screen.getByText("Company details")).toBeInTheDocument();
+    expect(screen.getByText("AI verification")).toBeInTheDocument();
+    expect(screen.getAllByText("Bengaluru").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("acme.example").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Acme builds payments software.").length).toBeGreaterThan(0);
     await userEvent.click(screen.getByRole("button", { name: /Jobs \(\d+\)/ }));
     expect(screen.getAllByText("Backend Engineer").length).toBeGreaterThan(0);
     await userEvent.click(screen.getByRole("button", { name: /Contacts \(\d+\)/ }));
@@ -444,6 +633,9 @@ describe("admin area", () => {
     expect(screen.getByRole("link", { name: "hiring@acme.com" })).toHaveAttribute("href", "mailto:hiring@acme.com");
     expect(screen.getByText("+91 98450 11223")).toBeInTheDocument();
     expect(screen.getAllByText("Contact directory").length).toBeGreaterThan(0);
+    await userEvent.click(screen.getByRole("button", { name: /Trust \(\d+\)/ }));
+    expect(screen.getByText("No trust record")).toBeInTheDocument();
+    expect(screen.getByText("No portals linked")).toBeInTheDocument();
   });
 
   it("creates an institute from the list page", async () => {
@@ -602,7 +794,16 @@ describe("admin area", () => {
       students: [student],
       invitations: [],
       seats: { counts: seats, items: [{ id: "seat1", subscription_id: "s1", status: "assigned", created_at: "2026-10-01T00:00:00+00:00" }] },
-      reports: { seats, assignments_by_status: { invited: 0, pending_candidate_acceptance: 0, active: 1, rejected: 0, suspended: 0, released: 0, expired: 0, cancelled: 0 } },
+      reports: {
+        seats,
+        assignments_by_status: { invited: 0, pending_candidate_acceptance: 0, active: 1, rejected: 0, suspended: 0, released: 0, expired: 0, cancelled: 0 },
+        placement: {
+          students: 1, students_with_applications: 0, students_applied: 0,
+          applications_by_status: {}, searched: 0, applied: 0, failed: 0, skipped: 0,
+          success_rate: null, average_applications_per_student: 0, daily: [],
+          top_companies: [], per_student: [], recent_applications: [],
+        },
+      },
       members: [{ id: "m1", user_id: "u2", email: "priya.riverside@example.com", name: "Priya Rao", role: "admin", status: "active" }],
       commissions: [],
     };
@@ -798,5 +999,84 @@ describe("admin area", () => {
     expect(screen.getByRole("button", { name: "Mark active" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Log in as" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Reset password" })).toBeInTheDocument();
+  });
+
+  it("asks before approving a portal and sends the basis the admin typed", async () => {
+    const calls = mockApi({
+      "GET /api/admin/portals": { items: [{ id: "po1", host: "careers.acme.com", ats_type: "custom", status: "pending", success_count: 0, fail_count: 0, company_key: "acme", company_name: "Acme", discovered_via: "paste", account_policy: "" }] },
+      "GET /api/admin/portals/pending": { items: [] },
+      "GET /api/admin/portals/trust": { items: [] },
+      "GET /api/admin/portals/job-sources": { items: [] },
+      "GET /api/admin/portals/telegram": { configured: false, allowlist: [] },
+      "GET /api/admin/portals/platform-accounts": { items: [] },
+      "GET /api/admin/portals/global-tasks": { items: [] },
+      "GET /api/admin/portals/mail-log": { items: [] },
+      "GET /api/admin/portals/destinations": { items: [] },
+      "POST /api/admin/portals/po1/approve": {},
+    });
+    const sent = () => calls.find((c) => c.key === "POST /api/admin/portals/po1/approve")?.body as Record<string, unknown> | undefined;
+    renderAt("/admin/portals", <Route path="/admin/portals" element={<PortalsPage />} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    expect(sent()).toBeUndefined();
+    const dialog = await openDialog();
+    const basis = within(dialog).getByLabelText("Permission basis");
+    await userEvent.clear(basis);
+    await userEvent.type(basis, "Public careers page reviewed");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Approve", hidden: true }));
+    await vi.waitFor(() => expect(sent()).toBeDefined());
+    expect(sent()?.permission_basis).toBe("Public careers page reviewed");
+  });
+
+  it("refunds a payment only after a reason is given", async () => {
+    const calls = mockApi({
+      "GET /api/admin/analytics": { revenue_30d_cents: {}, subscriptions: { past_due: 0, by_plan: [] } },
+      "GET /api/admin/payments": {
+        items: [{ id: "pay1", user_id: "u1", user_email: "alice@example.com", amount_cents: 49900, currency: "INR", status: "captured", method: "card", description: "Starter", paid_at: "2026-10-01T00:00:00+00:00", provider: "razorpay", refunded_cents: 0 }],
+        total: 1, page: 1, page_size: 25,
+      },
+      "POST /api/admin/payments/pay1/refund": {},
+    });
+    renderAt("/admin/payments", <Route path="/admin/payments" element={<AdminPaymentsPage />} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Refund" }));
+    const dialog = await openDialog();
+    const confirm = within(dialog).getByRole("button", { name: /^Refund/, hidden: true });
+    expect(confirm).toBeDisabled();
+    await userEvent.type(within(dialog).getByLabelText(/Reason/), "Duplicate charge");
+    await userEvent.click(confirm);
+    await vi.waitFor(() => expect(calls.some((c) => c.key === "POST /api/admin/payments/pay1/refund")).toBe(true));
+    expect(calls.find((c) => c.key === "POST /api/admin/payments/pay1/refund")?.body).toMatchObject({ reason: "Duplicate charge" });
+  });
+
+  it("lists entitlements and revokes one after confirming", async () => {
+    let revoked = false;
+    mockApi({
+      "GET /api/admin/entitlements": {
+        items: [{ id: "en1", user_id: "u1", user_email: "alice@example.com", sku: "interview-pack", status: "active", source_type: "admin", source_id: "x", starts_at: "2026-10-01T00:00:00+00:00", ends_at: null, limits: {} }],
+        total: 1, page: 1, page_size: 25,
+      },
+      "POST /api/admin/entitlements/en1/revoke": () => { revoked = true; return {}; },
+    });
+    renderAt("/admin/entitlements", <Route path="/admin/entitlements" element={<AdminEntitlementsPage />} />);
+    expect(await screen.findByText("interview-pack")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Revoke" }));
+    expect(revoked).toBe(false);
+    await userEvent.click(within(await openDialog()).getByRole("button", { name: "Revoke", hidden: true }));
+    await vi.waitFor(() => expect(revoked).toBe(true));
+  });
+
+  it("suspends a job source only after the confirmation dialog", async () => {
+    let suspended = false;
+    mockApi({
+      "GET /api/admin/job-sources": { items: [{
+        key: "feed1", name: "Acme feed", access_method: "public_feed", authorized_url: "https://acme.example/jobs.rss", authorization_status: "approved",
+        enabled: true, credential_configured: false, discovered_count: 3, duplicate_count: 0, failure_count: 0, last_success_at: null, last_error: "", suspension_reason: "",
+      }] },
+      "POST /api/admin/job-sources/feed1/suspend": () => { suspended = true; return {}; },
+    });
+    renderAt("/admin/job-sources", <Route path="/admin/job-sources" element={<AdminJobSourcesPage />} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Suspend" }));
+    expect(suspended).toBe(false);
+    await userEvent.click(within(await openDialog()).getByRole("button", { name: "Suspend", hidden: true }));
+    await vi.waitFor(() => expect(suspended).toBe(true));
   });
 });

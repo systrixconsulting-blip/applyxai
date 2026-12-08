@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bot, Building, ExternalLink, IndianRupee, Laptop, ListChecks, Receipt, Search } from "lucide-react";
+import { Bot, Building, Download, ExternalLink, FileDown, Globe, Image, IndianRupee, Laptop, ListChecks, Pencil, Receipt, Search, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Select, TextInput } from "../../components/form";
@@ -9,9 +9,10 @@ import { useToast } from "../../components/Toast";
 import { Alert, Badge, Button, ButtonLink, Card, EmptyState, PageHeader, Spinner, cx } from "../../components/ui";
 import { formatDate, formatDateTime, formatMoney, safeExternalUrl, STATUS_LABELS, STATUS_TONES } from "../../lib/format";
 import { useDebounced } from "../../lib/useDebounced";
-import { errorMessage } from "../../services/api";
+import { buildUrl, errorMessage } from "../../services/api";
 import { admin, plans as plansApi } from "../../services/endpoints";
 import { APPLICATION_STATUSES, type AdminPayment, type AdminRun, type ApplicationStatus, type SubscriptionStatus } from "../../types";
+import { CompanyEditModal, CompanyMergeModal } from "./CompanyModals";
 import { FilterChip, FilterChipBrand, PAGE_SIZE, providerLabel, RUN_LABELS, RUN_TONES, SUB_LABELS, SubBadge, Table, Td, UserLink } from "./shared";
 
 // ------------------------------------------------------------------------------------------ subscriptions
@@ -152,7 +153,55 @@ function AdminPaymentFilters({ status, q, onStatus, onQ }: {
   );
 }
 
+function RefundModal({ payment, onClose }: { payment: AdminPayment | null; onClose: () => void }) {
+  const client = useQueryClient();
+  const toast = useToast();
+  const [amount, setAmount] = useState("");
+  const [reason, setReason] = useState("");
+  const [recordOnly, setRecordOnly] = useState(false);
+  const remaining = payment ? payment.amount_cents - (payment.refunded_cents ?? 0) : 0;
+  const cents = amount.trim() ? Math.round(Number(amount) * 100) : remaining;
+  const refund = useMutation({
+    mutationFn: () => admin.refundPayment(payment!.id, { amount_cents: amount.trim() ? cents : undefined, reason: reason.trim(), record_only: recordOnly }),
+    onSuccess: () => {
+      toast.success(recordOnly ? "Refund recorded." : "Refund sent to the payment provider.");
+      void client.invalidateQueries({ queryKey: ["admin"] });
+      setAmount(""); setReason(""); setRecordOnly(false);
+      onClose();
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  const invalid = !(cents > 0 && cents <= remaining) || reason.trim().length < 4;
+  return (
+    <Modal open={payment !== null} onClose={onClose} title="Refund payment" footer={(
+      <>
+        <Button variant="secondary" onClick={onClose}>Cancel</Button>
+        <Button variant="danger" loading={refund.isPending} disabled={invalid} onClick={() => refund.mutate()}>
+          {recordOnly ? "Record refund" : "Refund"} {Number.isFinite(cents) && cents > 0 ? formatMoney(cents, payment?.currency ?? "INR") : ""}
+        </Button>
+      </>
+    )}>
+      {payment && (
+        <div className="space-y-3">
+          <p className="text-sm text-slate-600">
+            {payment.user_email} paid {formatMoney(payment.amount_cents, payment.currency)}.
+            {(payment.refunded_cents ?? 0) > 0 && <> Already refunded {formatMoney(payment.refunded_cents ?? 0, payment.currency)}.</>}
+            {" "}You can refund up to {formatMoney(remaining, payment.currency)}.
+          </p>
+          <TextInput label={`Amount (leave blank to refund ${formatMoney(remaining, payment.currency)})`} value={amount} onChange={setAmount} inputMode="decimal" />
+          <TextInput label="Reason (saved in the audit log)" value={reason} onChange={setReason} />
+          <label className="flex items-start gap-2 text-sm text-slate-700">
+            <input type="checkbox" className="mt-1" checked={recordOnly} onChange={(e) => setRecordOnly(e.target.checked)} />
+            <span>I already refunded this in the provider&apos;s dashboard. Only record it here; do not send money again.</span>
+          </label>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
 export function AdminPaymentsPage() {
+  const [refunding, setRefunding] = useState<AdminPayment | null>(null);
   const [status, setStatus] = useState("");
   const [q, setQ] = useState("");
   const search = useDebounced(q.trim());
@@ -221,7 +270,7 @@ export function AdminPaymentsPage() {
               Showing <span className="font-medium text-slate-900">{data.items.length}</span> of{" "}
               <span className="font-medium text-slate-900">{data.total.toLocaleString()}</span> payments
             </p>
-            <Table head={["User", "Date", "Description", "Amount", "Status", "Provider"]} dim={isFetching}>
+            <Table head={["User", "Date", "Description", "Amount", "Status", "Provider", ""]} dim={isFetching}>
               {data.items.map((p: AdminPayment) => (
                 <tr key={p.id} className="hover:bg-slate-50/80">
                   <Td className="whitespace-nowrap"><UserLink id={p.user_id} email={p.user_email} /></Td>
@@ -235,6 +284,12 @@ export function AdminPaymentsPage() {
                     <Badge tone={p.status === "captured" ? "green" : p.status === "failed" ? "red" : "slate"}>{p.status || "—"}</Badge>
                   </Td>
                   <Td><ProviderBadge provider={p.provider} /></Td>
+                  <Td className="whitespace-nowrap">
+                    {(p.refunded_cents ?? 0) > 0 && <p className="mb-1 text-xs text-slate-500">Refunded {formatMoney(p.refunded_cents ?? 0, p.currency)}</p>}
+                    {p.status === "captured" && p.amount_cents > (p.refunded_cents ?? 0) && (
+                      <Button size="sm" variant="secondary" onClick={() => setRefunding(p)}><Undo2 className="h-4 w-4" aria-hidden /> Refund</Button>
+                    )}
+                  </Td>
                 </tr>
               ))}
             </Table>
@@ -242,6 +297,7 @@ export function AdminPaymentsPage() {
           </Card>
         )}
       </div>
+      <RefundModal payment={refunding} onClose={() => setRefunding(null)} />
     </>
   );
 }
@@ -585,16 +641,46 @@ const COMPANY_SORTS = [
   { value: "-company", label: "Company name (Z–A)" },
 ] as const;
 
-type CompanyListFilter = "" | "applied" | "search" | "jobs";
+type CompanyListFilter = "" | "applied" | "search" | "jobs" | "ai_genuine" | "ai_doubt" | "ai_scam" | "ai_unchecked";
 
 const COMPANY_FILTER_LABELS: Record<CompanyListFilter, string> = {
   "": "All companies",
   applied: "Has applications",
   search: "In search filters",
   jobs: "Has jobs from automation",
+  ai_genuine: "AI: genuine",
+  ai_doubt: "AI: doubt",
+  ai_scam: "AI: scam",
+  ai_unchecked: "Not checked by AI",
 };
 
+const AI_TONES = { genuine: "green", doubt: "amber", scam: "red" } as const;
+const AI_LABELS = { genuine: "Genuine", doubt: "Doubt", scam: "Likely scam" } as const;
+
+function CompanyListLogo({ name, logoUrl }: { name: string; logoUrl?: string }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white ring-1 ring-slate-200/80">
+      {logoUrl && !failed ? (
+        <img
+          src={logoUrl}
+          alt=""
+          title={name}
+          className="h-5 w-5 object-contain"
+          loading="lazy"
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        <Building className="h-4 w-4 text-slate-400" aria-hidden />
+      )}
+    </span>
+  );
+}
+
 export function AdminCompaniesPage() {
+  const [editing, setEditing] = useState<string | null>(null);
+  const [merging, setMerging] = useState<string | null>(null);
+  const [confirmBulkProfile, setConfirmBulkProfile] = useState(false);
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<string>("-last_seen");
   const [scope, setScope] = useState<CompanyListFilter>("");
@@ -612,35 +698,97 @@ export function AdminCompaniesPage() {
   });
   const hasFilters = Boolean(search || scope || sort !== "-last_seen");
   const resetPage = () => setPage(1);
+  const client = useQueryClient();
+  const toast = useToast();
+  const importing = useMutation({
+    mutationFn: () => admin.importCompanies(),
+    onSuccess: (r) => {
+      const msg = (r as { message?: string }).message;
+      toast.success(
+        msg
+          || (r.created
+            ? `Synced ${r.created} new ${r.created === 1 ? "company" : "companies"} from jobs and job sources (${r.already_listed} already listed).`
+            : `Nothing new: all ${r.found} companies are already listed.`),
+      );
+      client.invalidateQueries({ queryKey: ["admin", "companies"] });
+      window.setTimeout(() => client.invalidateQueries({ queryKey: ["admin", "companies"] }), 15_000);
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  const importLogos = useMutation({
+    mutationFn: () => admin.importCompanyLogos(false),
+    onSuccess: (r) => {
+      toast.success(r.message || `Imported logos for ${r.filled} companies.`);
+      client.invalidateQueries({ queryKey: ["admin", "companies"] });
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  const aiCheck = useMutation({
+    mutationFn: () =>
+      admin.runCompanyAiCheck({
+        q: search || undefined,
+        filter: scope || undefined,
+        limit: 24,
+        force: scope === "ai_genuine" || scope === "ai_doubt" || scope === "ai_scam",
+      }),
+    onSuccess: (r) => {
+      toast.success(r.message || `Checked ${r.reviewed} compan${r.reviewed === 1 ? "y" : "ies"}.`);
+      client.invalidateQueries({ queryKey: ["admin", "companies"] });
+      if ((r.queued ?? 0) > 0 || (r.pending ?? 0) > 0) {
+        window.setTimeout(() => client.invalidateQueries({ queryKey: ["admin", "companies"] }), 8000);
+      }
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  const bulkProfile = useMutation({
+    mutationFn: () =>
+      admin.enrichCompaniesBulk({
+        q: search || undefined,
+        filter: scope || undefined,
+        force: false,
+      }),
+    onSuccess: (r) => {
+      setConfirmBulkProfile(false);
+      toast.success(r.message || `HR profiling started in the background for ${r.queued} companies.`);
+      client.invalidateQueries({ queryKey: ["admin", "companies"] });
+      window.setTimeout(() => client.invalidateQueries({ queryKey: ["admin", "companies"] }), 10_000);
+      window.setTimeout(() => client.invalidateQueries({ queryKey: ["admin", "companies"] }), 30_000);
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  const bulkTargetLabel = scope ? COMPANY_FILTER_LABELS[scope].toLowerCase() : "all companies";
+  const bulkTargetCount = data?.total ?? 0;
   const sortLabel = COMPANY_SORTS.find((s) => s.value === sort)?.label ?? sort;
+  const activityFilters = ["", "jobs", "applied", "search"] as const;
+  const aiFilters = ["ai_genuine", "ai_doubt", "ai_scam", "ai_unchecked"] as const;
+  const busy = aiCheck.isPending || bulkProfile.isPending || importing.isPending || importLogos.isPending;
 
   return (
     <>
-      <PageHeader title="Companies" description="Companies from user search filters and every job the automation engine opens on LinkedIn or Naukri." />
+      <PageHeader
+        title="Companies"
+        description="Every listed company is AI-checked once added. Use Run AI check to finish any still pending, or re-check a filter."
+        actions={(
+          <a
+            href={buildUrl("/admin/export/companies", { q: search || undefined, filter: scope || undefined })}
+            className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50"
+          >
+            <FileDown className="h-4 w-4" aria-hidden /> Export CSV
+          </a>
+        )}
+      />
       <Card>
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,14rem)] lg:items-end">
-          <div className="space-y-4">
-            <div className="relative max-w-md">
-              <TextInput
-                label="Search"
-                value={q}
-                onChange={(v) => { setQ(v); resetPage(); }}
-                placeholder="Company name or user email"
-                maxLength={200}
-                className="pl-9"
-              />
-              <Search className="pointer-events-none absolute bottom-2.5 left-3 h-4 w-4 text-slate-400" aria-hidden />
-            </div>
-            <div>
-              <span className="mb-2 block text-sm font-medium text-slate-700">Show</span>
-              <div className="flex flex-wrap gap-2">
-                {(["", "jobs", "applied", "search"] as const).map((key) => (
-                  <FilterChip key={key || "all"} active={scope === key} onClick={() => { setScope(key); resetPage(); }}>
-                    {COMPANY_FILTER_LABELS[key]}
-                  </FilterChip>
-                ))}
-              </div>
-            </div>
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,16rem)] lg:items-end">
+          <div className="relative">
+            <TextInput
+              label="Search"
+              value={q}
+              onChange={(v) => { setQ(v); resetPage(); }}
+              placeholder="Company name or user email"
+              maxLength={200}
+              className="pl-9"
+            />
+            <Search className="pointer-events-none absolute bottom-2.5 left-3 h-4 w-4 text-slate-400" aria-hidden />
           </div>
           <Select
             label="Sort by"
@@ -649,20 +797,86 @@ export function AdminCompaniesPage() {
             options={COMPANY_SORTS.map((s) => ({ value: s.value, label: s.label }))}
           />
         </div>
-        {hasFilters && (
-          <p className="mt-3 text-xs text-slate-500">
-            {search && <>Search “{search}”. </>}
-            {scope && <>Filter: {COMPANY_FILTER_LABELS[scope]}. </>}
-            {sort !== "-last_seen" && <>Sort: {sortLabel}. </>}
-            <button
-              type="button"
-              className="font-medium text-brand-700 hover:underline"
-              onClick={() => { setQ(""); setScope(""); setSort("-last_seen"); resetPage(); }}
-            >
-              Clear all
-            </button>
-          </p>
-        )}
+
+        <div className="mt-4 space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="mr-1 text-xs font-medium uppercase tracking-wide text-slate-500">Activity</span>
+            {activityFilters.map((key) => (
+              <FilterChip key={key || "all"} active={scope === key} onClick={() => { setScope(key); resetPage(); }}>
+                {COMPANY_FILTER_LABELS[key]}
+              </FilterChip>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="mr-1 text-xs font-medium uppercase tracking-wide text-slate-500">AI</span>
+            {aiFilters.map((key) => (
+              <FilterChipBrand key={key} active={scope === key} onClick={() => { setScope(scope === key ? "" : key); resetPage(); }}>
+                {COMPANY_FILTER_LABELS[key]}
+              </FilterChipBrand>
+            ))}
+            {hasFilters && (
+              <button
+                type="button"
+                className="ml-1 text-sm font-medium text-brand-700 hover:underline"
+                onClick={() => { setQ(""); setScope(""); setSort("-last_seen"); resetPage(); }}
+              >
+                Clear all
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
+          <Button
+            variant="primary"
+            loading={aiCheck.isPending}
+            disabled={busy && !aiCheck.isPending}
+            onClick={() => aiCheck.mutate()}
+            title={
+              scope.startsWith("ai_") && scope !== "ai_unchecked"
+                ? "Ask the AI again about companies in this filter"
+                : "Finish AI checks for companies that are still pending (new companies are checked automatically)"
+            }
+          >
+            <Bot className="h-4 w-4" aria-hidden />
+            {aiCheck.isPending ? "Running AI check…" : "Run AI check"}
+          </Button>
+          <Button
+            variant="secondary"
+            loading={bulkProfile.isPending}
+            disabled={(busy && !bulkProfile.isPending) || bulkTargetCount === 0}
+            onClick={() => setConfirmBulkProfile(true)}
+            title="Start Firecrawl HR profiling in the background for every company in this filter that still needs it"
+          >
+            <Globe className="h-4 w-4" aria-hidden />
+            {bulkProfile.isPending ? "Starting…" : "Bulk HR profiling"}
+          </Button>
+          <Button
+            variant="secondary"
+            loading={importing.isPending}
+            disabled={busy && !importing.isPending}
+            onClick={() => importing.mutate()}
+            title="Sync employers from the Jobs catalogue and career-page job sources into this list"
+          >
+            <Download className="h-4 w-4" aria-hidden /> Sync companies
+          </Button>
+          <Button
+            variant="secondary"
+            loading={importLogos.isPending}
+            disabled={busy && !importLogos.isPending}
+            onClick={() => importLogos.mutate()}
+            title="Fill missing logos from each company's website domain"
+          >
+            <Image className="h-4 w-4" aria-hidden />
+            {importLogos.isPending ? "Importing logos…" : "Import logos"}
+          </Button>
+          {scope && (
+            <span className="text-xs text-slate-500">
+              Actions apply to: {COMPANY_FILTER_LABELS[scope]}
+              {search ? ` · “${search}”` : ""}
+            </span>
+          )}
+        </div>
       </Card>
       <div className="mt-6">
         {isLoading ? <Spinner /> : error || !data ? <Alert kind="error">{errorMessage(error)}</Alert> : data.total === 0 ? (
@@ -678,17 +892,39 @@ export function AdminCompaniesPage() {
               <span className="font-medium text-slate-900">{data.total.toLocaleString()}</span> companies
               <span className="text-slate-400"> · sorted by {sortLabel.toLowerCase()}</span>
             </p>
-            <Table head={["Company", "Users", "Jobs found", "Applied", "In search filters", "Last seen", ""]} dim={isFetching}>
+            <Table head={["Company", "AI check", "Website", "Location", "Users", "Jobs found", "Applied", "In search filters", "Last seen", ""]} dim={isFetching}>
               {data.items.map((c) => (
                 <tr key={c.company} className="hover:bg-slate-50/80">
                   <Td>
                     <Link
                       to={`/admin/companies/${encodeURIComponent(c.company)}`}
-                      className="font-medium text-brand-800 hover:text-brand-700 hover:underline"
+                      className="inline-flex max-w-[16rem] items-center gap-2.5 font-medium text-brand-800 hover:text-brand-700 hover:underline"
                     >
-                      {c.company}
+                      <CompanyListLogo name={c.company} logoUrl={c.logo_url} />
+                      <span className="truncate">{c.company}</span>
                     </Link>
                   </Td>
+                  <Td>
+                    {c.ai ? (
+                      <span title={c.ai.summary || undefined}>
+                        <Badge tone={AI_TONES[c.ai.verdict]}>{AI_LABELS[c.ai.verdict]}</Badge>
+                        <span className="mt-1 block text-xs text-slate-500">
+                          {c.ai.confidence}% sure{c.ai.company_type && c.ai.company_type !== "unknown" ? ` · ${c.ai.company_type.replace(/_/g, " ")}` : ""}
+                        </span>
+                      </span>
+                    ) : <span className="text-xs text-amber-700">Checking…</span>}
+                  </Td>
+                  <Td>
+                    {c.website ? (
+                      <span className="inline-flex max-w-[12rem] items-center gap-1">
+                        <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden />
+                        <a href={c.website} target="_blank" rel="noopener noreferrer" className="truncate text-brand-700 hover:underline">
+                          {c.website.replace(/^https?:\/\//, "").replace(/\/$/, "")}
+                        </a>
+                      </span>
+                    ) : <span className="text-slate-400">—</span>}
+                  </Td>
+                  <Td className="max-w-[10rem] text-slate-600">{c.location || "—"}</Td>
                   <Td>
                     <p>{c.users.toLocaleString()}</p>
                     {c.user_emails.length > 0 && (
@@ -702,7 +938,11 @@ export function AdminCompaniesPage() {
                   <Td className="tabular-nums">{c.search_filters.toLocaleString()}</Td>
                   <Td className="whitespace-nowrap text-slate-600">{c.last_seen ? formatDateTime(c.last_seen) : "—"}</Td>
                   <Td className="whitespace-nowrap">
-                    <ButtonLink to={`/admin/companies/${encodeURIComponent(c.company)}`} size="sm" variant="secondary">View</ButtonLink>
+                    <span className="inline-flex gap-1.5">
+                      <ButtonLink to={`/admin/companies/${encodeURIComponent(c.company)}`} size="sm" variant="secondary">View</ButtonLink>
+                      <Button size="sm" variant="secondary" aria-label={`Edit ${c.company}`} onClick={() => setEditing(c.company)}><Pencil className="h-4 w-4" aria-hidden /></Button>
+                      <Button size="sm" variant="secondary" onClick={() => setMerging(c.company)}>Merge</Button>
+                    </span>
                   </Td>
                 </tr>
               ))}
@@ -711,6 +951,25 @@ export function AdminCompaniesPage() {
           </Card>
         )}
       </div>
+      <CompanyEditModal company={editing} onClose={() => setEditing(null)} />
+      <CompanyMergeModal company={merging} onClose={() => setMerging(null)} />
+      <ConfirmDialog
+        open={confirmBulkProfile}
+        onClose={() => !bulkProfile.isPending && setConfirmBulkProfile(false)}
+        title="Start HR profiling in the background?"
+        confirmLabel={bulkProfile.isPending ? "Starting…" : "Start in background"}
+        loading={bulkProfile.isPending}
+        onConfirm={() => bulkProfile.mutate()}
+        message={(
+          <p className="text-sm text-slate-600">
+            Firecrawl HR profiling starts immediately in the background for every company under{" "}
+            <strong>{bulkTargetLabel}</strong>
+            {search ? <> matching “{search}”</> : null}
+            {bulkTargetCount > 0 ? <> ({bulkTargetCount.toLocaleString()} in the list)</> : null}. Already-profiled
+            companies are skipped. You can keep using the page — refresh later to see contacts and job links.
+          </p>
+        )}
+      />
     </>
   );
 }

@@ -20,6 +20,8 @@ const dashboardStats = {
   },
 };
 
+const noMatches = { items: [], total: 0, page: 1, page_size: 20, counts: { genuine: 0, doubt: 0, blocked: 0 }, sources: [], ai_pending: 0 };
+
 describe("JobsDashboard", () => {
   it("shows empty state when no jobs", async () => {
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo) => {
@@ -38,6 +40,7 @@ describe("JobsDashboard", () => {
           application_fields: [],
         });
       }
+      if (url.includes("/jobs/for-you")) return ok(noMatches);
       if (url.includes("/jobs")) return ok({ items: [], total: 0, page: 1, page_size: 20 });
       throw new Error(`unexpected fetch: ${url}`);
     }));
@@ -71,6 +74,7 @@ describe("JobsDashboard", () => {
           application_fields: [],
         });
       }
+      if (url.includes("/jobs/for-you")) return ok(noMatches);
       if (url.includes("/jobs")) {
         return ok({
           items: [{
@@ -124,6 +128,7 @@ describe("JobsDashboard", () => {
           application_fields: [],
         });
       }
+      if (url.includes("/jobs/for-you")) return ok(noMatches);
       if (url.includes("/jobs")) {
         return ok({
           items: [{

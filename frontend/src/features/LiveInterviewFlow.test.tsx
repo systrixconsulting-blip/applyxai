@@ -57,21 +57,12 @@ function mockFetch(routes: Record<string, unknown>) {
   );
 }
 
-const tokenMessage = {
-  id: "m1",
-  sender: "admin" as const,
-  kind: "token" as const,
-  body: "Your live interview token is ready.",
-  created_at: "2026-10-18T00:00:00Z",
-  meta: { token: "12345678", token_status: "unused" as const },
-};
-
 function renderFlow(props: Partial<ComponentProps<typeof LiveInterviewFlow>> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <LiveInterviewFlow messages={[tokenMessage]} {...props} />
+        <LiveInterviewFlow {...props} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -98,7 +89,8 @@ describe("LiveInterviewFlow", () => {
     await user.click(startBtn);
     await waitFor(() => {
       expect(probeAudioMock).toHaveBeenCalled();
-      expect(startMock).toHaveBeenCalledWith("12345678", null);
+      // Included live interviews start without a purchased token (API issues a free session).
+      expect(startMock).toHaveBeenCalledWith("", null);
       expect(showCoachMock).toHaveBeenCalled();
     });
   });

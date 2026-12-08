@@ -8,7 +8,12 @@ import { Alert, Badge, Button, EmptyState, Spinner } from "../../components/ui";
 import { formatDateTime } from "../../lib/format";
 import { errorMessage, fieldErrors } from "../../services/api";
 import { admin } from "../../services/endpoints";
-import type { DomainChallenge, InstituteDomain, InstituteDomainType } from "../../types";
+import type {
+  DomainChallenge,
+  EdgeWildcardPlan,
+  InstituteDomain,
+  InstituteDomainType,
+} from "../../types";
 
 const TYPES: { value: InstituteDomainType; label: string }[] = [
   { value: "platform_subdomain", label: "Platform subdomain" },
@@ -48,6 +53,7 @@ const SSL_LABELS: Record<string, string> = {
 };
 
 type Tone = "green" | "amber" | "red" | "slate" | "blue" | "brand";
+type OperatorNote = { kind: "info" | "success" | "error"; text: string };
 
 function labelOf(map: Record<string, string>, value: string) {
   return map[value] ?? value;
@@ -99,7 +105,14 @@ export function InstituteDomains({ instituteId }: { instituteId: string }) {
   const [confirm, setConfirm] = useState<{ title: string; message: string; confirm: string; danger?: boolean; run: () => void } | null>(null);
   const [reasonFor, setReasonFor] = useState<{ domain: InstituteDomain; action: "suspend" | "remove" } | null>(null);
   const [reason, setReason] = useState("");
+  const [domainNotes, setDomainNotes] = useState<Record<string, OperatorNote>>({});
+  const [edgeInstallNote, setEdgeInstallNote] = useState<OperatorNote | null>(null);
   const key = ["admin", "institute", instituteId, "domains", page];
+  const edgePlanKey = ["admin", "edge", "wildcard-plan"];
+  const edgePlan = useQuery({
+    queryKey: edgePlanKey,
+    queryFn: () => admin.edgeWildcardPlan(),
+  });
   const { data, isLoading, isFetching, error } = useQuery({
     queryKey: key,
     queryFn: () => admin.instituteDomains(instituteId, { page, page_size: 20 }),
@@ -214,6 +227,76 @@ export function InstituteDomains({ instituteId }: { instituteId: string }) {
     onError: (error) => { setConfirm(null); fail(error); },
   });
 
+  const dnsCheck = useMutation({
+    mutationFn: (domainId: string) => admin.instituteDomainDnsCheck(instituteId, domainId),
+    onSuccess: (result) => {
+      setNotice("");
+      const kind = result.outcome === "matches_edge" ? "success" : "info";
+      const changed = result.changed ? " Routing status was updated." : "";
+      setDomainNotes((prev) => ({
+        ...prev,
+        [result.domain_id]: {
+          kind,
+          text: `${result.outcome}: ${result.message}${changed}`,
+        },
+      }));
+      refresh();
+    },
+    onError: fail,
+  });
+
+  const certificateIssue = useMutation({
+    mutationFn: (domainId: string) => admin.instituteDomainCertificateIssue(instituteId, domainId),
+    onSuccess: (result, domainId) => {
+      setNotice("");
+      if (result.issued) {
+        setDomainNotes((prev) => ({
+          ...prev,
+          [domainId]: { kind: "success", text: "ACME reported that a certificate was issued." },
+        }));
+        toast.success("Certificate issue completed.");
+      } else {
+        setDomainNotes((prev) => ({
+          ...prev,
+          [domainId]: {
+            kind: "info",
+            text: "ACME did not issue a certificate (issued: false). SSL was not marked active.",
+          },
+        }));
+      }
+      refresh();
+    },
+    onError: fail,
+  });
+
+  const certificateReview = useMutation({
+    mutationFn: (domainId: string) => admin.instituteDomainCertificateReview(instituteId, domainId),
+    onSuccess: (result) => {
+      setNotice("");
+      const expiry = result.expires_at ? ` Expires ${formatDateTime(result.expires_at)}.` : "";
+      setDomainNotes((prev) => ({
+        ...prev,
+        [result.domain_id]: {
+          kind: result.outcome === "not_issued" || result.outcome === "expired" ? "info" : "success",
+          text: `Certificate review: ${result.outcome}. SSL is ${labelOf(SSL_LABELS, result.ssl_status)}.${expiry}`,
+        },
+      }));
+      refresh();
+    },
+    onError: fail,
+  });
+
+  const edgeInstallCheck = useMutation({
+    mutationFn: () => admin.edgeInstallCheck(),
+    onSuccess: () => {
+      setEdgeInstallNote({ kind: "success", text: "Edge install check passed. The configuration is installable." });
+    },
+    onError: (error) => {
+      const message = errorMessage(error);
+      setEdgeInstallNote({ kind: "error", text: message });
+    },
+  });
+
   async function copy(value: string, label: string) {
     try {
       await navigator.clipboard.writeText(value);
@@ -246,6 +329,18 @@ export function InstituteDomains({ instituteId }: { instituteId: string }) {
         <Button onClick={() => { setRegistering(true); setFormError(""); }}>Register domain</Button>
       </header>
 
+      <EdgeOperatorPanel
+        plan={edgePlan.data}
+        loading={edgePlan.isLoading}
+        error={edgePlan.error}
+        installNote={edgeInstallNote}
+        installPending={edgeInstallCheck.isPending}
+        onInstallCheck={() => {
+          setEdgeInstallNote(null);
+          edgeInstallCheck.mutate();
+        }}
+      />
+
       {notice && <Alert kind="error">{notice}</Alert>}
       {isLoading ? <Spinner label="Loading domains" /> : error ? <Alert kind="error">{errorMessage(error)}</Alert> : !data || data.total === 0 ? (
         <EmptyState title="No domains registered">Register a platform subdomain or a customer-owned name for this campus.</EmptyState>
@@ -253,6 +348,10 @@ export function InstituteDomains({ instituteId }: { instituteId: string }) {
         <div className={isFetching ? "space-y-3 opacity-70" : "space-y-3"}>
           {data.items.map((domain) => {
             const serving = servingOf(domain);
+            const operatorNote = domainNotes[domain.id];
+            const operatorBusy = dnsCheck.isPending && dnsCheck.variables === domain.id
+              || certificateIssue.isPending && certificateIssue.variables === domain.id
+              || certificateReview.isPending && certificateReview.variables === domain.id;
             return (
               <article key={domain.id} className="rounded-lg border border-slate-200 p-4">
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
@@ -326,7 +425,23 @@ export function InstituteDomains({ instituteId }: { instituteId: string }) {
                       run: () => release.mutate(domain.id),
                     })}>Release {domain.hostname}</Button>
                   )}
+                  {!removed(domain) && (
+                    <Button size="sm" variant="secondary" onClick={() => dnsCheck.mutate(domain.id)} loading={operatorBusy && dnsCheck.isPending}>
+                      Check edge DNS routing
+                    </Button>
+                  )}
+                  {!removed(domain) && (
+                    <Button size="sm" variant="secondary" onClick={() => certificateIssue.mutate(domain.id)} loading={operatorBusy && certificateIssue.isPending}>
+                      Request certificate issue
+                    </Button>
+                  )}
+                  {!removed(domain) && (
+                    <Button size="sm" variant="secondary" onClick={() => certificateReview.mutate(domain.id)} loading={operatorBusy && certificateReview.isPending}>
+                      Review stored certificate
+                    </Button>
+                  )}
                 </div>
+                {operatorNote && <div className="mt-3"><Alert kind={operatorNote.kind}>{operatorNote.text}</Alert></div>}
               </article>
             );
           })}
@@ -433,6 +548,67 @@ function CopyRow({ label, value, onCopy }: { label: string; value: string; onCop
         <code className="block flex-1 break-all rounded bg-slate-50 px-2 py-1 text-xs text-slate-800">{value}</code>
         <Button size="sm" variant="secondary" onClick={onCopy}>Copy {label.toLowerCase()}</Button>
       </div>
+    </div>
+  );
+}
+
+function EdgeOperatorPanel({
+  plan,
+  loading,
+  error,
+  installNote,
+  installPending,
+  onInstallCheck,
+}: {
+  plan: EdgeWildcardPlan | undefined;
+  loading: boolean;
+  error: unknown;
+  installNote: OperatorNote | null;
+  installPending: boolean;
+  onInstallCheck: () => void;
+}) {
+  return (
+    <div className="mb-4 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <h3 className="text-sm font-semibold text-slate-900">Edge operator</h3>
+          <p className="text-xs text-slate-600">Wildcard DNS plan and install readiness. The app does not publish DNS or install certificates from this screen.</p>
+        </div>
+        <Button size="sm" variant="secondary" onClick={onInstallCheck} loading={installPending}>
+          Check edge install readiness
+        </Button>
+      </div>
+      {loading ? <Spinner label="Loading edge plan" /> : error ? (
+        <div className="mt-3"><Alert kind="error">{errorMessage(error)}</Alert></div>
+      ) : plan ? (
+        <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <dt className="text-xs text-slate-500">Operator message</dt>
+            <dd>{plan.message}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-slate-500">DNS provider</dt>
+            <dd>{plan.provider}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-slate-500">Published by app</dt>
+            <dd><Badge tone={plan.publish ? "green" : "amber"}>{plan.publish ? "Yes" : "No"}</Badge></dd>
+          </div>
+          <div className="sm:col-span-2">
+            <dt className="text-xs text-slate-500">Suggested change ({plan.zone})</dt>
+            <dd>
+              <code className="block break-all rounded bg-white px-2 py-1 text-xs text-slate-800">
+                {plan.change.name} {plan.change.type} {plan.change.value}
+              </code>
+            </dd>
+          </div>
+          <div className="sm:col-span-2">
+            <dt className="text-xs text-slate-500">Preserve existing records</dt>
+            <dd className="text-xs text-slate-700">{plan.preserve.join(" · ")}</dd>
+          </div>
+        </dl>
+      ) : null}
+      {installNote && <div className="mt-3"><Alert kind={installNote.kind}>{installNote.text}</Alert></div>}
     </div>
   );
 }

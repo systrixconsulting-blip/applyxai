@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BarChart3,
   Briefcase,
@@ -11,9 +11,8 @@ import {
   TrendingUp,
   Video,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Select } from "../components/form";
 import { Pagination } from "../components/Pagination";
 import { FilterChipBrand } from "../pages/admin/shared";
 import {
@@ -30,12 +29,11 @@ import {
 } from "../components/ui";
 import { formatDateTime, formatRelative } from "../lib/format";
 import { ApiError, errorMessage } from "../services/api";
-import { applications, mockInterviews } from "../services/endpoints";
+import { mockInterviews } from "../services/endpoints";
 import type {
-  Application,
-  ApplicationStatus,
   InterviewType,
   MockInterviewFeedback,
+  MockInterviewJob,
   MockInterviewSessionStatus,
   MockInterviewSessionSummary,
 } from "../types";
@@ -542,43 +540,91 @@ function DashboardHero({
   );
 }
 
+function AllowancePips({ used, limit }: { used: number; limit: number }) {
+  return (
+    <span className="inline-flex items-center gap-1" aria-hidden>
+      {Array.from({ length: limit }, (_, i) => (
+        <span key={i} className={`h-2 w-2 rounded-full ${i < used ? "bg-brand-600" : "bg-slate-200"}`} />
+      ))}
+    </span>
+  );
+}
+
+function JobAllowanceRow({
+  job,
+  disabled,
+  starting,
+  onStart,
+}: {
+  job: MockInterviewJob;
+  disabled: boolean;
+  starting: boolean;
+  onStart: () => void;
+}) {
+  const exhausted = job.remaining === 0;
+  const meta = [job.company, job.location].filter(Boolean).join(" · ");
+  return (
+    <li className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between" data-testid="mock-job-row">
+      <div className="min-w-0">
+        <p className="truncate text-sm font-semibold text-slate-900">{job.job_title}</p>
+        <div className="mt-0.5 flex min-w-0 items-center gap-2 text-sm text-slate-500">
+          <span className="truncate">{meta}</span>
+          {job.status !== "applied" && <Badge tone="slate">{job.status.replace(/_/g, " ")}</Badge>}
+        </div>
+        <p className="mt-1.5 flex items-center gap-2 text-xs text-slate-600">
+          {job.limit != null ? (
+            <>
+              <AllowancePips used={Math.min(job.used, job.limit)} limit={job.limit} />
+              <span>
+                {job.used} of {job.limit} mock interviews used
+                {!exhausted && ` · ${job.remaining} left`}
+              </span>
+            </>
+          ) : (
+            <span>{job.used} mock interviews taken · unlimited</span>
+          )}
+        </p>
+      </div>
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
+        {job.active_session_id && (
+          <ButtonLink to={`/app/mock-interview/${job.active_session_id}`} variant="secondary">
+            Continue interview
+          </ButtonLink>
+        )}
+        <Button disabled={disabled || exhausted} loading={starting} onClick={onStart}>
+          <Play className="h-4 w-4" aria-hidden />
+          {exhausted ? "Limit reached" : "Start mock interview"}
+        </Button>
+      </div>
+    </li>
+  );
+}
+
 function NewSessionPanel({ aiAvailable }: { aiAvailable: boolean }) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [showAll, setShowAll] = useState(false);
-  const [selectedApp, setSelectedApp] = useState("");
   const [types, setTypes] = useState<InterviewType[]>(["mixed"]);
-
-  const filters = showAll
-    ? { sort: "-created_at", page_size: 50 }
-    : { status: ["applied", "external"] as ApplicationStatus[], sort: "-applied_at", page_size: 50 };
+  const scope = showAll ? "all" : "applied";
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ["applications", "mock-setup", filters],
-    queryFn: () => applications.list(filters),
+    queryKey: ["mock-interview", "jobs", scope],
+    queryFn: () => mockInterviews.jobs(scope),
   });
 
   const start = useMutation({
-    mutationFn: () =>
+    mutationFn: (applicationId: string) =>
       mockInterviews.createSession({
-        application_id: selectedApp,
+        application_id: applicationId,
         interview_types: types.includes("mixed") ? ["mixed"] : types,
       }),
-    onSuccess: (session) => navigate(`/app/mock-interview/${session.id}`),
+    onSuccess: (session) => {
+      void queryClient.invalidateQueries({ queryKey: ["mock-interview"] });
+      navigate(`/app/mock-interview/${session.id}`);
+    },
   });
 
-  const applicationOptions =
-    data?.items.map((a: Application) => ({
-      value: a.id,
-      label: `${a.job.title} · ${a.job.company} (${a.status.replace(/_/g, " ")})`,
-    })) ?? [];
-
-  const selectedApplication = data?.items.find((a: Application) => a.id === selectedApp);
-
-  useEffect(() => {
-    if (!data?.items.length) return;
-    const valid = data.items.some((a: Application) => a.id === selectedApp);
-    if (!valid) setSelectedApp(data.items[0].id);
-  }, [data?.items, selectedApp]);
+  const perJob = data?.find((j) => j.limit != null)?.limit ?? null;
 
   const toggleType = (id: InterviewType) => {
     if (id === "mixed") {
@@ -598,87 +644,69 @@ function NewSessionPanel({ aiAvailable }: { aiAvailable: boolean }) {
   return (
     <section className="rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200/80 sm:p-5">
       <header className="mb-4">
-        <h2 className="text-base font-semibold text-slate-900">Start a new session</h2>
+        <h2 className="text-base font-semibold text-slate-900">Start a mock interview</h2>
         <p className="mt-0.5 text-sm text-slate-500">
-          Job context, resume, and interview style feed the AI interviewer.
+          {perJob
+            ? `Every applied job includes ${perJob} mock interviews. Pick a job and start practicing.`
+            : "Pick a job and start practicing. Job context, resume, and interview style feed the AI interviewer."}
         </p>
       </header>
-      {isLoading ? (
-        <Spinner />
-      ) : error || !data ? (
-        <Alert kind="error">{errorMessage(error)}</Alert>
-      ) : data.total === 0 ? (
-        <EmptyState title="No applications yet">
-          <Link to="/app/automation" className="text-brand-600 underline">Run automation</Link> or show all jobs once you have activity.
-        </EmptyState>
-      ) : (
-        <>
-          <div className="grid gap-8 md:grid-cols-2">
-            <div className="space-y-4">
-              <Select
-                label="Job to practice"
-                value={selectedApp}
-                onChange={setSelectedApp}
-                options={applicationOptions}
-                hint={
-                  selectedApplication ? (
-                    <span className="inline-flex flex-wrap items-center gap-2">
-                      <Badge tone="slate">{selectedApplication.status.replace(/_/g, " ")}</Badge>
-                      <span>{selectedApplication.job.company}</span>
-                    </span>
-                  ) : undefined
-                }
-              />
-              <button
-                type="button"
-                className="text-sm text-brand-700 underline"
-                onClick={() => {
-                  setShowAll((v) => !v);
-                  setSelectedApp("");
-                }}
-              >
-                {showAll ? "Show applied only" : "Show all applications"}
-              </button>
-            </div>
-            <div className="space-y-4 md:border-l md:border-slate-200/80 md:pl-8">
-              <p className="text-sm font-semibold text-slate-900">Interview style</p>
-              <div className="flex flex-wrap gap-2" role="group" aria-label="Interview style">
-                {TYPE_OPTIONS.map((opt) => (
-                  <FilterChipBrand key={opt.id} active={types.includes(opt.id)} onClick={() => toggleType(opt.id)}>
-                    {opt.label}
-                  </FilterChipBrand>
-                ))}
-              </div>
-              <p className="text-xs text-slate-500">
-                {types.includes("mixed")
-                  ? "Mixed rotates behavioral, technical, and HR-style questions."
-                  : types.map((t) => TYPE_OPTIONS.find((o) => o.id === t)?.hint).join(" · ")}
-              </p>
-            </div>
-          </div>
-          <div className="mt-6 flex flex-col gap-3 border-t border-slate-100 pt-6 sm:flex-row sm:flex-wrap sm:items-center">
-            <Button
-              disabled={!selectedApp || start.isPending || !aiAvailable}
-              loading={start.isPending}
-              onClick={() => start.mutate()}
-            >
-              <Play className="h-4 w-4" aria-hidden /> Start interview
-            </Button>
-            {selectedApplication && (
-              <p className="text-sm text-slate-600">
-                <span className="font-medium text-slate-900">{selectedApplication.job.title}</span>
-                {" · "}
-                {types.includes("mixed") ? "Mixed" : types.map((t) => TYPE_OPTIONS.find((o) => o.id === t)?.label).join(", ")}
-              </p>
-            )}
-            {start.error && (
-              <div className="w-full sm:basis-full">
-                <Alert kind="error">{mockInterviewStartError(start.error)}</Alert>
-              </div>
-            )}
-          </div>
-        </>
+
+      <div className="mb-2 space-y-2">
+        <p className="text-sm font-semibold text-slate-900">Interview style</p>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Interview style">
+          {TYPE_OPTIONS.map((opt) => (
+            <FilterChipBrand key={opt.id} active={types.includes(opt.id)} onClick={() => toggleType(opt.id)}>
+              {opt.label}
+            </FilterChipBrand>
+          ))}
+        </div>
+        <p className="text-xs text-slate-500">
+          {types.includes("mixed")
+            ? "Mixed rotates behavioral, technical, and HR-style questions."
+            : types.map((t) => TYPE_OPTIONS.find((o) => o.id === t)?.hint).join(" · ")}
+        </p>
+      </div>
+
+      {start.error && (
+        <div className="mt-3">
+          <Alert kind="error">{mockInterviewStartError(start.error)}</Alert>
+        </div>
       )}
+
+      {isLoading ? (
+        <div className="mt-4">
+          <Spinner />
+        </div>
+      ) : error || !data ? (
+        <div className="mt-4">
+          <Alert kind="error">{errorMessage(error)}</Alert>
+        </div>
+      ) : data.length === 0 ? (
+        <div className="mt-4">
+          <EmptyState title={showAll ? "No applications yet" : "No applied jobs yet"}>
+            <Link to="/app/automation" className="text-brand-600 underline">Run automation</Link> and your applied jobs will show up here.
+          </EmptyState>
+        </div>
+      ) : (
+        <ul className="mt-2 divide-y divide-slate-100 border-t border-slate-100">
+          {data.map((job) => (
+            <JobAllowanceRow
+              key={job.application_id}
+              job={job}
+              disabled={!aiAvailable || start.isPending}
+              starting={start.isPending && start.variables === job.application_id}
+              onStart={() => start.mutate(job.application_id)}
+            />
+          ))}
+        </ul>
+      )}
+
+      <div className="mt-3 border-t border-slate-100 pt-3">
+        <button type="button" className="text-sm text-brand-700 underline" onClick={() => setShowAll((v) => !v)}>
+          {showAll ? "Show applied jobs only" : "Show all applications"}
+        </button>
+      </div>
     </section>
   );
 }

@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Pencil, Search, Send } from "lucide-react";
+import { ArrowLeft, Pencil, Search, Send, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { ConfirmDialog } from "../../../components/Modal";
 import { useToast } from "../../../components/Toast";
 import { Alert, Badge, Button, Card, PageHeader, Spinner, cx } from "../../../components/ui";
 import { errorMessage } from "../../../services/api";
@@ -64,6 +65,7 @@ export function AdminOutreachLeadDetailPage() {
   const qc = useQueryClient();
   const key = ["admin-outreach-lead", id];
   const [completionNote, setCompletionNote] = useState<OutreachProfileCompletion | null>(null);
+  const [confirm, setConfirm] = useState<"send" | "convert" | "delete" | null>(null);
 
   const { data: lead, isLoading, error } = useQuery({
     queryKey: key,
@@ -95,7 +97,18 @@ export function AdminOutreachLeadDetailPage() {
     mutationFn: () => admin.outreachGenerateProposal(id),
     onSuccess: (updated) => {
       qc.setQueryData(key, updated);
-      toast.success("Proposal drafts generated");
+      const proposalAi = (updated.profile?.proposal_ai || {}) as {
+        ai_personalized?: boolean;
+        ai_error?: string | null;
+        source?: string;
+      };
+      if (proposalAi.ai_personalized) {
+        toast.success("Proposal drafts generated with AI personalization");
+      } else if (proposalAi.ai_error) {
+        toast.error(`Proposal used template fallback (${proposalAi.ai_error})`);
+      } else {
+        toast.success("Proposal drafts generated");
+      }
       void qc.invalidateQueries({ queryKey: ["admin-outreach-leads"] });
     },
     onError: (err) => toast.error(errorMessage(err)),
@@ -104,21 +117,34 @@ export function AdminOutreachLeadDetailPage() {
   const send = useMutation({
     mutationFn: () => admin.outreachSend(id, { channels: ["email", "whatsapp"], approve: true }),
     onSuccess: (res) => {
+      setConfirm(null);
       qc.setQueryData(key, res.lead);
       toast.success("Outreach sent");
       void qc.invalidateQueries({ queryKey: ["admin-outreach-leads"] });
     },
-    onError: (err) => toast.error(errorMessage(err)),
+    onError: (err) => { setConfirm(null); toast.error(errorMessage(err)); },
   });
 
   const convert = useMutation({
     mutationFn: () => admin.outreachConvert(id),
     onSuccess: () => {
+      setConfirm(null);
       toast.success("Institute created — password reset email sent");
       void qc.invalidateQueries({ queryKey: ["admin-outreach-leads"] });
       void qc.invalidateQueries({ queryKey: key });
     },
-    onError: (err) => toast.error(errorMessage(err)),
+    onError: (err) => { setConfirm(null); toast.error(errorMessage(err)); },
+  });
+
+  const remove = useMutation({
+    mutationFn: () => admin.outreachDeleteLead(id),
+    onSuccess: () => {
+      setConfirm(null);
+      toast.success("Lead deleted");
+      void qc.invalidateQueries({ queryKey: ["admin-outreach-leads"] });
+      navigate("/admin/outreach/leads");
+    },
+    onError: (err) => { setConfirm(null); toast.error(errorMessage(err)); },
   });
 
   if (isLoading) return <Spinner />;
@@ -208,16 +234,67 @@ export function AdminOutreachLeadDetailPage() {
         <Button
           loading={send.isPending}
           disabled={!sendReady || lead.status === "sent" || lead.status === "replied"}
-          onClick={() => send.mutate()}
+          onClick={() => setConfirm("send")}
           title={!sendReady ? "Generate proposal and ensure email + phone are present" : undefined}
         >
           <Send className="h-4 w-4 mr-1" aria-hidden />
           Send email + WhatsApp
         </Button>
-        <Button variant="secondary" loading={convert.isPending} onClick={() => convert.mutate()}>
+        <Button variant="secondary" loading={convert.isPending} onClick={() => setConfirm("convert")}>
           Convert to institute
         </Button>
+        {lead.status !== "converted" && !lead.institute_id && (
+          <Button variant="ghost" loading={remove.isPending} onClick={() => setConfirm("delete")}>
+            <Trash2 className="h-4 w-4 mr-1" aria-hidden />
+            Delete lead
+          </Button>
+        )}
       </div>
+
+      <ConfirmDialog
+        open={confirm === "send"}
+        title="Send outreach?"
+        message="Email and WhatsApp drafts for this lead will be sent now. This cannot be undone."
+        confirmLabel="Send"
+        loading={send.isPending}
+        onConfirm={() => send.mutate()}
+        onClose={() => setConfirm(null)}
+      />
+      <ConfirmDialog
+        open={confirm === "convert"}
+        title="Convert to institute?"
+        message="Creates a campus account from this lead and emails a password reset. The lead is then marked converted."
+        confirmLabel="Convert"
+        loading={convert.isPending}
+        onConfirm={() => convert.mutate()}
+        onClose={() => setConfirm(null)}
+      />
+      <ConfirmDialog
+        open={confirm === "delete"}
+        title="Delete this lead?"
+        message="Removes the lead, profile, and chat history. Converted leads cannot be deleted."
+        confirmLabel="Delete"
+        danger
+        loading={remove.isPending}
+        onConfirm={() => remove.mutate()}
+        onClose={() => setConfirm(null)}
+      />
+
+      {(() => {
+        const proposalAi = (lead.profile?.proposal_ai || null) as {
+          ai_personalized?: boolean;
+          ai_error?: string | null;
+          source?: string;
+        } | null;
+        if (!proposalAi || (!proposalAi.ai_personalized && !proposalAi.ai_error)) return null;
+        return proposalAi.ai_personalized ? (
+          <Alert kind="success">Proposal email was personalized with Platform AI ({proposalAi.source || "platform_ai"}).</Alert>
+        ) : (
+          <Alert kind="warning">
+            Proposal used the static template. AI personalization failed: {proposalAi.ai_error || "unknown"}.
+          </Alert>
+        );
+      })()}
 
       <Card className="p-6">
         <ProfileView lead={lead} />

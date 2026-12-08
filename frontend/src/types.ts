@@ -20,7 +20,63 @@ export interface User {
   /** True when an active campus seat supplies the plan; personal billing is locked. */
   institute_managed?: boolean;
   institute_name?: string | null;
+  /** Campus colour theme. Present for institute admins and students on a campus seat. */
+  frontend_theme?: string | null;
+  /** Campus brand shown in place of ApplyXAI when white label is on. */
+  white_label?: InstituteWhiteLabel | null;
   referral_code?: string | null;
+}
+
+/** Training-center identity shown on candidate login (campus host, remembered, or seat email). */
+export interface CampusLoginBrand {
+  display_name: string;
+  logo_url: string;
+  theme: string;
+  support_email?: string;
+  hide_platform_name: boolean;
+  institute_type?: string;
+  hostname?: string;
+}
+
+/** Public brochure for one campus hostname. No seats, billing, or private settings. */
+export interface CampusPublic {
+  name: string;
+  display_name: string;
+  institute_type: string;
+  status: string;
+  hostname: string;
+  theme: string;
+  /** Public home page arrangement. One of classic, split, editorial, spotlight, studio. */
+  layout?: string;
+  logo_url: string;
+  /** Browser / search title. Empty means use display_name. */
+  seo_title?: string;
+  /** Campus-written home page content. Empty strings mean "use the default". */
+  headline: string;
+  tagline: string;
+  banner_url: string;
+  cta_label: string;
+  cta_url: string;
+  highlights_title?: string;
+  highlights?: { title: string; body: string }[];
+  advantages_title?: string;
+  advantages?: { title: string; body: string }[];
+  placements_title?: string;
+  placements?: { role: string; company: string; student: string; year: string }[];
+  reviews_title?: string;
+  reviews?: { quote: string; name: string; detail: string }[];
+  steps_title?: string;
+  steps?: string[];
+  contact_title?: string;
+  contact_note?: string;
+  copyright?: string;
+  support_email: string;
+  phone: string;
+  hide_platform_name: boolean;
+  setup_pending: boolean;
+  suspended: boolean;
+  /** Auto white-label payload for the candidate login form on this host. */
+  login_brand?: CampusLoginBrand | null;
 }
 
 export interface EducationEntry {
@@ -397,7 +453,13 @@ export interface Plan {
     mock_interviews_per_month: number;
     resumes: number;
     resumes_unlimited?: boolean;
+    resumes_per_month?: number;
+    live_interviews_per_month?: number;
     seats?: number;
+    white_label?: boolean;
+    white_label_setup_cents?: number;
+    gst_percent?: number;
+    advance_percent?: number;
   };
 }
 
@@ -427,6 +489,8 @@ export interface PaymentRecord {
 export interface BillingOverview {
   provider: string;
   checkout_available?: boolean;
+  /** True when null provider + PAYMENT_DEV_INSTANT_CHECKOUT (local only). */
+  dev_instant_checkout?: boolean;
   razorpay_mode?: "test" | "live" | "unknown" | null;
   checkout_live?: boolean;
   subscription: Subscription | null;
@@ -507,6 +571,8 @@ export interface AdminUser {
   plan: string;
   plan_name: string;
   applications_this_month: number;
+  /** Set when the account is internal staff (internal_agent, internal_agent_lead, internal_ops). */
+  staff_role?: string | null;
 }
 
 export interface AdminUserDetail {
@@ -587,7 +653,7 @@ export interface WithOwner {
   user_email: string;
 }
 
-export type AdminPayment = PaymentRecord & WithOwner & { provider: string };
+export type AdminPayment = PaymentRecord & WithOwner & { provider: string; refunded_cents?: number };
 export type AdminSubscription = Subscription & WithOwner;
 export type AdminRun = AutomationRun & WithOwner & { device: string };
 
@@ -599,6 +665,13 @@ export interface AdminCompany {
   applied: number;
   search_filters: number;
   last_seen: string | null;
+  /** The company's own website and location, from web profiling; "" when unknown. */
+  website?: string;
+  location?: string;
+  /** Favicon / mark URL derived from the company website. */
+  logo_url?: string;
+  /** What the AI concluded about this employer; null until it has looked. */
+  ai?: { verdict: "genuine" | "doubt" | "scam"; confidence: number; company_type: string; summary: string } | null;
 }
 
 export interface AdminCompanyJob {
@@ -677,6 +750,8 @@ export interface AdminCompanyDetail {
   applied: number;
   search_filters: number;
   locations: string[];
+  /** Directory profile location (may differ from posting locations). */
+  location?: string;
   last_seen: string | null;
   applicant_emails?: string[];
   search_filter_emails?: string[];
@@ -690,6 +765,13 @@ export interface AdminCompanyDetail {
   profiling?: AdminCompanyProfiling;
   source_pages?: AdminCompanySourcePage[];
   external_job_links?: AdminCompanyExternalJobLink[];
+  website?: string;
+  industry?: string;
+  about?: string;
+  logo_url?: string;
+  ai?: CompanyAiReview | null;
+  trust?: CompanyTrust | null;
+  portals?: EmployerPortal[];
 }
 
 export interface AdminApplication extends WithOwner {
@@ -726,6 +808,46 @@ export interface AdminWorkers {
   devices: (AgentDevice & WithOwner & { running: boolean })[];
 }
 
+export interface EmployerPortal {
+  id: string;
+  host: string;
+  company_key: string;
+  company_name: string;
+  ats_type: string;
+  ats_tenant: string;
+  career_url: string;
+  account_policy: string;
+  status: string;
+  permission_status: string;
+  enabled: boolean;
+  approved_by_user_id: string | null;
+  approved_at: string | null;
+  review_due_at: string | null;
+  suspension_reason: string;
+  needs_email_verification: boolean;
+  captcha_seen: boolean;
+  known_fields: string[];
+  success_count: number;
+  fail_count: number;
+  discovered_via: string;
+  first_seen_at: string | null;
+  last_checked_at: string | null;
+}
+
+export interface CompanyTrust {
+  id: string;
+  company_key: string;
+  company_name: string;
+  company_domain: string;
+  verdict: string;
+  trust_score: number;
+  red_flags: string[];
+  positive_signals: string[];
+  summary: string;
+  checked_at: string | null;
+  expires_at: string | null;
+}
+
 export interface AdminEmailStatus {
   mode: "smtp" | "console";
   host: string;
@@ -742,6 +864,7 @@ export interface AdminEmailStatus {
 export interface TestEmailResult {
   delivered: boolean;
   mode: "smtp" | "console";
+  source?: "campus" | "platform";
   error: string;
 }
 
@@ -891,6 +1014,13 @@ export interface AdminPlatformSettings {
     resume_ready?: boolean;
     mock_interview_ready?: boolean;
     outreach_ready?: boolean;
+    openai_compatible?: boolean;
+    supports_stt?: boolean;
+    supports_tts?: boolean;
+    supports_vision?: boolean;
+    supports_embeddings?: boolean;
+    supports_streaming?: boolean;
+    capability_notes?: string[];
     mock_interview_presenter?: MockInterviewPresenterSettings;
     elevenlabs_api_key_configured?: boolean;
     elevenlabs_api_key_source?: "database" | "environment" | "none";
@@ -978,11 +1108,231 @@ export interface TaxInvoiceRecord {
 
 export interface SupportMessage {
   id: string;
-  sender: "user" | "admin" | "system";
+  sender: "user" | "admin" | "agent" | "system";
   kind: "text" | "payment_link" | "token";
   body: string;
-  meta: { url?: string; token?: string; amount_cents?: number; token_status?: "unused" | "reserved" | "used" };
+  meta: {
+    url?: string; token?: string; amount_cents?: number; token_status?: "unused" | "reserved" | "used";
+    staff_user_id?: string; staff_name?: string;
+    answer_request?: AnswerRequest;
+  };
   created_at: string | null;
+}
+
+/** A job-site login. Only whether it is added is known to staff; the password is never returned to anyone. */
+/** How the Internal Agent should search and apply on a public board / career site. */
+export interface JobSourceApplyInstructions {
+  summary: string;
+  steps: string[];
+  login_required_to_search: boolean;
+  login_required_to_apply: boolean;
+  apply_modes: string[];
+  notes: string;
+  updated_at?: string | null;
+  is_custom?: boolean;
+  registration_required?: boolean;
+  registration_category?: "required" | "not_required";
+}
+
+export type JobSiteSignupJobStatus =
+  | "queued"
+  | "running"
+  | "waiting_email_otp"
+  | "waiting_sms_otp"
+  | "succeeded"
+  | "needs_agent"
+  | "failed";
+
+export interface JobSiteSignupJob {
+  id: string;
+  site_key: string;
+  site_name: string;
+  status: JobSiteSignupJobStatus;
+  step: string;
+  error_summary: string;
+  expires_at: string | null;
+  updated_at: string | null;
+  created_at: string | null;
+}
+
+export interface JobSiteLogin {
+  site_key: string;
+  site_name: string;
+  custom: boolean;
+  added: boolean;
+  updated_at: string | null;
+  /** Public listings are searched without a login, so every approved source is ready for search. */
+  ready_for_search: boolean;
+  /** Where an account is created. The site's home page when no sign-up page is known (signup_exact is false). */
+  signup_url: string;
+  signup_exact: boolean;
+  added_by: "" | "candidate" | "agent" | "system";
+  test_status: "" | "untested" | "connected" | "failed" | "blocked";
+  test_error: string;
+  tested_at: string | null;
+  /** The saved login signed in successfully, so the agent can apply on this site. */
+  ready_to_apply: boolean;
+  /** Present for the candidate's own list only. */
+  username?: string;
+  /** Board apply playbook for the Internal Agent. */
+  apply_instructions?: JobSourceApplyInstructions | null;
+  registration_required?: boolean;
+  registration_category?: "required" | "not_required";
+  /** Server can attempt unattended signup (known playbook, not LinkedIn/Facebook). */
+  auto_signup_supported?: boolean;
+  auto_signup_assisted_only?: boolean;
+  signup_job?: JobSiteSignupJob | null;
+  /** Staff/agent only — omitted from candidate and institute APIs. */
+  website_url?: string;
+  /** Staff/agent only — dedicated careers page when known. */
+  career_page_url?: string;
+}
+
+/** An agent's request for the candidate to confirm application answers, answered inside the chat. */
+export interface AnswerRequest {
+  preparation_id: string;
+  job: string;
+  status: "open" | "answered" | "replaced";
+  questions: { key: string; question: string; answer_type: string }[];
+  answers?: Record<string, string>;
+}
+
+export interface StaffChatSummary {
+  candidate_id: string;
+  email: string;
+  name: string;
+  last_message: string;
+  last_sender: string;
+  last_message_at: string | null;
+  awaiting_reply: boolean;
+}
+
+export interface JobBrief {
+  id: string;
+  status: "draft" | "submitted" | "clarification" | "verified";
+  version: number;
+  questions_confirmed: boolean;
+  role_titles: string[];
+  must_have_skills: string[];
+  nice_to_have_skills: string[];
+  locations: string[];
+  work_settings: string[];
+  job_types: string[];
+  experience_levels: string[];
+  industries: string[];
+  companies_include: string[];
+  companies_exclude: string[];
+  sources: string[];
+  experience_min: number | null;
+  experience_max: number | null;
+  salary_min: number | null;
+  salary_max: number | null;
+  salary_currency: string;
+  notice_period_days: number | null;
+  description: string;
+  auto_apply_enabled: boolean;
+  auto_apply_active: boolean;
+  min_score: number;
+  daily_cap: number;
+  consented_at: string | null;
+  consent_revoked_at: string | null;
+  agent_paused: boolean;
+  submitted_at: string | null;
+  verified_at: string | null;
+  verified: boolean;
+  review_note: string;
+  last_search_at: string | null;
+  missing: string[];
+  history: { at: string; event: string; by: string; note: string }[];
+}
+
+export type JobBriefInput = Pick<
+  JobBrief,
+  | "role_titles" | "must_have_skills" | "nice_to_have_skills" | "locations" | "work_settings" | "job_types"
+  | "experience_levels" | "industries" | "companies_include" | "companies_exclude" | "sources" | "experience_min"
+  | "experience_max" | "salary_min" | "salary_max" | "salary_currency" | "notice_period_days" | "description"
+>;
+
+export interface JobSearchResultItem {
+  job_id: string;
+  title: string;
+  company: string;
+  score: number;
+  outcome: "matched" | "applied" | "prepared" | "needs_input" | "needs_approval" | "blocked" | "skipped" | "failed" | "already_in_progress";
+  reason: string;
+  preparation_id: string | null;
+}
+
+export interface JobSearchRun {
+  id: string;
+  created_at: string;
+  status: string;
+  auto_apply: boolean;
+  sources: string[];
+  brief_version: number;
+  scanned: number;
+  jobs_found?: number;
+  companies_found?: number;
+  source_stats?: { key: string; name: string; status: string; found: number | null; ingested: number | null; error: string | null }[];
+  matched: number;
+  prepared: number;
+  applied: number;
+  skipped: number;
+  desktop_run_id: string | null;
+  results: JobSearchResultItem[];
+  notes: string[];
+}
+
+export interface JourneyStep {
+  key: "profile" | "questions" | "brief" | "verification" | "search";
+  title: string;
+  done: boolean;
+  locked: boolean;
+}
+
+export interface JobJourney {
+  steps: JourneyStep[];
+  current: JourneyStep["key"];
+  profile: { percent: number; required: number; done: boolean; missing: { section: string; label: string; hint: string }[] };
+  questions: {
+    total: number;
+    answered: number;
+    unanswered: string[];
+    unanswered_count: number;
+    pending_count: number;
+    complete: boolean;
+  };
+  brief: JobBrief | null;
+  agents: { name: string }[];
+  agent_assigned: boolean;
+  consent_statement: string;
+  runs: JobSearchRun[];
+  /** Total job-search runs for this user (badge); `runs` may be a recent subset on some endpoints. */
+  runs_total?: number;
+}
+
+export interface JobBoardSearchLink {
+  key: string;
+  name: string;
+  query: string;
+  location: string;
+  url: string;
+  selected: boolean;
+  apply_instructions?: JobSourceApplyInstructions | null;
+}
+
+export interface StaffJobJourney extends JobJourney {
+  can_review: boolean;
+  can_search: boolean;
+  search_links?: JobBoardSearchLink[];
+}
+
+export interface JobSourceChoice {
+  key: string;
+  name: string;
+  kind: "catalogue" | "agent" | "feed";
+  available: boolean;
+  detail: string;
 }
 
 export interface SupportThread {
@@ -1101,7 +1451,10 @@ export interface PlanUpdate {
   applications_per_month: number;
   mock_interviews_per_month: number;
   resumes_per_month: number;
+  live_interviews_per_month?: number;
   seats?: number;
+  gst_percent?: number;
+  advance_percent?: number;
   is_active: boolean;
   sort_order: number;
 }
@@ -1118,6 +1471,39 @@ export interface SeatCounts {
   by_status: Record<string, number>;
 }
 
+export interface InstituteWhiteLabel {
+  enabled: boolean;
+  brand_name: string;
+  logo_url: string;
+  hide_platform_name: boolean;
+  support_email: string;
+}
+
+export interface InstituteLinks {
+  subdomain: string | null;
+  custom_subdomain: string | null;
+  custom_domain: string | null;
+}
+
+/** One campus address and where it stands. A null slot is shown as "Not added". */
+export interface InstituteAddress {
+  hostname: string;
+  url: string;
+  status: "active" | "pending" | "pending_verification" | "verified" | "waiting_approval" | "suspended" | "requested" | string;
+  status_label: string;
+  verification_status: string | null;
+  routing_status: string | null;
+  ssl_status: string | null;
+  is_active: boolean;
+  is_primary: boolean;
+}
+
+export interface InstituteAddresses {
+  subdomain: InstituteAddress | null;
+  custom_subdomain: InstituteAddress | null;
+  custom_domain: InstituteAddress | null;
+}
+
 export interface InstituteSettings {
   timezone: string;
   notify_invites: boolean;
@@ -1126,6 +1512,73 @@ export interface InstituteSettings {
   low_seat_threshold: number;
   invite_expiry_days: number;
   invite_note: string;
+  custom_domain: string;
+  custom_subdomain: string;
+  frontend_theme: string;
+  site_layout: string;
+  white_label_enabled: boolean;
+  brand_name: string;
+  logo_url: string;
+  hide_platform_name: boolean;
+  support_email: string;
+  site_seo_title: string;
+  site_headline: string;
+  site_tagline: string;
+  site_banner_url: string;
+  site_cta_label: string;
+  site_cta_url: string;
+  site_highlights_title: string;
+  site_highlight_1_title: string;
+  site_highlight_1_body: string;
+  site_highlight_2_title: string;
+  site_highlight_2_body: string;
+  site_highlight_3_title: string;
+  site_highlight_3_body: string;
+  site_advantages_title: string;
+  site_advantage_1_title: string;
+  site_advantage_1_body: string;
+  site_advantage_2_title: string;
+  site_advantage_2_body: string;
+  site_advantage_3_title: string;
+  site_advantage_3_body: string;
+  site_placements_title: string;
+  site_placement_1_role: string;
+  site_placement_1_company: string;
+  site_placement_1_student: string;
+  site_placement_1_year: string;
+  site_placement_2_role: string;
+  site_placement_2_company: string;
+  site_placement_2_student: string;
+  site_placement_2_year: string;
+  site_placement_3_role: string;
+  site_placement_3_company: string;
+  site_placement_3_student: string;
+  site_placement_3_year: string;
+  site_reviews_title: string;
+  site_review_1_quote: string;
+  site_review_1_name: string;
+  site_review_1_detail: string;
+  site_review_2_quote: string;
+  site_review_2_name: string;
+  site_review_2_detail: string;
+  site_review_3_quote: string;
+  site_review_3_name: string;
+  site_review_3_detail: string;
+  site_steps_title: string;
+  site_step_1: string;
+  site_step_2: string;
+  site_step_3: string;
+  site_contact_title: string;
+  site_contact_note: string;
+  site_copyright: string;
+  smtp_enabled: boolean;
+  smtp_host: string;
+  smtp_port: number;
+  smtp_username: string;
+  smtp_from_address: string;
+  /** Write-only. The server never returns the mailbox password. */
+  smtp_password: string;
+  smtp_password_configured: boolean;
 }
 
 export interface Institute {
@@ -1141,6 +1594,8 @@ export interface Institute {
   partner_id: string | null;
   source: string;
   settings: InstituteSettings | Record<string, unknown>;
+  links?: InstituteLinks;
+  domains?: InstituteAddresses;
   seats: SeatCounts;
   created_at: string;
 }
@@ -1212,6 +1667,46 @@ export interface DomainChallenge {
   expires_at: string;
 }
 
+export interface InstituteDomainDnsCheck {
+  domain_id: string;
+  hostname: string;
+  outcome: string;
+  points_at_edge: boolean;
+  message: string;
+  routing_status: string;
+  verification_status: string;
+  ssl_status: string;
+  is_active: boolean;
+  changed: boolean;
+  live_query: boolean;
+}
+
+export interface InstituteDomainCertificateIssue {
+  issued: boolean;
+}
+
+export interface InstituteDomainCertificateReview {
+  domain_id: string;
+  hostname?: string;
+  ssl_status: string;
+  is_active: boolean;
+  outcome: string;
+  expires_at?: string;
+}
+
+export interface EdgeWildcardPlan {
+  provider: string;
+  publish: boolean;
+  zone: string;
+  change: { name: string; type: string; value: string };
+  preserve: string[];
+  message: string;
+}
+
+export interface EdgeInstallCheck {
+  installable: boolean;
+}
+
 export interface AdminInstituteDetail {
   institute: Institute;
   dashboard: InstituteDashboard;
@@ -1223,13 +1718,34 @@ export interface AdminInstituteDetail {
   students: InstituteAssignment[];
   invitations: InstituteAssignment[];
   seats: { counts: SeatCounts; items: InstituteSeat[] };
-  reports: { seats: SeatCounts; assignments_by_status: Record<string, number> };
+  reports: InstituteReports;
   members: InstituteMember[];
   commissions: PartnerCommission[];
 }
 
+/** What the institute recorded about a candidate. Every key is optional. */
+export interface CandidateDetails {
+  gender?: string;
+  date_of_birth?: string;
+  street?: string;
+  city?: string;
+  state?: string;
+  postal_code?: string;
+  course?: string;
+  batch?: string;
+  roll_number?: string;
+  qualification?: string;
+  field_of_study?: string;
+  institution?: string;
+  passing_year?: string;
+  guardian_name?: string;
+  guardian_phone?: string;
+  fee_category?: string;
+}
+
 export interface InstituteAssignment {
   id: string;
+  details?: CandidateDetails;
   candidate_email: string;
   candidate_name?: string | null;
   candidate_phone?: string | null;
@@ -1266,6 +1782,8 @@ export interface InstituteStudentDetail {
     success_rate: number | null;
   };
   applications_by_status: Record<string, number>;
+  /** Applied and failed counts per day for the last 30 days. Counts only, never job details. */
+  applications_daily?: { date: string; applied: number; failed: number }[];
   candidate: AdminCandidate | null;
 }
 
@@ -1334,14 +1852,122 @@ export interface InstituteStudentActivity {
   daily: { date: string; applied: number; failed: number }[];
 }
 
+/** Per-student billing: the institute pays per active student. No subscription. */
+export interface InstitutePerStudentBilling {
+  model: string;
+  plan_code: string | null;
+  plan_name: string;
+  per_student_cents: number;
+  currency: string;
+  interval: string;
+  active_students: number;
+  monthly_total_cents: number;
+  new_student_charge_cents: number;
+  payer: string;
+}
+
+export interface InstitutePlacementStats {
+  companies: number;
+  jobs: number;
+  /** Configured job sources feeding the catalogue (all platforms). */
+  job_sources?: number;
+  candidates: number;
+  applications: number;
+  interviews: number;
+  job_offers: number;
+}
+
 export interface InstituteDashboard {
   institute: Institute;
   subscription: Subscription | null;
+  billing?: InstitutePerStudentBilling;
   students: number;
   pending_invites: number;
   seats: SeatCounts;
   activity: InstituteStudentActivity;
+  placement_stats?: InstitutePlacementStats;
   recent_assignments: InstituteAssignment[];
+}
+
+export interface InstitutePlacementStudent {
+  assignment_id: string;
+  student_user_id: string;
+  name: string;
+  email: string;
+  searched: number;
+  applied: number;
+  failed: number;
+  skipped: number;
+  external: number;
+  success_rate: number | null;
+}
+
+export interface InstitutePlacementCompany {
+  company: string;
+  applied: number;
+  students: number;
+}
+
+export interface InstitutePlacementApplication {
+  id: string;
+  student_name: string;
+  student_email: string;
+  job_title: string;
+  company: string;
+  status: string;
+  applied_at: string | null;
+  updated_at: string | null;
+}
+
+/** Placement pipeline for campus students. ApplyXAI records applications
+ * submitted, not employer offers or hires. */
+export interface InstitutePlacementReport {
+  students: number;
+  students_with_applications: number;
+  students_applied: number;
+  applications_by_status: Record<string, number>;
+  searched: number;
+  applied: number;
+  failed: number;
+  skipped: number;
+  success_rate: number | null;
+  average_applications_per_student: number;
+  daily: { date: string; applied: number; failed: number }[];
+  top_companies: InstitutePlacementCompany[];
+  per_student: InstitutePlacementStudent[];
+  recent_applications: InstitutePlacementApplication[];
+}
+
+export interface InstituteReports {
+  seats: SeatCounts;
+  assignments_by_status: Record<string, number>;
+  placement: InstitutePlacementReport;
+}
+
+/** Enquiry market view built from past campus student job searches/applications. */
+export interface InstituteEnquiryMarket {
+  query: string;
+  tokens: string[];
+  students_searched: number;
+  jobs_available: number;
+  applications_submitted: number;
+  students_applied: number;
+  max_package: { amount: number; currency: string; label: string } | null;
+  salary_samples: number;
+  top_companies: { company: string; jobs: number; applied: number }[];
+  top_titles: { title: string; jobs: number }[];
+  sample_jobs: {
+    id: string;
+    title: string;
+    company: string;
+    platform: string;
+    location: string;
+    package: { amount: number; currency: string; label: string } | null;
+    students_touched: number;
+    applications_submitted: number;
+  }[];
+  recorded_placements: { role: string; company: string; student: string; year: string }[];
+  note: string;
 }
 
 export interface PartnerDashboard {
@@ -1392,6 +2018,20 @@ export interface MockInterviewMessage {
   content: string;
   meta?: Record<string, unknown> | null;
   created_at: string;
+}
+
+/** An application with its per-job mock interview allowance (limit/remaining are null when unlimited). */
+export interface MockInterviewJob {
+  application_id: string;
+  job_title: string;
+  company: string;
+  location: string;
+  status: ApplicationStatus;
+  applied_at: string | null;
+  used: number;
+  limit: number | null;
+  remaining: number | null;
+  active_session_id: string | null;
 }
 
 export interface MockInterviewSessionSummary {
@@ -1749,4 +2389,284 @@ export interface StaffCandidateRow {
   first_name: string;
   last_name: string;
   assignment_scope: string;
+  is_active?: boolean;
+  last_login_at?: string | null;
+  joined_at?: string | null;
+  assigned_at?: string | null;
+  assignment_ends_at?: string | null;
+  headline?: string;
+  current_title?: string;
+  current_company?: string;
+  experience_years?: number | null;
+  skills?: string[];
+  preferred_roles?: string[];
+  preferred_locations?: string[];
+}
+
+export interface StaffJobMatch {
+  id: string;
+  candidate_id: string;
+  job_id: string;
+  job_title: string;
+  job_company: string;
+  job_location: string;
+  job_url: string;
+  /** Job board or feed the listing came from. */
+  job_source?: string;
+  /** When the listing was found. */
+  searched_at?: string | null;
+  /** Null for a job the candidate applied to, skipped, or failed on that the match engine did not score. */
+  score: number | null;
+  confidence: string;
+  comparable_count: number;
+  dimensions_evaluated: number;
+  matched_skills: string[];
+  missing_skills: string[];
+  positive_matches: string[];
+  mismatches: string[];
+  missing_information: string[];
+  explanation: string;
+  matched_at: string | null;
+  /** What happened when this candidate applied to the job. Null when they have not. */
+  application_status?: ApplicationStatus | null;
+}
+
+/** How the agent can apply: email the hiring contact, open a web apply link, or both. */
+export type JobApplyVia = "mail" | "link" | "both" | "none";
+
+export interface PipelineJob {
+  id: string;
+  title: string;
+  company: string;
+  location: string;
+  source: string;
+  job_url: string;
+  discovered_at: string | null;
+  score: number | null;
+  application_status: string | null;
+  /** Mail apply (hiring email), link apply (web URL), both, or none. */
+  apply_via?: JobApplyVia;
+  verification?: JobVerification | null;
+  /** An agent took this job off the candidate's list. */
+  removed?: boolean;
+  removed_reason?: string;
+}
+
+export type JobScope = "relevant" | "all" | "removed";
+
+export type PipelineJobPage = Page<PipelineJob> & {
+  counts?: { genuine: number; doubt: number; blocked: number };
+  scope?: JobScope;
+  scope_counts?: Record<JobScope, number>;
+  sources?: { key: string; count: number }[];
+  /** The match score a job needs to count as relevant to what the candidate asked for. */
+  relevant_min_score?: number;
+  /** Listed jobs scored below the relevant line that `remove-unrelated` would take off the list. */
+  unrelated?: number;
+  /** Companies on this page the AI has not reviewed yet; the list refreshes until this is 0. */
+  ai_pending?: number;
+};
+
+/** One job a search run looked at, with what the run did with it. */
+export type RunJob = PipelineJob & { matched: boolean; outcome: string; reason: string; preparation_id: string | null };
+export type RunJobsPage = Page<RunJob> & {
+  counts: { all: number; matched: number };
+  run: { id: string; scanned: number; jobs_found: number; min_score: number; created_at: string };
+};
+
+export interface JobVerification {
+  verdict: "genuine" | "doubt" | "scam" | "unchecked";
+  status: "genuine" | "doubt" | "approved" | "rejected" | "scam" | "unchecked";
+  label: string;
+  tone: "green" | "amber" | "red" | "slate";
+  score: number | null;
+  flags: { code: string; label: string }[];
+  signals: { code: string; label: string }[];
+  summary: string;
+  decision: "" | "approved" | "rejected";
+  decision_note: string;
+  decided_at: string | null;
+  checked_at: string | null;
+  can_apply: boolean;
+  needs_approval: boolean;
+  blocked: boolean;
+  ai?: { checked: boolean; summary: string; confidence: number | null; company_type: string };
+}
+
+/** What the AI concluded about one employer (reused for every job it posts). */
+export interface CompanyAiReview {
+  verdict: "genuine" | "doubt" | "scam";
+  confidence: number;
+  legitimacy: number;
+  recognised: boolean;
+  company_type: string;
+  official_domains: string[];
+  reasons: string[];
+  red_flags: string[];
+  summary: string;
+  model: string;
+  checked_at: string;
+}
+
+export interface PipelineJobDetail {
+  id: string;
+  title: string;
+  company: string;
+  location: string;
+  source: string;
+  job_url: string;
+  application_url: string;
+  employer_website: string;
+  discovered_at: string | null;
+  posted_at: string | null;
+  expires_at: string | null;
+  employment_type: string;
+  work_setting: string;
+  experience_level: string;
+  experience_min: number | null;
+  experience_max: number | null;
+  salary_min: number | null;
+  salary_max: number | null;
+  salary_currency: string;
+  salary_period: string;
+  education: string;
+  industry: string;
+  description: string;
+  responsibilities: string;
+  required_skills: string[];
+  preferred_skills: string[];
+  contacts: { name: string; email: string; phone: string; value: string }[];
+  apply_via?: JobApplyVia;
+  jd_status: string;
+  verification: JobVerification;
+  company_review: CompanyAiReview | null;
+  match: null | {
+    score: number; matched_skills: string[]; missing_skills: string[];
+    experience: string; location: string; education: string; explanation: string;
+  };
+  auto_apply_min_score: number;
+  application_status: string | null;
+  removed?: boolean;
+  preparation: null | { id: string; status: string };
+  /** Five-step application progress for this candidate + job. */
+  pipeline?: import("./services/endpoints").ApplicationPipeline;
+  /** Full application package when one exists for this job. */
+  package?: import("./services/endpoints").PreparationDetail | null;
+}
+
+/** One row of the admin job catalogue (every job any search found). */
+export interface AdminJob {
+  id: string;
+  title: string;
+  company: string;
+  location: string;
+  source: string;
+  job_url: string;
+  discovered_at: string | null;
+  listing_status: string;
+  candidates_matched: number;
+  applied: number;
+  verification?: JobVerification | null;
+}
+
+export interface AdminEntitlement {
+  id: string; user_id: string; user_email: string; sku: string; status: "pending" | "active" | "expired" | "revoked";
+  source_type: string; source_id: string; starts_at: string | null; ends_at: string | null; limits: Record<string, unknown>;
+}
+
+export type AdminJobPage = Page<AdminJob> & {
+  counts: { genuine: number; doubt: number; blocked: number };
+  sources: { key: string; count: number }[];
+  ai_pending: number;
+};
+
+export type AdminJobDetail = Omit<PipelineJobDetail, "match" | "auto_apply_min_score" | "application_status" | "preparation" | "removed"> & {
+  listing_status: string;
+  candidates_matched: number;
+  applied: number;
+};
+
+export interface JobApplyResult {
+  outcome: string;
+  message: string;
+  preparation_id: string | null;
+}
+
+export interface PipelineApplication {
+  id: string;
+  job_id: string;
+  job_title: string;
+  company: string;
+  location: string;
+  source: string;
+  job_url: string;
+  status: string;
+  applied_at: string | null;
+  updated_at: string | null;
+  interviews: number;
+  offers: number;
+}
+
+export type InterviewStatus = "scheduled" | "completed" | "cancelled" | "no_show";
+export type InterviewMode = "phone" | "video" | "onsite" | "assessment";
+export type OfferStatus = "offered" | "negotiating" | "accepted" | "declined" | "withdrawn";
+
+export interface CandidateInterviewInput {
+  application_id: string | null;
+  job_title: string;
+  company: string;
+  round_name: string;
+  mode: InterviewMode;
+  status: InterviewStatus;
+  scheduled_at: string | null;
+  interviewer: string;
+  location_or_link: string;
+  notes: string;
+}
+
+export interface CandidateInterview extends CandidateInterviewInput {
+  id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CandidateOfferInput {
+  application_id: string | null;
+  job_title: string;
+  company: string;
+  status: OfferStatus;
+  compensation: string;
+  offered_on: string | null;
+  joining_on: string | null;
+  notes: string;
+}
+
+export interface CandidateOffer extends CandidateOfferInput {
+  id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Mail the agent sent for a candidate through "Mail apply". */
+export interface SentMail {
+  id: string; to_email: string; subject: string; status: string; error_message: string;
+  body: string; attachment_name: string; created_at: string | null;
+}
+
+export type MailFolder = "inbox" | "sent" | "spam";
+
+export interface MailSummary {
+  uid: string; unread: boolean; subject: string; to: string; date: string | null;
+  from: { name: string; email: string };
+}
+
+export interface MailboxPage {
+  account: string; folder: MailFolder; q: string; page: number; page_size: number;
+  total: number; folder_total: number; items: MailSummary[];
+}
+
+export interface MailMessage {
+  uid: string; account: string; folder: MailFolder; unread: boolean; subject: string;
+  from: { name: string; email: string }; to: string; cc: string; date: string | null;
+  body: string; truncated: boolean; attachments: { name: string; type: string; size: number }[];
 }

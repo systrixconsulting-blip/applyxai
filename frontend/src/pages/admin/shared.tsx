@@ -57,13 +57,22 @@ export function AdminQuickLink({ to, label, icon: Icon }: { to: string; label: s
 }
 
 /** A table that scrolls sideways on small screens instead of squashing columns. */
-export function Table({ head, children, dim }: { head: string[]; children: ReactNode; dim?: boolean }) {
+export type TableHead = string | { label: string; align?: "left" | "right" };
+
+export function Table({ head, children, dim }: { head: TableHead[]; children: ReactNode; dim?: boolean }) {
   return (
     <div className={cx("table-scroll -mx-4 sm:-mx-5", dim && "opacity-70 transition-opacity")}>
       <table className="min-w-full text-sm">
         <thead>
           <tr className="border-b border-slate-200 bg-slate-50/80 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-            {head.map((h) => <th key={h} className="whitespace-nowrap px-5 py-3 first:rounded-tl-lg last:rounded-tr-lg">{h}</th>)}
+            {head.map((h) => {
+              const { label, align } = typeof h === "string" ? { label: h, align: "left" as const } : h;
+              return (
+                <th key={label} className={cx("whitespace-nowrap px-5 py-3 first:rounded-tl-lg last:rounded-tr-lg", align === "right" && "text-right")}>
+                  {label}
+                </th>
+              );
+            })}
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">{children}</tbody>

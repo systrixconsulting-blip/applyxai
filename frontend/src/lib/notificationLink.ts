@@ -29,6 +29,9 @@ export function notificationLink(link: string): string {
   if (link.startsWith("/invite/") || link === "/onboarding") {
     return link;
   }
+  if (link.startsWith("/internal/") || link.startsWith("/admin/") || link.startsWith("/institute/") || link.startsWith("/partner/")) {
+    return link;
+  }
   if (link.split("?")[0] === "/preferences") {
     return "/app/questions";
   }

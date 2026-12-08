@@ -99,6 +99,7 @@ const ALERTS = {
   error: { cls: "bg-red-50 text-red-800 ring-red-200", Icon: AlertCircle },
   success: { cls: "bg-emerald-50 text-emerald-800 ring-emerald-200", Icon: CheckCircle2 },
   info: { cls: "bg-blue-50 text-blue-800 ring-blue-200", Icon: Info },
+  warning: { cls: "bg-amber-50 text-amber-900 ring-amber-200", Icon: AlertCircle },
 };
 
 export function Alert({ kind = "info", children }: { kind?: keyof typeof ALERTS; children: ReactNode }) {
@@ -170,11 +171,13 @@ export function Tabs<T extends string>({ tabs, value, onChange, className }: {
 }
 
 /** Horizontal tabs for admin settings and long tab lists (scrolls on small screens). */
-export function AdminTabNav<T extends string>({ tabs, value, onChange, ariaLabel = "Sections" }: {
+export function AdminTabNav<T extends string>({ tabs, value, onChange, ariaLabel = "Sections", className = "mb-8" }: {
   tabs: { id: T; label: string }[]; value: T; onChange: (id: T) => void; ariaLabel?: string;
+  /** Spacing below the strip. Defaults to the page-level gap. */
+  className?: string;
 }) {
   return (
-    <nav className="mb-8 flex gap-0.5 overflow-x-auto border-b border-slate-200/80 pb-px" aria-label={ariaLabel}>
+    <nav className={cx(className, "flex gap-0.5 overflow-x-auto border-b border-slate-200/80 pb-px")} aria-label={ariaLabel}>
       {tabs.map((t) => (
         <button
           key={t.id}

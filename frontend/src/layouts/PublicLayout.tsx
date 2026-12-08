@@ -147,50 +147,54 @@ export function PublicLayout() {
 
       <div className="flex-1 min-w-0 w-full"><Outlet /></div>
 
-      <footer className="home-foot">
+      <footer className="home-foot ax-foot">
         <div className="home-wrap">
-          <div className="foot-grid">
-            <div className="foot-brand">
+          <div className="ax-foot-top">
+            <div className="ax-foot-brand">
               <Link className="home-brand" to="/">
                 <img src="/mascot.png" alt="" width={40} height={40} />
                 <span>
                   <strong>{appName}</strong>
-                  <small style={{ color: "#94a3b8" }}>AI Job Application Assistant</small>
+                  <small>AI Job Application Assistant</small>
                 </span>
               </Link>
-              <p style={{ margin: "12px 0 0", color: "#94a3b8", fontSize: 14, lineHeight: 1.5, maxWidth: 280 }}>
-                LinkedIn search, optional AI resume tailoring, and Easy Apply tracking from one workspace.
+              <p>
+                LinkedIn Easy Apply, resume tailoring, mock interviews, and live coaching — one workspace.
               </p>
             </div>
-            <div>
-              <h2>Product</h2>
-              <a href="/#features">Features</a>
-              <a href="/#pricing">Pricing</a>
-              <a href="/#auto_apply">LinkedIn Auto Apply</a>
-              <a href="/#sources">Job source</a>
-            </div>
-            <div>
-              <h2>Accounts</h2>
-              <Link to="/register">Candidates</Link>
-              <Link to="/register/institute">Institutes</Link>
-              <Link to="/register/partner">Partners</Link>
-              <Link to="/login">Sign in</Link>
-            </div>
-            <div>
-              <h2>Legal</h2>
-              <Link to="/privacy">Privacy</Link>
-              <Link to="/terms">Terms</Link>
-              <Link to="/refund-policy">Refunds</Link>
-            </div>
-            <div>
-              <h2>Support</h2>
-              <a href="/#faq">FAQ</a>
-              <a href={`mailto:${contact}`}>Contact</a>
+            <div className="ax-foot-cols">
+              <div>
+                <h2>Product</h2>
+                <a href="/#features">Features</a>
+                <a href="/#how">How it works</a>
+                <a href="/#auto_apply">Desktop agent</a>
+                <a href="/#interview">Interview prep</a>
+                <a href="/#pricing">Pricing</a>
+              </div>
+              <div>
+                <h2>Accounts</h2>
+                <Link to="/register">Candidates</Link>
+                <Link to="/register/institute">Institutes</Link>
+                <Link to="/register/partner">Partners</Link>
+                <Link to="/login">Sign in</Link>
+              </div>
+              <div>
+                <h2>Legal</h2>
+                <Link to="/privacy">Privacy</Link>
+                <Link to="/terms">Terms</Link>
+                <Link to="/refund-policy">Refunds</Link>
+              </div>
+              <div>
+                <h2>Support</h2>
+                <a href="/#faq">FAQ</a>
+                <a href={`mailto:${contact}`}>Contact</a>
+              </div>
             </div>
           </div>
-          <p className="foot-copy">
-            © {new Date().getFullYear()} {appName}{footerLine ? `. ${footerLine}` : "."}
-          </p>
+          <div className="ax-foot-bottom">
+            <p>© {new Date().getFullYear()} {appName}{footerLine ? `. ${footerLine}` : "."}</p>
+            <p className="ax-foot-note">You sign in locally — we never store your job-site password.</p>
+          </div>
         </div>
       </footer>
     </div>

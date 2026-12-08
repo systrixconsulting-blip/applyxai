@@ -8,7 +8,10 @@ import { ToastProvider } from "./components/Toast";
 import "./index.css";
 import "./styles/home.css";
 import "./styles/landing-hero.css";
+import "./styles/home-landing-refresh.css";
 import "./styles/login-page.css";
+import "./styles/career-login.css";
+import "./styles/candidate-workspace.css";
 import "./styles/responsive.css";
 import { ApiError, onSessionExpired } from "./services/api";
 

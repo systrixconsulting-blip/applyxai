@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Search, Users } from "lucide-react";
+import { ArrowLeft, Eye, Pencil, Search, Trash2, Users } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useSession } from "../../auth/session";
@@ -10,6 +10,7 @@ import { useToast } from "../../components/Toast";
 import { AdminTabNav, Alert, Badge, Button, ButtonLink, Card, EmptyState, PageHeader, ProgressBar, Spinner, cx } from "../../components/ui";
 import { formatDate, formatDateTime, formatMoney, formatRelative, STATUS_LABELS, STATUS_TONES } from "../../lib/format";
 import { useDebounced } from "../../lib/useDebounced";
+import { useMediaQuery } from "../../lib/useMediaQuery";
 import { errorMessage, fieldErrors } from "../../services/api";
 import { admin, plans as plansApi } from "../../services/endpoints";
 import { APPLICATION_STATUSES, type AdminUser, type AdminUserDetail } from "../../types";
@@ -25,6 +26,20 @@ const USER_STATUS_FILTERS = [
   { value: "unverified", label: "Unverified" },
 ] as const;
 
+/** "team" = admins and internal agents. "candidates" = everyone else. */
+export type UserListKind = "team" | "candidates";
+
+const STAFF_ROLE_LABELS: Record<string, string> = {
+  internal_agent: "Internal agent",
+  internal_agent_lead: "Agent lead",
+  internal_ops: "Internal ops",
+};
+
+/** Which list an account belongs to. Both open the same detail page. */
+export function userListPath(u: Pick<AdminUser, "is_admin" | "staff_role">): string {
+  return u.is_admin || u.staff_role ? "/admin/users" : "/admin/candidates";
+}
+
 type UserListStatus = (typeof USER_STATUS_FILTERS)[number]["value"] | "";
 
 function userStatusLabel(value: UserListStatus): string {
@@ -32,13 +47,13 @@ function userStatusLabel(value: UserListStatus): string {
   return USER_STATUS_FILTERS.find((f) => f.value === value)?.label ?? value;
 }
 
-function AdminUserStatusFilters({ value, onChange }: { value: UserListStatus; onChange: (v: UserListStatus) => void }) {
+function AdminUserStatusFilters({ value, onChange, kind }: { value: UserListStatus; onChange: (v: UserListStatus) => void; kind: UserListKind }) {
   return (
     <div>
       <span className="mb-2 block text-sm font-medium text-slate-700">Status</span>
       <div className="flex flex-wrap gap-2">
         <FilterChip active={value === ""} onClick={() => onChange("")}>All</FilterChip>
-        {USER_STATUS_FILTERS.map((f) => (
+        {USER_STATUS_FILTERS.filter((f) => kind === "team" || f.value !== "admin").map((f) => (
           <FilterChipBrand key={f.value} active={value === f.value} onClick={() => onChange(value === f.value ? "" : f.value)}>
             {f.label}
           </FilterChipBrand>
@@ -52,6 +67,95 @@ function fullName(u: AdminUser): string {
   return [u.first_name, u.last_name].filter(Boolean).join(" ");
 }
 
+function initials(u: AdminUser): string {
+  const letters = [u.first_name, u.last_name].filter(Boolean).map((p) => p.trim()[0]).join("");
+  return (letters || u.email.slice(0, 2)).slice(0, 2);
+}
+
+const ROW_ICON_BUTTON =
+  "inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 " +
+  "focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500";
+
+/** Avatar, name, and email link. Shared by the table row and the mobile card. */
+function UserIdentity({ u }: { u: AdminUser }) {
+  return (
+    <div className="flex min-w-0 items-center gap-3">
+      <span
+        aria-hidden
+        className={cx(
+          "flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold uppercase ring-1 ring-inset",
+          u.is_active ? "bg-brand-50 text-brand-700 ring-brand-600/20" : "bg-slate-100 text-slate-400 ring-slate-300/60",
+        )}
+      >
+        {initials(u)}
+      </span>
+      <div className="min-w-0">
+        {fullName(u) && <p className="truncate font-medium text-slate-900">{fullName(u)}</p>}
+        <div className={cx("truncate", fullName(u) ? "text-sm" : "")}>
+          <UserLink id={u.id} email={u.email} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function RoleBadges({ u }: { u: AdminUser }) {
+  return (
+    <div className="flex flex-wrap gap-1">
+      {u.is_admin && <Badge tone="brand">Admin</Badge>}
+      {u.staff_role && <Badge tone="slate">{STAFF_ROLE_LABELS[u.staff_role] ?? u.staff_role}</Badge>}
+    </div>
+  );
+}
+
+function LastSignIn({ at }: { at: string | null }) {
+  if (!at) return <span className="text-slate-400">Never</span>;
+  return (
+    <>
+      <p>{formatRelative(at)}</p>
+      <p className="text-xs text-slate-500">{formatDateTime(at)}</p>
+    </>
+  );
+}
+
+function VerifiedState({ u, onVerify }: { u: AdminUser; onVerify: (u: AdminUser) => void }) {
+  if (u.is_verified) return <span className="text-xs text-slate-500">Email verified</span>;
+  return (
+    <span className="flex items-center gap-1.5 text-xs text-amber-700">
+      Unverified
+      <button type="button" className="font-medium text-brand-700 hover:underline" onClick={() => onVerify(u)}>
+        Mark verified
+      </button>
+    </span>
+  );
+}
+
+function RowActions({ u, selfId, onEdit, onDelete }: {
+  u: AdminUser; selfId?: string; onEdit: (u: AdminUser) => void; onDelete: (u: AdminUser) => void;
+}) {
+  const self = u.id === selfId;
+  return (
+    <div className="flex shrink-0 items-center justify-end gap-1">
+      <Link to={`/admin/users/${u.id}`} aria-label="View" title="View" className={ROW_ICON_BUTTON}>
+        <Eye className="h-4 w-4" aria-hidden />
+      </Link>
+      <button type="button" aria-label="Edit" title="Edit" className={ROW_ICON_BUTTON} onClick={() => onEdit(u)}>
+        <Pencil className="h-4 w-4" aria-hidden />
+      </button>
+      <button
+        type="button"
+        aria-label="Delete"
+        title={self ? "You can't delete your own account" : "Delete"}
+        className={cx(ROW_ICON_BUTTON, "hover:bg-red-50 hover:text-red-700 disabled:pointer-events-none disabled:opacity-40")}
+        disabled={self}
+        onClick={() => onDelete(u)}
+      >
+        <Trash2 className="h-4 w-4" aria-hidden />
+      </button>
+    </div>
+  );
+}
+
 function usePlanOptions(first: { value: string; label: string }) {
   const { data } = useQuery({ queryKey: ["plans"], queryFn: plansApi.list, staleTime: 5 * 60 * 1000 });
   return [first, ...(data ?? []).map((p) => ({ value: p.code, label: p.name }))];
@@ -59,7 +163,18 @@ function usePlanOptions(first: { value: string; label: string }) {
 
 type UserPending = { title: string; message: string; confirm: string; danger: boolean; run: () => void };
 
+/** Admins and internal agents only. Candidates have their own page. */
 export function AdminUsersPage() {
+  return <UserListPage kind="team" />;
+}
+
+/** Candidate accounts: everyone who is neither an admin nor internal staff. */
+export function AdminCandidatesPage() {
+  return <UserListPage kind="candidates" />;
+}
+
+function UserListPage({ kind }: { kind: UserListKind }) {
+  const team = kind === "team";
   const client = useQueryClient();
   const toast = useToast();
   const { data: me } = useSession();
@@ -71,13 +186,13 @@ export function AdminUsersPage() {
   const [verifyUser, setVerifyUser] = useState<AdminUser | null>(null);
   const [status, setStatus] = useState<UserListStatus>(() => {
     const initial = params.get("status") ?? "";
-    return USER_STATUS_FILTERS.some((f) => f.value === initial) ? (initial as UserListStatus) : "";
+    return USER_STATUS_FILTERS.some((f) => f.value === initial && (team || f.value !== "admin")) ? (initial as UserListStatus) : "";
   });
   const [plan, setPlan] = useState("");
   const [page, setPage] = useState(1);
   const search = useDebounced(q.trim());
   const planOptions = usePlanOptions({ value: "", label: "All plans" });
-  const query = { q: search || undefined, status: status || undefined, plan: plan || undefined, page, page_size: PAGE_SIZE };
+  const query = { q: search || undefined, status: status || undefined, plan: team ? undefined : plan || undefined, kind, page, page_size: PAGE_SIZE };
   const { data, isLoading, isFetching, error } = useQuery({
     queryKey: ["admin", "users", query], queryFn: () => admin.users(query), placeholderData: keepPreviousData,
   });
@@ -103,16 +218,31 @@ export function AdminUsersPage() {
     },
     onError: (e) => { setConfirm(null); toast.error(errorMessage(e)); },
   });
+  const compact = useMediaQuery("(max-width: 767px)");
+  const askDelete = (u: AdminUser) => setConfirm({
+    title: "Delete this user permanently?",
+    danger: true,
+    confirm: "Delete user",
+    message: `${u.email} and their applications, runs, and billing history are removed. This cannot be undone.`,
+    run: () => deleteUser.mutate(u.id),
+  });
   const resetPage = () => setPage(1);
-  const hasFilters = Boolean(search || status || plan);
+  const hasFilters = Boolean(search || status || (!team && plan));
   const planLabel = planOptions.find((o) => o.value === plan)?.label;
 
   return (
     <>
       <PageHeader
-        title="Users"
-        description="Accounts, plans, and activity across the platform."
-        actions={<Button onClick={() => setAdding(true)}>Add user</Button>}
+        title={team ? "Users" : "Candidates"}
+        description={team
+          ? "Admins and internal agents. Candidates are on the Candidates page."
+          : "Candidate accounts, plans, and activity. Admins and internal agents are on the Users page."}
+        actions={
+          <>
+            {team && <ButtonLink to="/admin/staff" variant="secondary">Internal staff</ButtonLink>}
+            <Button onClick={() => setAdding(true)}>{team ? "Add user" : "Add candidate"}</Button>
+          </>
+        }
       />
       <Card>
         <div className="relative mb-6 max-w-xl">
@@ -121,12 +251,12 @@ export function AdminUsersPage() {
           <Search className="pointer-events-none absolute bottom-2.5 left-3 h-4 w-4 text-slate-400" aria-hidden />
         </div>
         <div className="grid gap-6 lg:grid-cols-[1fr_minmax(0,14rem)] lg:items-end">
-          <AdminUserStatusFilters value={status} onChange={(v) => { setStatus(v); resetPage(); }} />
-          <Select label="Plan" value={plan} onChange={(v) => { setPlan(v); resetPage(); }} options={planOptions} />
+          <AdminUserStatusFilters kind={kind} value={status} onChange={(v) => { setStatus(v); resetPage(); }} />
+          {!team && <Select label="Plan" value={plan} onChange={(v) => { setPlan(v); resetPage(); }} options={planOptions} />}
         </div>
         {hasFilters && (
           <p className="mt-3 text-xs text-slate-500">
-            Filtering{search ? ` for “${search}”` : ""}{status ? ` · ${userStatusLabel(status)}` : ""}{plan ? ` · ${planLabel ?? plan}` : ""}.{" "}
+            Filtering{search ? ` for “${search}”` : ""}{status ? ` · ${userStatusLabel(status)}` : ""}{!team && plan ? ` · ${planLabel ?? plan}` : ""}.{" "}
             <button type="button" className="font-medium text-brand-700 hover:underline"
                     onClick={() => { setQ(""); setStatus(""); setPlan(""); resetPage(); }}>Clear filters</button>
           </p>
@@ -136,87 +266,92 @@ export function AdminUsersPage() {
       <div className="mt-6">
         {isLoading ? <Spinner /> : error || !data ? <Alert kind="error">{errorMessage(error)}</Alert> : data.total === 0 ? (
           <Card>
-            <EmptyState icon={<Users className="h-10 w-10" />} title="No users found">
-              {hasFilters ? "Try different search terms or clear filters." : "Users appear here when someone creates an account."}
+            <EmptyState icon={<Users className="h-10 w-10" />} title={team ? "No admins or agents found" : "No candidates found"}>
+              {hasFilters
+                ? "Try different search terms or clear filters."
+                : team ? "Admins and internal agents appear here." : "Candidates appear here when someone creates an account."}
             </EmptyState>
           </Card>
         ) : (
           <Card className={cx(isFetching && "opacity-70 transition-opacity")}>
             <p className="mb-4 text-sm text-slate-600">
               Showing <span className="font-medium text-slate-900">{data.items.length}</span> of{" "}
-              <span className="font-medium text-slate-900">{data.total.toLocaleString()}</span> users
+              <span className="font-medium text-slate-900">{data.total.toLocaleString()}</span> {team ? "admins and agents" : "candidates"}
             </p>
-            <Table head={["User", "Plan", "Applications", "Joined", "Last sign-in", "Account", "Actions"]} dim={isFetching}>
-              {data.items.map((u) => (
-                <tr key={u.id} className="hover:bg-slate-50/80">
-                  <Td>
-                    <UserLink id={u.id} email={u.email} />
-                    {fullName(u) && <p className="text-sm text-slate-500">{fullName(u)}</p>}
-                  </Td>
-                  <Td>
-                    <p className="font-medium text-slate-900">{u.plan_name}</p>
-                    <p className="text-xs text-slate-500">{u.plan}</p>
-                  </Td>
-                  <Td className="tabular-nums text-slate-700">{u.applications_this_month.toLocaleString()}</Td>
-                  <Td className="whitespace-nowrap text-slate-600">{formatDate(u.created_at)}</Td>
-                  <Td className="whitespace-nowrap text-slate-600">
-                    {u.last_login_at ? (
-                      <>
-                        <p>{formatRelative(u.last_login_at)}</p>
-                        <p className="text-xs text-slate-500">{formatDateTime(u.last_login_at)}</p>
-                      </>
-                    ) : (
-                      <span className="text-slate-400">Never</span>
-                    )}
-                  </Td>
-                  <Td>
-                    <div className="flex flex-wrap items-center gap-1">
-                      {!u.is_active && <Badge tone="red">Disabled</Badge>}
-                      {u.is_admin && <Badge tone="brand">Admin</Badge>}
-                      {!u.is_verified && (
-                        <>
-                          <Badge tone="amber">Unverified</Badge>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-7 px-2 text-xs text-brand-700"
-                            onClick={() => setVerifyUser(u)}
-                          >
-                            Mark verified
-                          </Button>
-                        </>
+            {compact ? (
+              <ul className={cx("space-y-3", isFetching && "opacity-70 transition-opacity")}>
+                {data.items.map((u) => (
+                  <li key={u.id} className="rounded-xl bg-white p-4 ring-1 ring-slate-200">
+                    <div className="flex items-start justify-between gap-3">
+                      <UserIdentity u={u} />
+                      <RowActions u={u} selfId={me?.id} onEdit={setEditing} onDelete={askDelete} />
+                    </div>
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      <Badge tone={u.is_active ? "green" : "red"}>{u.is_active ? "Active" : "Disabled"}</Badge>
+                      {team ? <RoleBadges u={u} /> : <Badge tone="slate">{u.plan_name}</Badge>}
+                    </div>
+                    <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+                      <div>
+                        <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Joined</dt>
+                        <dd className="mt-0.5 text-slate-700">{formatDate(u.created_at)}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Last sign-in</dt>
+                        <dd className="mt-0.5 text-slate-700"><LastSignIn at={u.last_login_at} /></dd>
+                      </div>
+                      {!team && (
+                        <div>
+                          <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Applications</dt>
+                          <dd className="mt-0.5 tabular-nums text-slate-700">{u.applications_this_month.toLocaleString()} this month</dd>
+                        </div>
                       )}
+                      <div>
+                        <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Email</dt>
+                        <dd className="mt-0.5"><VerifiedState u={u} onVerify={setVerifyUser} /></dd>
+                      </div>
+                    </dl>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+            <Table head={team
+              ? ["User", "Role", "Joined", "Last sign-in", "Status", { label: "Actions", align: "right" }]
+              : ["User", "Plan", { label: "Applications", align: "right" }, "Joined", "Last sign-in", "Status", { label: "Actions", align: "right" }]} dim={isFetching}>
+              {data.items.map((u) => (
+                <tr key={u.id} className="transition-colors hover:bg-slate-50/80 [&>td]:align-middle">
+                  <Td><UserIdentity u={u} /></Td>
+                  {team ? (
+                    <Td><RoleBadges u={u} /></Td>
+                  ) : (
+                    <>
+                      <Td>
+                        <p className="font-medium text-slate-900">{u.plan_name}</p>
+                        <p className="text-xs text-slate-500">{u.plan}</p>
+                      </Td>
+                      <Td className="text-right tabular-nums text-slate-700">{u.applications_this_month.toLocaleString()}</Td>
+                    </>
+                  )}
+                  <Td className="whitespace-nowrap text-slate-600">{formatDate(u.created_at)}</Td>
+                  <Td className="whitespace-nowrap text-slate-600"><LastSignIn at={u.last_login_at} /></Td>
+                  <Td>
+                    <div className="flex flex-col items-start gap-1">
+                      <Badge tone={u.is_active ? "green" : "red"}>{u.is_active ? "Active" : "Disabled"}</Badge>
+                      <VerifiedState u={u} onVerify={setVerifyUser} />
                     </div>
                   </Td>
                   <Td className="whitespace-nowrap">
-                    <div className="flex justify-end gap-2">
-                      <ButtonLink to={`/admin/users/${u.id}`} size="sm" variant="secondary">View</ButtonLink>
-                      <Button size="sm" variant="secondary" onClick={() => setEditing(u)}>Edit</Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={u.id === me?.id}
-                        onClick={() => setConfirm({
-                          title: "Delete this user permanently?",
-                          danger: true,
-                          confirm: "Delete user",
-                          message: `${u.email} and their applications, runs, and billing history are removed. This cannot be undone.`,
-                          run: () => deleteUser.mutate(u.id),
-                        })}
-                      >
-                        Delete
-                      </Button>
-                    </div>
+                    <RowActions u={u} selfId={me?.id} onEdit={setEditing} onDelete={askDelete} />
                   </Td>
                 </tr>
               ))}
             </Table>
+            )}
             <Pagination page={data.page} pageSize={data.page_size} total={data.total} onPage={setPage} />
           </Card>
         )}
       </div>
 
-      {adding && <AddUserDialog onClose={() => setAdding(false)} />}
+      {adding && <AddUserDialog defaultAdmin={team} onClose={() => setAdding(false)} />}
       {editing && <EditUserDialog user={editing} selfId={me?.id} onClose={() => setEditing(null)} />}
       {verifyUser && (
         <ConfirmDialog
@@ -239,11 +374,11 @@ export function AdminUsersPage() {
   );
 }
 
-function AddUserDialog({ onClose }: { onClose: () => void }) {
+function AddUserDialog({ defaultAdmin = false, onClose }: { defaultAdmin?: boolean; onClose: () => void }) {
   const client = useQueryClient();
   const toast = useToast();
   const [form, setForm] = useState({
-    email: "", password: "", first_name: "", last_name: "", is_admin: false, is_verified: true,
+    email: "", password: "", first_name: "", last_name: "", is_admin: defaultAdmin, is_verified: true,
   });
   const set = (key: keyof typeof form) => (value: string | boolean) => setForm((f) => ({ ...f, [key]: value }));
   const save = useMutation({
@@ -265,7 +400,7 @@ function AddUserDialog({ onClose }: { onClose: () => void }) {
   const invalid = !form.email.trim() || form.password.length < 10;
 
   return (
-    <Modal open onClose={onClose} title="Add user" footer={
+    <Modal open onClose={onClose} title={defaultAdmin ? "Add user" : "Add candidate"} footer={
       <>
         <Button variant="secondary" onClick={onClose}>Cancel</Button>
         <Button disabled={invalid} loading={save.isPending} onClick={() => save.mutate()}>Create user</Button>
@@ -432,8 +567,8 @@ export function AdminUserPage() {
 
   return (
     <>
-      <Link to="/admin/users" className="mb-4 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700">
-        <ArrowLeft className="h-4 w-4" aria-hidden /> All users
+      <Link to={userListPath(u)} className="mb-4 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700">
+        <ArrowLeft className="h-4 w-4" aria-hidden /> {userListPath(u) === "/admin/users" ? "All users" : "All candidates"}
       </Link>
       <PageHeader title={u.email} description={[fullName(u), `Joined ${formatDate(u.created_at)}`,
         u.last_login_at ? `last signed in ${formatRelative(u.last_login_at)}` : "never signed in"].filter(Boolean).join(" \u00b7 ")} />

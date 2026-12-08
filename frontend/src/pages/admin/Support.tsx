@@ -12,10 +12,11 @@ function Message({ message }: { message: SupportMessage }) {
       "rounded-xl px-3 py-2 text-sm",
       message.sender === "user" && "bg-slate-100",
       message.sender === "admin" && "bg-brand-50",
+      message.sender === "agent" && "bg-emerald-50",
       message.sender === "system" && "border border-amber-200 bg-amber-50",
     )}>
       <p className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase text-slate-500">
-        {message.sender}
+        {message.sender === "agent" ? `agent · ${message.meta.staff_name || "internal"}` : message.sender}
         {message.kind === "token" && (
           <Badge tone={message.meta.token_status === "used" ? "slate" : message.meta.token_status === "reserved" ? "amber" : "green"}>
             {message.meta.token_status === "used" ? "Used" : message.meta.token_status === "reserved" ? "In progress" : "Token"}

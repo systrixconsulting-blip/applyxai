@@ -117,7 +117,12 @@ export function BillingPage() {
         window.location.assign(started.checkout.url);
         return { plan, status: "pending" };
       }
+      // Null provider + PAYMENT_DEV_INSTANT_CHECKOUT activates without a client checkout payload.
       if (!started.checkout?.key || !started.checkout?.subscription_id) {
+        const st = started.subscription?.status;
+        if (st === "active" || st === "trialing") {
+          return { plan, status: st };
+        }
         throw new CheckoutError(
           "Checkout did not start. Enable Razorpay or Stripe under Admin → Settings → Payments, sync plans, then try again.",
         );
@@ -185,6 +190,11 @@ export function BillingPage() {
           <Alert kind="error">
             Paid upgrades need Razorpay or Stripe. An admin must open <strong>Settings → Payments</strong>, pick a
             provider, save API keys, then <strong>Sync plans</strong>. Until then, Switch/Upgrade will not open checkout.
+          </Alert>
+        )}
+        {data.dev_instant_checkout && (
+          <Alert kind="info">
+            Dev instant checkout is on (<code>PAYMENT_DEV_INSTANT_CHECKOUT</code>). Plan switches activate immediately with no payment provider.
           </Alert>
         )}
         {data.provider === "razorpay" && data.razorpay_mode === "test" && (

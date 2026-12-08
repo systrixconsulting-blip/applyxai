@@ -339,7 +339,7 @@ function SmtpTab({ smtp, auth, unverified }: { smtp: AdminPlatformSettings["smtp
       <Card title="Quick reference">
         <dl className="text-sm divide-y divide-slate-100">
           <Row label="Verification required">{auth.require_verification ? "Yes" : "No"}</Row>
-          <Row label="Unverified users">{unverified > 0 ? <Link to="/admin/users?status=unverified" className="text-brand-700 underline">{unverified}</Link> : 0}</Row>
+          <Row label="Unverified users">{unverified > 0 ? <Link to="/admin/candidates?status=unverified" className="text-brand-700 underline">{unverified}</Link> : 0}</Row>
         </dl>
       </Card>
     </div>
@@ -1013,8 +1013,14 @@ function AiTab({ ai }: { ai: AdminPlatformSettings["ai"] }) {
               : "Not configured"}
         </Badge>
       }>
-        <p className="mb-4 text-sm text-slate-600">API keys are encrypted and never shown to users. Enable Platform AI, save an API key, and turn on <strong>Resume AI</strong> for JD tailoring during automation.</p>
+        <p className="mb-4 text-sm text-slate-600">API keys are encrypted and never shown to users. Enable Platform AI, save an API key, and turn on <strong>Resume AI</strong> for JD tailoring during automation. Desktop automation uses the <strong>platform AI proxy</strong> (server key) when AI is available — do not rely on local engine secrets.</p>
         <Toggle label="Enable platform AI" checked={enabled} onChange={setEnabled} />
+        {provider === "gemini" && (
+          <Alert kind="warning">
+            Gemini supports text chat only. Mock/live interview STT, OpenAI TTS, camera vision, embeddings, and true live streaming require OpenAI or OpenAI-compatible.
+            {(ai.capability_notes || []).length > 0 ? ` ${(ai.capability_notes || []).join(" ")}` : ""}
+          </Alert>
+        )}
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <label className="block text-sm">
             <span className="mb-1 block font-medium text-slate-700">Provider</span>
@@ -1024,7 +1030,7 @@ function AiTab({ ai }: { ai: AdminPlatformSettings["ai"] }) {
               <option value="gemini">Google Gemini</option>
             </select>
           </label>
-          <TextInput label="Base URL (OpenAI-compatible)" value={baseUrl} onChange={setBaseUrl} maxLength={512} />
+          <TextInput label="Base URL (OpenAI-compatible, public https only)" value={baseUrl} onChange={setBaseUrl} maxLength={512} />
           <TextInput
             label="API key"
             type="password"
@@ -1037,7 +1043,13 @@ function AiTab({ ai }: { ai: AdminPlatformSettings["ai"] }) {
           />
           <TextInput label="Fast model (Q&A, scoring)" value={fast} onChange={setFast} maxLength={120} />
           <TextInput label="Strong model (resume tailor)" value={strong} onChange={setStrong} maxLength={120} />
-          <TextInput label="Embedding model" value={embedding} onChange={setEmbedding} maxLength={120} />
+          <TextInput
+            label="Embedding model"
+            value={embedding}
+            onChange={setEmbedding}
+            maxLength={120}
+            hint={provider === "gemini" ? "Embeddings need OpenAI-compatible provider." : "Used for semantic resume–JD match."}
+          />
         </div>
         <div className="mt-4 flex flex-wrap gap-4">
           <Toggle label="Application Q&A" checked={featApp} onChange={setFeatApp} />
@@ -1104,7 +1116,11 @@ function AiTab({ ai }: { ai: AdminPlatformSettings["ai"] }) {
         <p className="mb-4 text-sm text-slate-600">
           Powers interviewer speech in mock interviews (LLM questions stay on Platform AI). Keys are encrypted in the database.
           You can also set <code className="text-xs">ELEVENLABS_API_KEY</code> in <code className="text-xs">.env</code> as a fallback.
+          Choose <strong>OpenAI TTS only</strong> for a pure OpenAI voice path (models: gpt-4o-mini-tts → tts-1-hd → tts-1, voice shimmer).
         </p>
+        {provider === "gemini" && voiceProvider === "openai" && (
+          <Alert kind="warning">OpenAI TTS requires an OpenAI-compatible Platform AI provider — Gemini cannot synthesize speech.</Alert>
+        )}
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="block text-sm">
             <span className="mb-1 block font-medium text-slate-700">TTS provider</span>
@@ -1310,12 +1326,12 @@ function PaymentsTab({ payments }: { payments: AdminPlatformSettings["payments"]
           >
             <option value="null">Development — activate plans without charging</option>
             <option value="razorpay">Razorpay — real checkout</option>
-            <option value="stripe">Stripe — live interview payment links</option>
+            <option value="stripe">Stripe — payment links</option>
           </select>
         </label>
         {provider === "stripe" && (
           <p className="mt-3 text-sm text-slate-600">
-            Stripe charges the live interview token. Subscription checkout still needs Razorpay.
+            Stripe can take one-off payments. Subscription checkout still needs Razorpay. Live interviews are included in every plan — no token purchase.
           </p>
         )}
         {(provider === "razorpay" || provider === "stripe") && (
@@ -1672,10 +1688,22 @@ function OperationsTab() {
   return (
     <div className="space-y-6">
       <BroadcastNotificationsCard />
+      <BrowserPoolCard />
       <Workers />
       <Logs />
       <AuditLog />
     </div>
+  );
+}
+
+function BrowserPoolCard() {
+  const breaker = useQuery({ queryKey: ["admin", "portals", "breaker", "general"], queryFn: () => admin.breakerStatus("general") });
+  return (
+    <Card title="Browser pool">
+      {breaker.isLoading ? <Spinner /> : breaker.error ? <Alert kind="error">{errorMessage(breaker.error)}</Alert> : (
+        <p className="text-sm text-slate-600">Host <strong>general</strong> · Open: <strong>{(breaker.data as any)?.open ? "yes (rate-limited)" : "no"}</strong> · Pool: 1 browser → 25 contexts via <code>BROWSER_CDP_ENDPOINT=http://browser-pool:3000</code></p>
+      )}
+    </Card>
   );
 }
 
@@ -1786,6 +1814,21 @@ const ACTION_LABELS: Record<string, string> = {
   "settings.email_templates": "Updated email templates",
   "notifications.broadcast": "Broadcast notification",
   "email.test_template": "Sent template test email",
+  "user.create": "Created an account", "user.delete": "Deleted an account", "user.password": "Reset a password",
+  "plan.create": "Created a plan", "plan.delete": "Deleted a plan",
+  "institute.create": "Created an institute", "institute.update": "Edited an institute", "institute.status": "Changed institute status",
+  "institute.password": "Reset an institute password", "institute.login_as": "Signed in as an institute",
+  "partner.create": "Created a partner", "partner.update": "Edited a partner", "partner.status": "Changed partner status",
+  "portal.approve": "Approved a portal", "portal.reject": "Rejected a portal", "portal.manual_only": "Made a portal manual-only",
+  "portal.suspend": "Suspended a portal", "portal.trust_review": "Reviewed company trust", "portal.breaker_reset": "Reset a browser breaker",
+  "job_source.register": "Added a job source", "job_source.approve": "Approved a job source", "job_source.suspend": "Suspended a job source",
+  "job_source.enable": "Enabled a job source", "job_source.disable": "Disabled a job source",
+  "job_source.instructions": "Updated job source apply instructions",
+  "job_source.credential_set": "Saved a job source credential", "job_source.credential_revoke": "Revoked a job source credential",
+  "job_source.discover": "Ran job discovery", "job.verify": "Re-checked a job", "company.import": "Imported companies from jobs", "company.import_logos": "Imported company logos", "company.ai_check": "Ran company AI checks",
+  "company.enrich": "Enriched a company", "payment.refund": "Refunded a payment", "job.remove": "Removed a job listing",
+  "job.restore": "Restored a job listing", "company.update": "Edited a company", "company.merge": "Merged companies",
+  "entitlement.grant": "Granted an entitlement", "entitlement.revoke": "Revoked an entitlement", "outreach.scrape_cancel": "Cancelled an outreach scrape", "outreach.lead_delete": "Deleted an outreach lead", "support.reply": "Replied in support", "execution.cancel": "Cancelled an execution",
 };
 
 function describe(details: Record<string, unknown>): string {

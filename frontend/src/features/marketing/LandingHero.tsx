@@ -1,85 +1,150 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import type { PlatformCms } from "../../types";
 
 type LandingCopy = PlatformCms["landing"];
 
-const STEPS = ["Search", "Tailor", "Apply", "Track"] as const;
+const CYCLE = [
+  { role: "Senior Product Designer", place: "Remote · Easy Apply", progress: 72, step: 1 },
+  { role: "Backend Engineer", place: "Bengaluru · Easy Apply", progress: 48, step: 1 },
+  { role: "Data Analyst", place: "Hyderabad · Easy Apply", progress: 91, step: 2 },
+] as const;
+
+const STEPS = ["Resume matched", "Filling Easy Apply", "Submit & log"] as const;
+
+const HERO_STATS = [
+  { value: "10K+", label: "Companies" },
+  { value: "1M+", label: "Jobs" },
+  { value: "50K+", label: "Seekers" },
+  { value: "4.8★", label: "Rating" },
+];
+
+/** Prefer punchy marketing copy when CMS still has the old generic titles. */
+function heroTitle(landing: LandingCopy) {
+  const t = (landing.hero_title || "").trim();
+  if (!t || /AI-Powered Job Search/i.test(t)) {
+    return "Find Jobs, Create Applications, and Apply with AI";
+  }
+  return t;
+}
+
+function heroSubtitle(landing: LandingCopy) {
+  const t = (landing.hero_subtitle || "").trim();
+  if (!t || /Set your preferences once/i.test(t)) {
+    return "Discover matching roles, tailor resumes, and run LinkedIn Easy Apply from one workspace — under your control.";
+  }
+  return t;
+}
+
+function heroBadge(landing: LandingCopy) {
+  const t = (landing.hero_badge || "").trim();
+  if (!t || /under your control/i.test(t) || /job search automation/i.test(t)) {
+    return "AI-powered LinkedIn Easy Apply";
+  }
+  return t;
+}
 
 export function LandingHero({ landing }: { landing: LandingCopy }) {
+  const [tick, setTick] = useState(0);
+  const job = CYCLE[tick % CYCLE.length];
+
+  useEffect(() => {
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) return;
+    const id = window.setInterval(() => setTick((n) => n + 1), 4200);
+    return () => window.clearInterval(id);
+  }, []);
+
   return (
     <section id="hero" className="ax-hero" aria-labelledby="ax-hero-title">
-      <div className="ax-hero__glow" aria-hidden="true" />
-      <div className="home-wrap ax-hero__inner">
-        <div className="ax-hero__grid">
-          <div className="ax-hero__copy">
-            <p className="ax-hero__badge">
-              <span className="ax-hero__badge-dot" aria-hidden />
-              {landing.hero_badge}
-            </p>
-            <h1 id="ax-hero-title" className="ax-hero__title">
-              {landing.hero_title}
-            </h1>
-            <p className="ax-hero__subtitle">{landing.hero_subtitle}</p>
+      <div className="ax-hero__bg" aria-hidden="true">
+        <div className="ax-hero__gradient" />
+        <div className="ax-hero__mesh" />
+      </div>
 
-            <ol className="ax-hero__flow" aria-label="How ApplyXAI works">
-              {STEPS.map((label, i) => (
-                <li key={label} className={i === 0 ? "is-current" : undefined}>
-                  {label}
-                </li>
-              ))}
-            </ol>
-
-            <div className="ax-hero__actions">
-              <Link className="home-cta ax-hero__cta" to="/register">
-                {landing.hero_cta_primary}
-              </Link>
-              <a className="home-cta ghost ax-hero__cta" href="#how">
-                {landing.hero_cta_secondary}
-              </a>
-            </div>
-
-            <div className="ax-hero__meta">
-              <p className="ax-hero__footnote">{landing.hero_footnote}</p>
-              <nav className="ax-hero__links" aria-label="Create an account">
-                <Link to="/register">Candidates</Link>
-                <span aria-hidden>·</span>
-                <Link to="/register/institute">Institutes</Link>
-                <span aria-hidden>·</span>
-                <Link to="/register/partner">Partners</Link>
-              </nav>
+      <div className="home-wrap ax-hero__frame">
+        <div className="ax-hero__copy">
+          <div className="ax-hero__brand-line">
+            <img src="/mascot.png" alt="" width={40} height={40} className="ax-hero__brand-mascot" />
+            <div>
+              <p className="ax-hero__brand-name">ApplyXAI</p>
+              <span className="ax-hero__badge">{heroBadge(landing)}</span>
             </div>
           </div>
 
-          <aside className="ax-hero__panel" aria-label="LinkedIn Easy Apply preview">
-            <div className="ax-hero__panel-chrome">
-              <span aria-hidden />
-              <span aria-hidden />
-              <span aria-hidden />
-              <span>LinkedIn · Easy Apply</span>
-            </div>
-            <div className="ax-hero__panel-job">
-              <p className="ax-hero__panel-label">Now applying</p>
-              <strong>Senior Product Designer</strong>
-              <span>Remote · Easy Apply</span>
-              <div className="ax-hero__panel-bar" aria-hidden>
-                <i style={{ width: "68%" }} />
+          <h1 id="ax-hero-title" className="ax-hero__title">
+            {heroTitle(landing)}
+          </h1>
+          <p className="ax-hero__subtitle">{heroSubtitle(landing)}</p>
+
+          <div className="ax-hero__actions">
+            <Link className="ax-hero__cta-primary" to="/register">
+              {landing.hero_cta_primary || "Get Started Free"}
+            </Link>
+            <a className="ax-hero__cta-secondary" href="#how">
+              {landing.hero_cta_secondary || "See how it works"}
+            </a>
+          </div>
+
+          <ul className="ax-hero__stats">
+            {HERO_STATS.map(({ value, label }) => (
+              <li key={label} className="ax-hero__stat">
+                <strong>{value}</strong>
+                <span>{label}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <div className="ax-hero__visual" aria-label="Live dashboard preview">
+          <div className="ax-hero__dash">
+            <div className="ax-hero__dash-nav">
+              <div className="ax-hero__dash-logo">
+                <img src="/mascot.png" alt="" width={22} height={22} />
+                <strong>ApplyXAI</strong>
+              </div>
+              <div className="ax-hero__dash-links">
+                <span className="active">Dashboard</span>
+                <span>Jobs</span>
+                <span>Apps</span>
               </div>
             </div>
-            <ul className="ax-hero__panel-steps">
-              <li className="is-done">
-                <em>1</em>
-                <span>Resume uploaded</span>
-              </li>
-              <li className="is-active">
-                <em>2</em>
-                <span>Screening answers</span>
-              </li>
-              <li>
-                <em>3</em>
-                <span>Submit application</span>
-              </li>
-            </ul>
-          </aside>
+
+            <div className="ax-hero__dash-stats">
+              <div className="ax-hero__dash-stat">
+                <span className="ax-hero__dash-stat-val">342</span>
+                <span className="ax-hero__dash-stat-label">Jobs</span>
+              </div>
+              <div className="ax-hero__dash-stat">
+                <span className="ax-hero__dash-stat-val">128</span>
+                <span className="ax-hero__dash-stat-label">Applied</span>
+              </div>
+              <div className="ax-hero__dash-stat ax-hero__dash-stat--accent">
+                <span className="ax-hero__dash-stat-val">96%</span>
+                <span className="ax-hero__dash-stat-label">Match</span>
+              </div>
+              <div className="ax-hero__dash-stat">
+                <span className="ax-hero__dash-stat-val">24</span>
+                <span className="ax-hero__dash-stat-label">Replies</span>
+              </div>
+            </div>
+
+            <div className="ax-hero__dash-live" key={job.role}>
+              <p className="ax-hero__dash-kicker">Applying now</p>
+              <strong>{job.role}</strong>
+              <span className="ax-hero__dash-place">{job.place}</span>
+              <div className="ax-hero__dash-meter">
+                <i style={{ width: `${job.progress}%` }} />
+              </div>
+              <ul>
+                {STEPS.map((label, index) => (
+                  <li key={label} className={index < job.step ? "done" : index === job.step ? "live" : ""}>
+                    <i />{label}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
         </div>
       </div>
     </section>

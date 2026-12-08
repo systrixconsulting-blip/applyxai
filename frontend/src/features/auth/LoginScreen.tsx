@@ -1,13 +1,19 @@
-import { Eye, EyeOff, Lock, Mail, Sparkles } from "lucide-react";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { Eye, EyeOff, GraduationCap, Headset } from "lucide-react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Alert, Button } from "../../components/ui";
 import { isDesktopApp } from "../../lib/desktop";
-import { AuthLegalLinks, AuthPageLayout } from "./AuthPageLayout";
+import { instituteThemeStyle } from "../../lib/instituteThemes";
+import type { CampusLoginBrand } from "../../types";
+import { AuthLegalLinks } from "./AuthPageLayout";
+import { CareerLoginArt } from "./CareerLoginArt";
+
+const REMEMBER_KEY = "ax.login.rememberEmail";
 
 export type LoginScreenProps = {
   email: string;
   onEmailChange: (value: string) => void;
+  onEmailBlur?: () => void;
   password: string;
   onPasswordChange: (value: string) => void;
   onSubmit: (e: FormEvent) => void;
@@ -26,12 +32,42 @@ export type LoginScreenProps = {
   onTotpCodeChange?: (value: string) => void;
   onBackFromTwoFactor?: () => void;
   twoFactorError?: ReactNode;
+  campusBrand?: CampusLoginBrand | null;
 };
+
+function BrandMark({
+  name,
+  logoUrl,
+  fallback,
+}: {
+  name: string;
+  logoUrl?: string;
+  fallback: "institute" | "applyxai";
+}) {
+  if (logoUrl) {
+    return <img src={logoUrl} alt="" className="ax-career-login__mark-img" />;
+  }
+  if (fallback === "applyxai") {
+    return (
+      <span className="ax-career-login__mark-ax" aria-hidden>
+        <span>X</span>
+      </span>
+    );
+  }
+  const mono = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "IN";
+  return (
+    <span className="ax-career-login__mark-crest" aria-hidden>
+      <GraduationCap size={18} />
+      <span>{mono}</span>
+    </span>
+  );
+}
 
 export function LoginScreen(props: LoginScreenProps) {
   const {
     email,
     onEmailChange,
+    onEmailBlur,
     password,
     onPasswordChange,
     onSubmit,
@@ -50,156 +86,226 @@ export function LoginScreen(props: LoginScreenProps) {
     onTotpCodeChange,
     onBackFromTwoFactor,
     twoFactorError,
+    campusBrand = null,
   } = props;
   const [showPassword, setShowPassword] = useState(false);
+  const [remember, setRemember] = useState(false);
   const canSubmit = twoFactorStep ? totpCode.trim().length >= 6 : Boolean(email.trim() && password);
+  const campus = Boolean(campusBrand?.display_name);
+  const instituteName = campusBrand?.display_name?.trim() || "Your Institute";
+  const support = campusBrand?.support_email?.trim() || "";
+  const hidePlatform = Boolean(campusBrand?.hide_platform_name);
+  const themeStyle = campus ? instituteThemeStyle(campusBrand?.theme) : undefined;
 
-  const compact = isDesktopApp;
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(REMEMBER_KEY);
+      if (saved) {
+        setRemember(true);
+        if (!email) onEmailChange(saved);
+      }
+    } catch {
+      /* ignore */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- restore once on mount
+  }, []);
+
+  const submit = (e: FormEvent) => {
+    try {
+      if (remember && email.trim()) localStorage.setItem(REMEMBER_KEY, email.trim());
+      else localStorage.removeItem(REMEMBER_KEY);
+    } catch {
+      /* ignore */
+    }
+    onSubmit(e);
+  };
 
   return (
-    <AuthPageLayout
-      compact={compact}
-      storyAriaLabel="Why ApplyXAI"
-      kicker={
-        <>
-          <Sparkles size={14} aria-hidden />
-          Your workspace
-        </>
-      }
-      storyTitle="Sign in and pick up where you left off."
-      storyLead="Run LinkedIn Easy Apply from your PC, track every submission, and optional AI resume tailoring — we never see your LinkedIn password."
-      highlights={[
-        { title: "Desktop agent", description: "You sign in to LinkedIn locally in Chrome" },
-        { title: "Application history", description: "Applied, skipped, and external jobs in one place" },
-        { title: "Smart screening", description: "Saved answers plus optional AI for new questions" },
-      ]}
-      cardHeadingId="ax-login-heading"
-      cardTitle="Welcome back"
-      cardSubtitle={
-        <>
-          New here?{" "}
-          <Link to={registerTo} className="ax-login__link">
-            Start free
-          </Link>
-        </>
-      }
-      footer={
-        compact ? null : (
-          <div className="ax-login__alt">
-            <span>Other accounts</span>
-            <Link to="/register/institute">Institute</Link>
-            <Link to="/register/partner">Partner</Link>
-          </div>
-        )
-      }
+    <div
+      className={`ax-career-login${isDesktopApp ? " ax-career-login--desktop" : ""}`}
+      style={themeStyle}
+      data-campus={campus ? "1" : "0"}
     >
-      <form className="ax-login__form" onSubmit={onSubmit} noValidate>
-        {showResetSuccess && <Alert kind="success">Password updated. Log in with your new password.</Alert>}
-        {showVerifiedSuccess && <Alert kind="success">Email verified. You can log in now.</Alert>}
-        {showRegisteredSuccess && <Alert kind="success">Your account is ready. Log in to get started.</Alert>}
-        {twoFactorError && <Alert kind="error">{twoFactorError}</Alert>}
-        {errorMessage && !notVerified && !twoFactorStep && <Alert kind="error">{errorMessage}</Alert>}
-        {twoFactorStep && <Alert kind="info">Enter the 6-digit code from your authenticator app.</Alert>}
-        {notVerified && (
-          <Alert kind="info">
-            Please verify your email first. Check your inbox for the link.{" "}
-            {resent ? (
-              <strong>We&apos;ve sent a new link.</strong>
-            ) : (
-              <button
-                type="button"
-                className="ax-login__link ax-login__link-btn"
-                onClick={onResendVerification}
-                disabled={resendPending}
-              >
-                Send a new link
-              </button>
+      <aside className="ax-career-login__hero" aria-label="Career workspace">
+        <div className="ax-career-login__hero-inner">
+          <p className="ax-career-login__badge">
+            <GraduationCap size={14} aria-hidden />
+            {campus ? `${instituteName} Career Partner` : "Institute Career Partner"}
+          </p>
+          <h1 className="ax-career-login__headline">
+            Your career starts <em>here.</em>
+          </h1>
+          <p className="ax-career-login__lead">
+            AI-powered job discovery and career support, built for your future.
+          </p>
+          <CareerLoginArt />
+        </div>
+      </aside>
+
+      <section className="ax-career-login__panel" aria-labelledby="ax-login-heading">
+        <div className="ax-career-login__panel-inner">
+          <div className="ax-career-login__brands">
+            <div className="ax-career-login__brand">
+              <BrandMark name={instituteName} logoUrl={campusBrand?.logo_url} fallback="institute" />
+              <span className="ax-career-login__brand-name">{campus ? instituteName : "Your Institute"}</span>
+            </div>
+            {!hidePlatform ? (
+              <>
+                <span className="ax-career-login__brand-divider" aria-hidden />
+                <div className="ax-career-login__brand">
+                  <BrandMark name="ApplyXAI" fallback="applyxai" />
+                  <span className="ax-career-login__brand-name">
+                    Apply<span>XAI</span>
+                  </span>
+                </div>
+              </>
+            ) : null}
+          </div>
+
+          <div className="ax-career-login__head">
+            <h2 id="ax-login-heading">Welcome back</h2>
+            <p>
+              {twoFactorStep
+                ? "Enter your authenticator code to continue."
+                : "Sign in to your career workspace"}
+            </p>
+          </div>
+
+          <form className="ax-career-login__form" onSubmit={submit} noValidate>
+            {showResetSuccess && <Alert kind="success">Password updated. Log in with your new password.</Alert>}
+            {showVerifiedSuccess && <Alert kind="success">Email verified. You can log in now.</Alert>}
+            {showRegisteredSuccess && <Alert kind="success">Your account is ready. Log in to get started.</Alert>}
+            {twoFactorError && <Alert kind="error">{twoFactorError}</Alert>}
+            {errorMessage && !notVerified && !twoFactorStep && <Alert kind="error">{errorMessage}</Alert>}
+            {notVerified && (
+              <Alert kind="info">
+                Please verify your email first. Check your inbox for the link.{" "}
+                {resent ? (
+                  <strong>We&apos;ve sent a new link.</strong>
+                ) : (
+                  <button
+                    type="button"
+                    className="ax-career-login__text-btn"
+                    onClick={onResendVerification}
+                    disabled={resendPending}
+                  >
+                    Send a new link
+                  </button>
+                )}
+              </Alert>
             )}
-          </Alert>
-        )}
 
-        {twoFactorStep ? (
-          <label className="ax-login__field">
-            <span className="ax-login__label">Authenticator code</span>
-            <input
-              type="text"
-              name="totp"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              required
-              value={totpCode}
-              onChange={(e) => onTotpCodeChange?.(e.target.value)}
-              placeholder="123456"
-              className="ax-login__input"
-            />
-          </label>
-        ) : (
-          <>
-            <label className="ax-login__field" htmlFor="ax-login-email">
-              <span className="ax-login__label">Email</span>
-              <span className="ax-login__input-wrap">
-                <Mail className="ax-login__input-icon" size={18} aria-hidden />
+            {twoFactorStep ? (
+              <label className="ax-career-login__field">
+                <span className="ax-career-login__label">Authenticator code</span>
                 <input
-                  id="ax-login-email"
-                  type="email"
-                  name="email"
-                  autoComplete="email"
+                  type="text"
+                  name="totp"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
                   required
-                  aria-label="Email"
-                  value={email}
-                  onChange={(e) => onEmailChange(e.target.value)}
-                  placeholder="you@company.com"
-                  className="ax-login__input"
+                  value={totpCode}
+                  onChange={(e) => onTotpCodeChange?.(e.target.value)}
+                  placeholder="123456"
+                  className="ax-career-login__input"
                 />
-              </span>
-            </label>
+              </label>
+            ) : (
+              <>
+                <label className="ax-career-login__field" htmlFor="ax-login-email">
+                  <span className="ax-career-login__label">Email or Student ID</span>
+                  <input
+                    id="ax-login-email"
+                    type="email"
+                    name="email"
+                    autoComplete="email"
+                    required
+                    aria-label="Email"
+                    value={email}
+                    onChange={(e) => onEmailChange(e.target.value)}
+                    onBlur={() => onEmailBlur?.()}
+                    placeholder="Enter your email or student ID"
+                    className="ax-career-login__input"
+                  />
+                </label>
 
-            <label className="ax-login__field" htmlFor="ax-login-password">
-              <span className="ax-login__label-row">
-                <span className="ax-login__label">Password</span>
-                <Link to="/forgot-password" className="ax-login__link ax-login__forgot">
-                  Forgot?
-                </Link>
-              </span>
-              <span className="ax-login__input-wrap">
-                <Lock className="ax-login__input-icon" size={18} aria-hidden />
-                <input
-                  id="ax-login-password"
-                  type={showPassword ? "text" : "password"}
-                  name="password"
-                  autoComplete="current-password"
-                  required
-                  aria-label="Password"
-                  value={password}
-                  onChange={(e) => onPasswordChange(e.target.value)}
-                  placeholder="Your password"
-                  className="ax-login__input ax-login__input-password"
-                />
-                <button
-                  type="button"
-                  className="ax-login__reveal"
-                  onClick={() => setShowPassword((v) => !v)}
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                >
-                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                </button>
-              </span>
-            </label>
-          </>
-        )}
+                <label className="ax-career-login__field" htmlFor="ax-login-password">
+                  <span className="ax-career-login__label">Password</span>
+                  <span className="ax-career-login__password-wrap">
+                    <input
+                      id="ax-login-password"
+                      type={showPassword ? "text" : "password"}
+                      name="password"
+                      autoComplete="current-password"
+                      required
+                      aria-label="Password"
+                      value={password}
+                      onChange={(e) => onPasswordChange(e.target.value)}
+                      placeholder="Enter your password"
+                      className="ax-career-login__input"
+                    />
+                    <button
+                      type="button"
+                      className="ax-career-login__reveal"
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                    >
+                      {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                    </button>
+                  </span>
+                </label>
 
-        {twoFactorStep && onBackFromTwoFactor ? (
-          <button type="button" className="ax-login__link ax-login__link-btn text-sm" onClick={onBackFromTwoFactor}>
-            Back to password
-          </button>
-        ) : null}
+                <div className="ax-career-login__row">
+                  <label className="ax-career-login__remember">
+                    <input
+                      type="checkbox"
+                      checked={remember}
+                      onChange={(e) => setRemember(e.target.checked)}
+                    />
+                    <span>Remember me</span>
+                  </label>
+                  <Link to="/forgot-password" className="ax-career-login__forgot">
+                    Forgot password?
+                  </Link>
+                </div>
+              </>
+            )}
 
-        <Button type="submit" className="ax-login__submit w-full" loading={loading} disabled={!canSubmit}>
-          {twoFactorStep ? "Verify and log in" : "Log in to workspace"}
-        </Button>
+            {twoFactorStep && onBackFromTwoFactor ? (
+              <button type="button" className="ax-career-login__text-btn" onClick={onBackFromTwoFactor}>
+                Back to password
+              </button>
+            ) : null}
 
-        <AuthLegalLinks />
-      </form>
-    </AuthPageLayout>
+            <Button type="submit" className="ax-career-login__submit w-full" loading={loading} disabled={!canSubmit}>
+              {twoFactorStep ? "Verify and sign in" : "Sign In"}
+            </Button>
+
+            {!campus && !isDesktopApp ? (
+              <p className="ax-career-login__signup">
+                New here?{" "}
+                <Link to={registerTo}>Start free</Link>
+              </p>
+            ) : null}
+
+            <p className="ax-career-login__help">
+              <Headset size={14} aria-hidden />
+              Need help?{" "}
+              {support ? (
+                <a href={`mailto:${support}`}>Contact your placement team</a>
+              ) : (
+                <span>Contact your placement team</span>
+              )}
+            </p>
+
+            <AuthLegalLinks />
+          </form>
+
+          <p className="ax-career-login__powered">
+            Powered by <strong>ApplyXAI</strong>
+          </p>
+        </div>
+      </section>
+    </div>
   );
 }

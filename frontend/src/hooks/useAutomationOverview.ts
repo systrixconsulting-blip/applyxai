@@ -20,11 +20,14 @@ function patchDashboardActiveRun(client: ReturnType<typeof useQueryClient>, acti
 export function useAutomationOverview(options?: {
   /** Extra reason to poll quickly (connect dialog open, desktop linking, etc.). */
   liveBoost?: boolean;
+  /** Candidate-only data; other roles turn it off. */
+  enabled?: boolean;
 }): UseQueryResult<AutomationOverview> {
   const client = useQueryClient();
   const query = useQuery({
     queryKey: [...AUTOMATION_QUERY_KEY],
     queryFn: automation.overview,
+    enabled: options?.enabled ?? true,
     refetchInterval: (q) => {
       const data = q.state.data;
       const linked = (data?.devices.length ?? 0) > 0;

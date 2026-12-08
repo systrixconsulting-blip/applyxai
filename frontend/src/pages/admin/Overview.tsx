@@ -25,6 +25,7 @@ const RUN_STATUSES: RunStatus[] = ["queued", "running", "paused", "completed", "
 
 const QUICK_LINKS = [
   { to: "/admin/users", label: "Users", icon: Users },
+  { to: "/admin/candidates", label: "Candidates", icon: Users },
   { to: "/admin/institutes", label: "Institutes", icon: Building2 },
   { to: "/admin/partners", label: "Partners", icon: CreditCard },
   { to: "/admin/subscriptions", label: "Subscriptions", icon: Receipt },
@@ -92,7 +93,7 @@ export function AdminOverviewPage() {
           {unverified > 0 && (
             <Alert kind="info">
               {unverified} account{unverified === 1 ? "" : "s"} still need email verification.{" "}
-              <Link to="/admin/users?status=unverified" className="font-medium underline">View unverified users</Link>
+              <Link to="/admin/candidates?status=unverified" className="font-medium underline">View unverified users</Link>
             </Alert>
           )}
         </div>
@@ -100,7 +101,7 @@ export function AdminOverviewPage() {
 
       <div className={cx("grid gap-4 sm:grid-cols-2 lg:grid-cols-4", isFetching && "opacity-80 transition-opacity")}>
         <Stat
-          to="/admin/users"
+          to="/admin/candidates"
           icon={<Users className="h-4 w-4" aria-hidden />}
           label="Users"
           value={users.total.toLocaleString()}

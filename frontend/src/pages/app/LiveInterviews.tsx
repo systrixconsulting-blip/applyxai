@@ -7,7 +7,7 @@ import { LiveInterviewFlow } from "../../features/LiveInterviewFlow";
 import { LiveInterviewReportDashboard } from "../../features/LiveInterviewReportDashboard";
 import { formatDateTime } from "../../lib/format";
 import { errorMessage } from "../../services/api";
-import { liveInterviews, support } from "../../services/endpoints";
+import { liveInterviews } from "../../services/endpoints";
 import type { LiveInterviewSession } from "../../types";
 
 function scoreTone(score: number | null | undefined): "green" | "blue" | "amber" | "red" | "slate" {
@@ -89,7 +89,6 @@ function InterviewCard({
 export function LiveInterviewsPage() {
   const [resumeNonce, setResumeNonce] = useState(0);
   const query = useQuery({ queryKey: ["live-interviews"], queryFn: liveInterviews.list });
-  const supportQuery = useQuery({ queryKey: ["support", "thread"], queryFn: support.thread });
   const sessions = query.data ?? [];
   const completed = sessions.filter((session) => session.status === "completed");
   const inProgress = sessions.filter((session) => session.status === "active");
@@ -101,11 +100,10 @@ export function LiveInterviewsPage() {
     <>
       <PageHeader
         title="Live interviews"
-        description="Purchase a token, start coaching in ApplyXAI Desktop, and review reports here."
+        description="Live interviews are included in every plan — unlimited. Start coaching in ApplyXAI Desktop and review reports here."
       />
       <div className="mb-6">
         <LiveInterviewFlow
-          messages={supportQuery.data?.messages}
           activeSession={activeSession}
           initialToken={activeSession?.token}
           resumeNonce={resumeNonce}
@@ -138,7 +136,7 @@ export function LiveInterviewsPage() {
       ) : (
         <Card>
           <EmptyState icon={<Clock className="h-8 w-8" aria-hidden />} title="No live interviews yet">
-            Use the panel above to request a token and start your first coached interview in ApplyXAI Desktop.
+            Use the panel above to start your first coached interview in ApplyXAI Desktop.
           </EmptyState>
         </Card>
       )}

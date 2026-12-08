@@ -38,7 +38,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-export function CandidateHeader({ user, candidate }: { user: AdminUser; candidate?: AdminCandidate }) {
+export function CandidateHeader({ user, candidate, phone }: { user: AdminUser; candidate?: AdminCandidate; phone?: string | null }) {
   const name = `${user.first_name} ${user.last_name}`.trim();
   const p = candidate?.profile;
   const role = [p?.current_title, p?.current_company].filter(Boolean).join(" at ");
@@ -51,7 +51,7 @@ export function CandidateHeader({ user, candidate }: { user: AdminUser; candidat
           {(p?.headline || role) && <p className="mt-1 text-sm text-slate-200">{p?.headline || role}</p>}
           <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-sm text-slate-300">
             <span className="inline-flex items-center gap-1.5"><Mail className="h-4 w-4" aria-hidden />{user.email}</span>
-            <span className="inline-flex items-center gap-1.5"><Phone className="h-4 w-4" aria-hidden />{p?.phone || "No mobile number"}</span>
+            <span className="inline-flex items-center gap-1.5"><Phone className="h-4 w-4" aria-hidden />{p?.phone || phone || "No mobile number"}</span>
             {role && p?.headline && <span className="inline-flex items-center gap-1.5"><Briefcase className="h-4 w-4" aria-hidden />{role}</span>}
             {candidate?.search?.location && (
               <span className="inline-flex items-center gap-1.5"><MapPin className="h-4 w-4" aria-hidden />{candidate.search.location}</span>

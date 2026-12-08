@@ -24,14 +24,14 @@ function speechRecognitionCtor(): (new () => SpeechRecognitionLike) | null {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
-/** Silence after any speech (including mid-sentence pauses) before auto-send. */
-const UTTERANCE_PAUSE_MS = 1600;
+/** Silence after any speech (including mid-sentence pauses) before auto-send. Tuned for Indian English cadence. */
+const UTTERANCE_PAUSE_MS = 2000;
 /** Extra wait when we only have a tiny fragment (browser split an answer early). */
-const SHORT_FRAGMENT_PAUSE_MS = 2800;
+const SHORT_FRAGMENT_PAUSE_MS = 3200;
 const MIN_COMFORTABLE_CHARS = 28;
 const TTS_PLAYBACK_TIMEOUT_MS = 90_000;
-/** RMS-ish level from frequency bins — speech vs room noise. */
-const VAD_VOICE_THRESHOLD = 0.08;
+/** RMS-ish level from frequency bins — speech vs room noise (slightly lower for soft laptop mics). */
+const VAD_VOICE_THRESHOLD = 0.065;
 
 export function useMockInterviewVoice(options: {
   onTranscript: (text: string) => Promise<void>;

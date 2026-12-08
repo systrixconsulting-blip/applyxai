@@ -27,6 +27,7 @@ import {
   StatCard,
 } from "../components/ui";
 import { ApplicationDetailModal } from "./ApplicationDetailModal";
+import { MarketplaceBrowse, MatchedJobs } from "./MatchedJobs";
 import { formatRelative, safeExternalUrl, STATUS_LABELS, STATUS_TONES } from "../lib/format";
 import { useDebounced } from "../lib/useDebounced";
 import { errorMessage } from "../services/api";
@@ -207,7 +208,7 @@ export function JobsDashboard() {
     <>
       <PageHeader
         title="Jobs"
-        description="Every role your automation discovered — track outcomes and open postings."
+        description="The roles that fit what you asked for, plus everything your automation has opened — track outcomes and open postings."
         actions={
           <>
             <ButtonLink to="/app/automation" variant="secondary" className="w-full sm:w-auto">
@@ -226,6 +227,9 @@ export function JobsDashboard() {
         thisWeek={agg.thisWeek}
         automationActive={Boolean(dashQuery.data?.automation.active)}
       />
+
+      <MatchedJobs />
+      <MarketplaceBrowse />
 
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard

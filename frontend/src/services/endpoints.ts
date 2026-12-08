@@ -1,16 +1,17 @@
 import type {
   AdminAnalytics, AdminApplication, AdminAuditEntry, AdminCompany, AdminCompanyDetail, AdminEmailStatus, AdminPayment, AdminPlatformSettings, EmailTemplates, GstPlatformSettings, GstPreviewTotals, TaxInvoiceRecord, TestEmailResult, AdminLogLine, AdminPlan, AdminRun, AdminSubscription, AdminUser,
   AdminInstituteDetail, AdminPartnerDetail, AdminUserDetail, AdminWorkers, AgentDevice, Application, ApplicationDetail, ApplicationStatus,
-  DomainChallenge, InstituteDomain, InstituteDomainType,
-  InterviewType, MockInterviewCompleteResult, MockInterviewFeedback, MockInterviewFeedbackJob, MockInterviewPresenterSettings, MockInterviewSessionDetail, MockInterviewSessionSummary, MockInterviewTurnResult,
-  Institute, InstituteAssignment, InstituteDashboard, InstituteSeat, InstituteStudentDetail, Partner, PartnerCampaign, PartnerCommission,
+  DomainChallenge, EdgeInstallCheck, EdgeWildcardPlan, InstituteDomain, InstituteDomainCertificateIssue,
+  InstituteDomainCertificateReview, InstituteDomainDnsCheck, InstituteDomainType,
+  InterviewType, MockInterviewCompleteResult, MockInterviewFeedback, MockInterviewFeedbackJob, MockInterviewJob, MockInterviewPresenterSettings, MockInterviewSessionDetail, MockInterviewSessionSummary, MockInterviewTurnResult,
+  CandidateDetails, Institute, InstituteAssignment, InstituteDashboard, InstituteEnquiryMarket, InstituteReports, InstituteSeat, InstituteStudentDetail, Partner, PartnerCampaign, PartnerCommission,
   PartnerDashboard, PartnerPayout, SeatCounts,
-  PlatformCms, PublicSite,
+  CampusLoginBrand, CampusPublic, PlatformCms, PublicSite,
   AutomationOverview, AutomationRun, BillingOverview, CheckoutResult, DashboardStats, DesktopAgentInfo, JobWithApplication, LogLevel, PaymentRecord,
   LiveInterviewSession, Notification, Page, Plan, PlanUpdate, PreferenceOptions, Profile, ProfileInput, Resume, ResumeTemplate, RunLogLine, SearchConfig,
   SupportMessage, SupportThread,
   SearchConfigOut, Subscription, SubscriptionStatus, Usage, User,
-  OutreachBulkActionResult, OutreachBulkImportResult, OutreachCampaignSettings, OutreachLead, OutreachLeadChatMessage, OutreachLeadDashboardStats, OutreachLeadMessage, OutreachProfileCompletion, OutreachScrapeJob, OutreachWhatsappChatThread, OutreachWhatsappRecentSend, OutreachWhatsappStatus,
+  OutreachBulkActionResult, OutreachBulkImportResult, OutreachCampaignSettings, OutreachLead, OutreachLeadChatMessage, OutreachLeadDashboardStats, OutreachProfileCompletion, OutreachScrapeJob, OutreachWhatsappChatThread, OutreachWhatsappRecentSend, OutreachWhatsappStatus,
 } from "../types";
 import { ApiError, buildUrl, request, requestFull } from "./api";
 
@@ -315,6 +316,8 @@ export const mockInterviews = {
       provider?: string;
       presenter?: MockInterviewPresenterSettings;
     }>("/mock-interviews/availability"),
+  jobs: (scope: "applied" | "all" = "applied") =>
+    request<MockInterviewJob[]>("/mock-interviews/jobs", { query: { scope } }),
   listSessions: (query: { page?: number; page_size?: number } = {}) =>
     request<Page<MockInterviewSessionSummary>>("/mock-interviews/sessions", { query }),
   createSession: (body: { application_id: string; interview_types: InterviewType[] }) =>
@@ -354,6 +357,19 @@ export const jobs = {
   catalogue: (query: { q?: string; city?: string; skill?: string; page?: number; page_size?: number }) =>
     request<{ items: CatalogueJob[]; total: number }>("/jobs/catalogue", { query }),
   catalogueJob: (id: string) => request<CatalogueJob>(`/jobs/catalogue/${id}`),
+  search: (query: { q?: string; location?: string; sources?: string; skill?: string; work_setting?: string; page?: number; page_size?: number }) =>
+    request<{ items: (CatalogueJob & { match_score?: number | null })[]; total: number; sources: string[]; filters: Record<string, unknown> }>(
+      "/jobs/search",
+      { query },
+    ),
+  /** The jobs that fit what the signed-in candidate asked for, best match first. */
+  forYou: (query: { q?: string; verdict?: string; source?: string; application?: string; min_score?: number; sort?: string; page?: number; page_size?: number }) =>
+    request<import("../types").PipelineJobPage>("/jobs/for-you", { query }),
+  forYouJob: (id: string) => request<import("../types").PipelineJobDetail>(`/jobs/for-you/${id}`),
+  dismiss: (id: string, reason = "") =>
+    request<{ id: string; removed: boolean }>(`/jobs/for-you/${id}/dismiss`, { method: "POST", body: { reason } }),
+  restore: (id: string) =>
+    request<{ id: string; removed: boolean }>(`/jobs/for-you/${id}/restore`, { method: "POST" }),
 };
 
 export interface CatalogueJob {
@@ -371,6 +387,8 @@ export interface CatalogueJob {
   preferred_skills?: string[];
   education?: string;
   verification_status?: string;
+  platform?: string;
+  job_url?: string;
 }
 
 export const dashboard = {
@@ -378,10 +396,40 @@ export const dashboard = {
   usage: () => request<Usage>("/usage"),
 };
 
+/** Job-site logins. The password is write-only: no response ever contains it. */
+export const jobLogins = {
+  list: () => request<{ items: import("../types").JobSiteLogin[] }>("/job-logins").then((d) => d.items),
+  save: (body: { site_key: string; site_name?: string; username: string; password: string }) =>
+    request<{ items: import("../types").JobSiteLogin[] }>("/job-logins", { method: "PUT", body }).then((d) => d.items),
+  remove: (siteKey: string) =>
+    request<{ items: import("../types").JobSiteLogin[] }>(`/job-logins/${encodeURIComponent(siteKey)}`, { method: "DELETE" }).then((d) => d.items),
+};
+
+export const jobBrief = {
+  get: () => request<import("../types").JobJourney>("/job-brief"),
+  agent: () => request<{ agents: { name: string }[]; agent_assigned: boolean }>("/job-brief/agent"),
+  sources: () => request<{ items: import("../types").JobSourceChoice[] }>("/job-brief/sources").then((d) => d.items),
+  confirmQuestions: (leaveUnanswered = false) =>
+    request<import("../types").JobJourney>("/job-brief/questions/confirm", {
+      method: "POST",
+      body: { leave_unanswered: leaveUnanswered },
+    }),
+  save: (body: import("../types").JobBriefInput) =>
+    request<import("../types").JobJourney>("/job-brief", { method: "PUT", body }),
+  suggest: () =>
+    request<{ suggestion: Partial<import("../types").JobBriefInput>; source: "ai" | "profile"; note: string }>(
+      "/job-brief/suggest", { method: "POST" }),
+  submit: () => request<import("../types").JobJourney>("/job-brief/submit", { method: "POST" }),
+  setAutoApply: (body: { enabled: boolean; consent?: string; min_score?: number; daily_cap?: number }) =>
+    request<import("../types").JobJourney>("/job-brief/auto-apply", { method: "PUT", body }),
+};
+
 export const support = {
-  thread: () => request<{ thread: SupportThread; messages: SupportMessage[] }>("/support/thread"),
+  thread: () => request<{ thread: SupportThread; messages: SupportMessage[]; agents?: { name: string }[] }>("/support/thread"),
   send: (body: string) => request<{ message: SupportMessage }>("/support/messages", { method: "POST", body: { body } }),
   requestLiveInterview: () => request<{ thread: SupportThread; messages: SupportMessage[] }>("/support/live-interview-request", { method: "POST" }),
+  answerRequest: (messageId: string, answers: { key: string; answer: string }[]) =>
+    request<{ messages: SupportMessage[] }>(`/support/answer-requests/${messageId}`, { method: "POST", body: { answers } }),
 };
 
 export const liveInterviews = {
@@ -455,11 +503,18 @@ type Paged = { page?: number; page_size?: number };
 
 export const site = {
   public: () => request<PublicSite>("/site/public"),
+  topCompanies: () =>
+    request<{ name: string; logo_url: string; website: string }[]>("/site/top-companies"),
+  campus: () => request<CampusPublic>("/site/campus"),
+  campusLoginBrand: (email: string) =>
+    request<{ brand: CampusLoginBrand | null }>("/site/campus-login-brand", {
+      query: { email },
+    }).then((d) => d.brand),
 };
 
 export const admin = {
   analytics: () => request<AdminAnalytics>("/admin/analytics"),
-  users: (query: Paged & { q?: string; status?: string; plan?: string }) =>
+  users: (query: Paged & { q?: string; status?: string; plan?: string; kind?: "team" | "candidates" }) =>
     request<Page<AdminUser>>("/admin/users", { query }),
   createUser: (body: {
     email: string;
@@ -495,11 +550,85 @@ export const admin = {
   stopRun: (id: string) => request<AutomationRun>(`/admin/automation-jobs/${id}/stop`, { method: "POST" }),
   applications: (query: Paged & { status?: ApplicationStatus | ""; q?: string }) =>
     request<Page<AdminApplication>>("/admin/applications", { query }),
-  companies: (query: Paged & { q?: string; sort?: string; filter?: "" | "applied" | "search" | "jobs" }) =>
-    request<Page<AdminCompany>>("/admin/companies", { query }),
+  jobs: (query: Paged & { q?: string; source?: string; verdict?: string; listing?: string; sort?: string }) =>
+    request<import("../types").AdminJobPage>("/admin/jobs", { query }),
+  job: (id: string) => request<import("../types").AdminJobDetail>(`/admin/jobs/${id}`),
+  removeJob: (id: string, reason = "") => request<{ id: string; listing_status: string }>(`/admin/jobs/${id}/remove`, { method: "POST", body: { reason } }),
+  restoreJob: (id: string) => request<{ id: string; listing_status: string }>(`/admin/jobs/${id}/restore`, { method: "POST", body: {} }),
+  exportUrl: (kind: "jobs" | "companies" | "outreach/leads" | "outreach/sends", query: Record<string, string | undefined> = {}) =>
+    buildUrl(`/admin/export/${kind}`, query),
+  refundPayment: (id: string, body: { amount_cents?: number; reason: string; record_only?: boolean }) =>
+    request<AdminPayment>(`/admin/payments/${id}/refund`, { method: "POST", body }),
+  editCompany: (name: string, body: { company_name?: string; website?: string; location?: string; industry?: string; about?: string }) =>
+    request<{ company: string; website: string; location: string; industry: string; about: string }>("/admin/companies/detail", { method: "PUT", query: { name }, body }),
+  mergeCompanies: (body: { source: string; target: string }) =>
+    request<{ company: string; jobs_moved: number; search_filters_updated: number }>("/admin/companies/merge", { method: "POST", body }),
+  entitlements: (query: Paged & { status?: string; q?: string }) =>
+    request<Page<import("../types").AdminEntitlement>>("/admin/entitlements", { query }),
+  grantEntitlement: (body: { user_id: string; sku: string; ends_at?: string; note?: string }) =>
+    request<import("../types").AdminEntitlement>("/admin/entitlements", { method: "POST", body }),
+  revokeEntitlement: (id: string, reason = "") =>
+    request<import("../types").AdminEntitlement>(`/admin/entitlements/${id}/revoke`, { method: "POST", body: { reason } }),
+  verifyJob: (id: string) => request<import("../types").AdminJobDetail>(`/admin/jobs/${id}/verify`, { method: "POST" }),
+  companies: (query: Paged & { q?: string; sort?: string; filter?: "" | "applied" | "search" | "jobs" | "ai_genuine" | "ai_doubt" | "ai_scam" | "ai_unchecked" }) =>
+    request<Page<AdminCompany>>("/admin/companies", { query, timeoutMs: 60_000 }),
   company: (name: string) => request<AdminCompanyDetail>("/admin/companies/detail", { query: { name } }),
+  importCompanies: () =>
+    request<{
+      found: number;
+      created: number;
+      already_listed: number;
+      with_website: number;
+      logos_filled?: number;
+      ai_queued?: number;
+      enrich_queued?: number;
+      message?: string;
+      from_jobs?: { found: number; created: number };
+      from_sources?: Record<string, number>;
+    }>("/admin/companies/import", { method: "POST" }),
+  importCompanyLogos: (force = false) =>
+    request<{ scanned: number; filled: number; skipped: number; missing: number; message: string }>(
+      "/admin/companies/import-logos",
+      { method: "POST", query: { force }, timeoutMs: 120_000 },
+    ),
+  runCompanyAiCheck: (query: {
+    q?: string;
+    filter?: "" | "applied" | "search" | "jobs" | "ai_genuine" | "ai_doubt" | "ai_scam" | "ai_unchecked";
+    limit?: number;
+    force?: boolean;
+  } = {}) =>
+    request<{ reviewed: number; jobs_updated: number; candidates: number; pending: number; queued?: number; message: string }>(
+      "/admin/companies/ai-check",
+      { method: "POST", query },
+    ),
+  runCompanyAiCheckOne: (name: string, force = false) =>
+    request<{
+      reviewed: number;
+      jobs_updated: number;
+      company: string;
+      ai: import("../types").CompanyAiReview | null;
+      message: string;
+      detail: AdminCompanyDetail;
+    }>("/admin/companies/ai-check", { method: "POST", query: { name, force } }),
   enrichCompany: (name: string) =>
     request<AdminCompanyDetail>("/admin/companies/enrich", { method: "POST", query: { name } }),
+  enrichCompaniesBulk: (query: {
+    q?: string;
+    filter?: "" | "applied" | "search" | "jobs" | "ai_genuine" | "ai_doubt" | "ai_scam" | "ai_unchecked";
+    /** Omit to queue every matching company that still needs profiling. */
+    limit?: number;
+    force?: boolean;
+  } = {}) =>
+    request<{
+      queued: number;
+      skipped_ready: number;
+      skipped_running: number;
+      candidates: number;
+      scanned?: number;
+      background?: boolean;
+      companies: string[];
+      message: string;
+    }>("/admin/companies/enrich-bulk", { method: "POST", query, timeoutMs: 120_000 }),
   logs: (query: Paged & { level: LogLevel[]; q?: string }) => request<Page<AdminLogLine>>("/admin/logs", { query }),
   audit: (query: Paged) => request<Page<AdminAuditEntry>>("/admin/audit-log", { query }),
   workers: () => request<AdminWorkers>("/admin/workers"),
@@ -565,6 +694,29 @@ export const admin = {
     request<{ created: { code: string; provider_plan_id: string }[] }>("/admin/settings/payments/sync-plans", { method: "POST" }),
   updateJobSources: (body: { linkedin: boolean; naukri: boolean }) =>
     request<{ job_sources: NonNullable<AdminPlatformSettings["job_sources"]> }>("/admin/settings/job-sources", { method: "PUT", body }),
+  portals: () => request<{ items: import("../types").EmployerPortal[] }>("/admin/portals").then((d) => d.items),
+  pendingPortals: () => request<{ items: import("../types").EmployerPortal[] }>("/admin/portals/pending").then((d) => d.items),
+  approvePortal: (id: string, body: { permission_basis: string; terms_reference: string; review_due_at: string; account_policy?: string }) =>
+    request<import("../types").EmployerPortal>(`/admin/portals/${id}/approve`, { method: "POST", body }),
+  rejectPortal: (id: string, body: { reason: string }) =>
+    request<import("../types").EmployerPortal>(`/admin/portals/${id}/reject`, { method: "POST", body }),
+  trustList: () => request<{ items: import("../types").CompanyTrust[] }>("/admin/portals/trust").then((d) => d.items),
+  manualPortal: (id: string, body: { reason: string }) =>
+    request<import("../types").EmployerPortal>(`/admin/portals/${id}/manual`, { method: "POST", body }),
+  suspendPortal: (id: string, body: { reason: string }) =>
+    request<import("../types").EmployerPortal>(`/admin/portals/${id}/suspend`, { method: "POST", body }),
+  reviewTrust: (id: string, body: { reason: string }) =>
+    request<{ id: string; verdict: string; company_key: string }>(`/admin/portals/trust/${id}/review`, { method: "POST", body }),
+  breakerStatus: (host = "general") => request<{ open: boolean; host: string; [k: string]: unknown }>(`/admin/portals/breaker?host=${encodeURIComponent(host)}`),
+  resetBreaker: (host: string) => request<{ host: string; reset: boolean }>("/admin/portals/breaker/reset", { method: "POST", body: { host } }),
+  jobSourcesView: () => request<{ items: any[]; health: any }>("/admin/portals/job-sources/view"),
+  telegramView: () => request<{ configured: boolean; allowlist: string[]; token_present: boolean }>("/admin/portals/telegram"),
+  platformAccounts: () => request<{ items: any[] }>("/admin/portals/platform-accounts"),
+  globalTasks: () => request<{ items: any[] }>("/admin/portals/tasks/global"),
+  mailLog: () => request<{ items: any[] }>("/admin/portals/mail-log"),
+  destinationsView: () => request<{ items: any[] }>("/admin/portals/destinations"),
+  gmailStatus: () => request<{ configured: boolean; address: string }>("/gmail"),
+  storeGmail: (body: { address: string; app_password: string }) => request<{ configured: boolean; address: string }>("/gmail", { method: "POST", body }),
   updateOutreach: (body: {
     firecrawl_api_key?: string;
     campaign?: Partial<OutreachCampaignSettings>;
@@ -628,6 +780,20 @@ export const admin = {
     request<InstituteDomain>(`/admin/institutes/${id}/domains/${domainId}/release`, {
       method: "POST", body: { reason: "", waive: false },
     }),
+  instituteDomainDnsCheck: (id: string, domainId: string) =>
+    request<InstituteDomainDnsCheck>(`/admin/institutes/${id}/domains/${domainId}/dns-check`, { method: "POST" }),
+  instituteDomainCertificateIssue: (id: string, domainId: string) =>
+    request<InstituteDomainCertificateIssue>(
+      `/admin/institutes/${id}/domains/${domainId}/certificate-issue`,
+      { method: "POST" },
+    ),
+  instituteDomainCertificateReview: (id: string, domainId: string) =>
+    request<InstituteDomainCertificateReview>(
+      `/admin/institutes/${id}/domains/${domainId}/certificate-review`,
+      { method: "POST" },
+    ),
+  edgeWildcardPlan: () => request<EdgeWildcardPlan>("/admin/edge/wildcard-plan"),
+  edgeInstallCheck: () => request<EdgeInstallCheck>("/admin/edge/install-check", { method: "POST" }),
   partners: (query: Paged & { q?: string; status?: string }) => request<Page<Partner>>("/admin/partners", { query }),
   createPartner: (body: {
     organization: string;
@@ -682,6 +848,8 @@ export const admin = {
   outreachScrapeJobs: (query: Paged) =>
     request<Page<OutreachScrapeJob>>("/admin/outreach/scrape-jobs", { query }),
   outreachScrapeJob: (id: string) => request<OutreachScrapeJob>(`/admin/outreach/scrape-jobs/${id}`),
+  outreachCancelScrape: (id: string) =>
+    request<OutreachScrapeJob>(`/admin/outreach/scrape-jobs/${id}/cancel`, { method: "POST" }),
   payPayoutNow: (id: string, note?: string) =>
     request<PartnerPayout>(`/admin/payouts/${id}/pay`, { method: "POST", body: { note } }),
   outreachLeadStats: () => request<OutreachLeadDashboardStats>("/admin/outreach/leads/stats"),
@@ -708,6 +876,8 @@ export const admin = {
   outreachLead: (id: string) => request<OutreachLead>(`/admin/outreach/leads/${id}`),
   outreachUpdateLead: (id: string, body: { payload: Record<string, unknown> }) =>
     request<OutreachLead>(`/admin/outreach/leads/${id}`, { method: "PATCH", body }),
+  outreachDeleteLead: (id: string) =>
+    request<{ deleted: boolean }>(`/admin/outreach/leads/${id}`, { method: "DELETE" }),
   outreachCompleteProfile: (id: string) =>
     request<{ lead: OutreachLead; completion: OutreachProfileCompletion }>(
       `/admin/outreach/leads/${id}/complete-profile`,
@@ -767,40 +937,100 @@ export const admin = {
 
 export const institute = {
   me: () => request<{ institute: Institute; role: string }>("/institute/me"),
+  payments: (query: Paged = {}) => request<Page<PaymentRecord>>("/institute/payments", { query }),
+  invoices: (query: Paged = {}) => request<Page<TaxInvoiceRecord>>("/institute/invoices", { query }),
+  invoicePdfUrl: (id: string) => buildUrl(`/institute/invoices/${id}/pdf`),
   dashboard: () => request<InstituteDashboard>("/institute/dashboard"),
   students: (query: Paged & { status?: string } = {}) => request<Page<InstituteAssignment>>("/institute/students", { query }),
   student: (id: string) => request<InstituteStudentDetail>(`/institute/students/${id}`),
-  invite: (body: { name: string; phone: string; email: string; note?: string }) =>
-    request<{ assignment: InstituteAssignment }>("/institute/students/invite", {
+  invite: (body: {
+    name: string; phone: string; email: string; note?: string; password?: string; details?: CandidateDetails;
+  }) =>
+    request<{ assignment: InstituteAssignment; account_created: boolean }>("/institute/students/invite", {
       method: "POST",
-      body: { name: body.name, phone: body.phone, email: body.email, note: body.note || "" },
+      body: {
+        name: body.name, phone: body.phone, email: body.email, note: body.note || "",
+        ...(body.password ? { password: body.password } : {}),
+        details: body.details ?? {},
+      },
     }),
+  studentCheckout: (body: {
+    name: string; phone: string; email: string; note?: string; password?: string; details?: CandidateDetails;
+  }) =>
+    request<{
+      order: {
+        id: string;
+        status: string;
+        candidate_email: string;
+        candidate_name: string;
+        fee_rupees: number;
+        gst_rupees: number;
+        total_rupees: number;
+        advance_cents: number;
+        currency: string;
+        payment_url: string | null;
+        assignment_id: string | null;
+        created_at: string | null;
+      };
+      payment_url: string | null;
+      amount_cents: number;
+      already_paid: boolean;
+    }>("/institute/students/checkout", {
+      method: "POST",
+      body: {
+        name: body.name, phone: body.phone, email: body.email, note: body.note || "",
+        ...(body.password ? { password: body.password } : {}),
+        details: body.details ?? {},
+      },
+    }),
+  studentOrder: (id: string) =>
+    request<{
+      id: string;
+      status: string;
+      candidate_email: string;
+      candidate_name: string;
+      fee_rupees: number;
+      gst_rupees: number;
+      total_rupees: number;
+      advance_cents: number;
+      currency: string;
+      payment_url: string | null;
+      assignment_id: string | null;
+      created_at: string | null;
+    }>(`/institute/students/orders/${id}`),
+  bulkUpload: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<{ created: number; skipped: number; errors: { row: number; email?: string; error: string }[] }>(
+      "/institute/students/bulk",
+      { method: "POST", form },
+    );
+  },
   release: (id: string) => request<{ assignment: InstituteAssignment }>(`/institute/students/${id}/release`, { method: "POST" }),
   suspend: (id: string) => request<{ assignment: InstituteAssignment }>(`/institute/students/${id}/suspend`, { method: "POST" }),
-  invitations: () => request<{ items: InstituteAssignment[] }>("/institute/invitations"),
   seats: () => request<{ items: InstituteSeat[]; counts: SeatCounts }>("/institute/seats"),
   plans: () => request<{ plans: Plan[] }>("/institute/plans").then((d) => d.plans),
   subscription: () => request<{ subscription: Subscription | null; seats: SeatCounts }>("/institute/subscription"),
   checkout: (plan: string) => request<CheckoutResult>("/institute/subscription/checkout", { method: "POST", body: { plan } }),
-  reports: () => request<{ seats: SeatCounts; assignments_by_status: Record<string, number> }>("/institute/reports"),
+  reports: () => request<InstituteReports>("/institute/reports"),
+  enquiryMarket: (q: string) =>
+    request<InstituteEnquiryMarket>("/institute/enquiry-market", { query: { q } }),
   profile: () => request<Institute>("/institute/profile"),
   saveProfile: (body: Partial<Institute>) => request<Institute>("/institute/profile", { method: "PUT", body }),
   saveSettings: (body: Record<string, unknown>) => request<Institute>("/institute/settings", { method: "PUT", body }),
-  outreachStartScrape: (body: {
-    query: string;
-    location?: string;
-    sources: string[];
-    max_results: number;
-    public_listing_attestation: boolean;
-  }) => request<OutreachScrapeJob>("/institute/outreach/scrape-jobs", { method: "POST", body, timeoutMs: OUTREACH_TIMEOUT_MS }),
-  outreachScrapeJobs: (query: Paged) => request<Page<OutreachScrapeJob>>("/institute/outreach/scrape-jobs", { query }),
-  outreachScrapeJob: (id: string) => request<OutreachScrapeJob>(`/institute/outreach/scrape-jobs/${id}`),
-  outreachLeads: (query: Paged & { job_id?: string; status?: string; q?: string } = {}) =>
-    request<Page<OutreachLead>>("/institute/outreach/leads", { query }),
-  outreachLead: (id: string) => request<OutreachLead>(`/institute/outreach/leads/${id}`),
-  outreachLeadChat: (id: string) => request<{ items: OutreachLeadMessage[]; whatsapp_phone: string }>(`/institute/outreach/leads/${id}/chat`),
-  outreachLeadChatSend: (id: string, text: string) =>
-    request<unknown>(`/institute/outreach/leads/${id}/chat`, { method: "POST", body: { channel: "whatsapp", text } }),
+  testEmail: (to: string) => request<TestEmailResult>("/institute/email/test", { method: "POST", body: { to: to || null } }),
+  uploadLogo: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<Institute>("/institute/logo", { method: "POST", form });
+  },
+  deleteLogo: () => request<Institute>("/institute/logo", { method: "DELETE" }),
+  uploadBanner: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<Institute>("/institute/banner", { method: "POST", form });
+  },
+  deleteBanner: () => request<Institute>("/institute/banner", { method: "DELETE" }),
 };
 
 export const partner = {
@@ -857,21 +1087,319 @@ export const catalogue = {
   products: () => request<{ items: import("../types").CatalogueProduct[] }>("/catalogue/products").then((d) => d.items),
 };
 
+export type CatalogueOrder = {
+  id: string;
+  order_number: string;
+  status: string;
+  currency: string;
+  subtotal_cents: number;
+  tax_cents: number;
+  total_cents: number;
+  provider: string;
+  provider_ref: string;
+  paid_at: string | null;
+  created_at: string | null;
+  items: Array<{
+    id: string;
+    sku: string;
+    name: string;
+    quantity: number;
+    unit_cents: number;
+    total_cents: number;
+    fulfilment_type: string;
+    fulfilment_status: string;
+  }>;
+};
+
+export const orders = {
+  list: () => request<{ items: CatalogueOrder[] }>("/orders").then((d) => d.items),
+  get: (id: string) => request<CatalogueOrder>(`/orders/${id}`),
+  checkout: (body: { product_id: string; idempotency_key: string; quantity?: number }) =>
+    request<{
+      order: CatalogueOrder;
+      checkout: { mode?: string; url?: string; id?: string; status?: string; message?: string } | null;
+      replayed: boolean;
+    }>("/orders/checkout", { method: "POST", body }),
+};
+
+export interface JobSourceRow {
+  key: string;
+  name: string;
+  access_method: string;
+  /** job_portal | company_career | public_feed */
+  source_kind?: "job_portal" | "company_career" | "public_feed" | string;
+  source_kind_label?: string;
+  /** mnc | msme | startup (company career sites) */
+  company_standard?: "mnc" | "msme" | "startup" | string;
+  company_standard_label?: string;
+  /** Normalized industry slug */
+  industry?: string;
+  industry_label?: string;
+  permission_status: string;
+  authorization_status: string;
+  permission_basis: string;
+  terms_reference: string;
+  authorized_url: string;
+  /** Main corporate website (homepage). */
+  website_url?: string;
+  /** Dedicated careers/jobs page when known. */
+  career_page_url?: string;
+  review_due_at: string | null;
+  suspension_reason: string;
+  robots_decision: string;
+  enabled: boolean;
+  capabilities: Record<string, unknown>;
+  settings: Record<string, unknown>;
+  apply_instructions?: import("../types").JobSourceApplyInstructions;
+  registration_required?: boolean;
+  registration_category?: "required" | "not_required";
+  credential_configured: boolean;
+  credential_username?: string;
+  has_password?: boolean;
+  has_secret?: boolean;
+  last_success_at: string | null;
+  last_failure_at: string | null;
+  last_error: string;
+  discovered_count: number;
+  duplicate_count: number;
+  failure_count: number;
+}
+
+export const adminJobSources = {
+  list: () => request<{ items: JobSourceRow[] }>("/admin/job-sources").then((d) => d.items),
+  register: (body: { key: string; name?: string; feed_url: string; access_method?: "browser_search" | "public_feed" }) =>
+    request<JobSourceRow>("/admin/job-sources", { method: "POST", body }),
+  approve: (key: string, body: { permission_basis: string; terms_reference: string; review_due_at: string }) =>
+    request<JobSourceRow>(`/admin/job-sources/${key}/approve`, { method: "POST", body }),
+  suspend: (key: string, body: { reason: string }) =>
+    request<JobSourceRow>(`/admin/job-sources/${key}/suspend`, { method: "POST", body }),
+  enable: (key: string) => request<JobSourceRow>(`/admin/job-sources/${key}/enable`, { method: "POST" }),
+  disable: (key: string) => request<JobSourceRow>(`/admin/job-sources/${key}/disable`, { method: "POST" }),
+  saveInstructions: (
+    key: string,
+    body: {
+      summary: string;
+      steps: string[];
+      login_required_to_search?: boolean;
+      login_required_to_apply?: boolean;
+      apply_modes?: string[];
+      notes?: string;
+    },
+  ) => request<JobSourceRow>(`/admin/job-sources/${key}/instructions`, { method: "PUT", body }),
+  saveSiteUrls: (key: string, body: { website_url?: string; career_page_url?: string }) =>
+    request<JobSourceRow>(`/admin/job-sources/${key}/site-urls`, { method: "PUT", body }),
+  discover: (key: string) =>
+    request<{ status?: string; discovered_count?: number }>(`/admin/job-sources/${key}/discover`, {
+      method: "POST",
+      body: { idempotency_key: `manual-${key}-${Date.now()}`.slice(0, 80) },
+    }),
+  health: () =>
+    request<{
+      discovery_enabled: boolean; sources_total: number; sources_enabled: number; sources_approved: number;
+      last_success_at: string | null; failure_count: number; rate_limit_count: number; running: number;
+    }>("/admin/job-sources/health"),
+  setCredential: (key: string, body: { username?: string; password?: string; secret?: string }) =>
+    request<{
+      key: string;
+      credential_configured: boolean;
+      credential_username?: string;
+      has_password?: boolean;
+      has_secret?: boolean;
+    }>(`/admin/job-sources/${key}/credential`, {
+      method: "POST",
+      body,
+    }),
+  revokeCredential: (key: string) =>
+    request<{
+      key: string;
+      credential_configured: boolean;
+      credential_username?: string;
+      has_password?: boolean;
+      has_secret?: boolean;
+    }>(`/admin/job-sources/${key}/credential/revoke`, {
+      method: "POST",
+    }),
+  runs: (key: string) =>
+    request<{ items: Array<{
+      id: string; status: string; jobs_discovered: number; jobs_updated: number; jobs_rejected: number;
+      duplicates: number; expired: number; failure_category: string; started_at: string | null; finished_at: string | null;
+    }> }>(`/admin/job-sources/${key}/runs`).then((d) => d.items),
+};
+
 export const adminStaff = {
   createMembership: (body: { user_id: string; role: string; department?: string }) =>
     request<{ id: string; user_id: string; role: string }>("/admin/staff/memberships", { method: "POST", body }),
   createAssignment: (body: { staff_user_id: string; candidate_user_id: string; scope: string }) =>
     request<{ id: string }>("/admin/staff/assignments", { method: "POST", body }),
+  memberships: () => request<{ items: any[] }>("/admin/staff/memberships").then((d) => d.items),
+  assignments: () => request<{ items: any[] }>("/admin/staff/assignments").then((d) => d.items),
+  revokeMembership: (id: string) => request<{ id: string; status: string }>(`/admin/staff/memberships/${id}`, { method: "DELETE" }),
+  revokeAssignment: (id: string) => request<{ id: string; status: string }>(`/admin/staff/assignments/${id}`, { method: "DELETE" }),
+};
+
+export const gmail = {
+  status: () => request<{ configured: boolean; address: string; status?: string }>("/gmail"),
+  store: (body: { address: string; app_password: string }) =>
+    request<{ configured: boolean; address: string }>("/gmail", { method: "POST", body }),
+  handoverComplete: () => request<{ handed_over: boolean; [k: string]: unknown }>("/gmail/handover-complete", { method: "POST" }),
+  portalTasks: () => request<{ items: any[] }>("/gmail/portal-tasks").then((d) => d.items),
+  mailLog: () => request<{ items: any[] }>("/gmail/mail-log").then((d) => d.items),
+  skipReasons: () => request<{ items: any[] }>("/gmail/skip-reasons").then((d) => d.items),
+};
+
+export const staffPortals = {
+  paste: (body: { url: string; company_name?: string }) =>
+    request<{ portal: import("../types").EmployerPortal | null; message?: string }>("/internal/portals/paste", { method: "POST", body }),
+  catalog: () => request<{ items: import("../types").EmployerPortal[] }>("/internal/portals/catalog").then((d) => d.items),
+  trust: () => request<{ items: import("../types").CompanyTrust[] }>("/internal/portals/trust").then((d) => d.items),
+  breaker: () => request<any>("/internal/portals/breaker"),
+  telegram: () => request<any>("/internal/portals/telegram"),
+  revealApprovals: () => request<{ items: any[] }>("/internal/portals/reveal-approvals").then((d) => d.items),
+  mailHistory: (candidateId: string) =>
+    request<{ items: import("../types").SentMail[] }>("/internal/portals/mail-history", { query: { candidate_id: candidateId } }).then((d) => d.items),
+  mailbox: (candidateId: string, params: { folder: string; q?: string; page?: number }) =>
+    request<import("../types").MailboxPage>(`/internal/portals/mailbox/${candidateId}/messages`, { query: params }),
+  mailMessage: (candidateId: string, uid: string, folder: string) =>
+    request<import("../types").MailMessage>(`/internal/portals/mailbox/${candidateId}/messages/${uid}`, { query: { folder } }),
+  tasks: (candidateId: string) =>
+    request<{ items: any[] }>("/internal/portals/tasks", { query: { candidate_id: candidateId } }).then((d) => d.items),
+  completeTask: (taskId: string, body: { username: string; password: string }) =>
+    request<{ id: string; status: string; username: string; resumed?: { job_id: string; outcome: string; message: string }[] }>(`/internal/portals/tasks/${taskId}/complete`, { method: "POST", body }),
+  gmailStatus: (candidateId: string) => request<any>(`/internal/portals/gmail/${candidateId}`),
+  gmailStore: (candidateId: string, body: { address: string; app_password: string }) =>
+    request<any>(`/internal/portals/gmail/${candidateId}`, { method: "POST", body }),
+  gmailHandover: (candidateId: string) => request<any>(`/internal/portals/gmail/${candidateId}/handover`, { method: "POST" }),
+  mailApplyOptions: (candidateId: string) =>
+    request<{
+      resumes: { id: string; name: string; filename: string; is_default: boolean }[];
+      jobs: { id: string; title: string; company: string; score: number }[];
+      gmail: { configured: boolean; address: string };
+    }>("/internal/portals/mail-apply/options", { query: { candidate_id: candidateId } }),
+  mailApply: (body: {
+    candidate_id: string; to_email: string; subject: string; body: string; job_id?: string; resume_id?: string;
+  }) =>
+    request<{ id: string; status: string; to_email: string; message_id?: string; error_message?: string }>(
+      "/internal/portals/mail-apply",
+      { method: "POST", body },
+    ),
 };
 
 export const staff = {
   me: () => request<import("../types").StaffMe>("/staff/me"),
   candidates: () => request<{ items: import("../types").StaffCandidateRow[] }>("/staff/candidates").then((d) => d.items),
-  preparations: () => request<{ items: PreparationDetail[] }>("/staff/application-preparations").then((d) => d.items),
+  candidate: (id: string) => request<import("../types").StaffCandidateRow>(`/staff/candidates/${id}`),
+  refreshMatches: (id: string) =>
+    request<{ refreshed: number; items: import("../types").StaffJobMatch[] }>(`/staff/candidates/${id}/matches/refresh`, { method: "POST" }),
+  brief: (id: string) => request<import("../types").StaffJobJourney>(`/staff/candidates/${id}/brief`),
+  logins: (id: string) =>
+    request<{ items: import("../types").JobSiteLogin[] }>(`/staff/candidates/${id}/logins`).then((d) => d.items),
+  saveLogin: (id: string, body: { site_key: string; username: string; password: string }) =>
+    request<{ items: import("../types").JobSiteLogin[] }>(`/staff/candidates/${id}/logins`, { method: "PUT", body }).then((d) => d.items),
+  testLogin: (id: string, siteKey: string) =>
+    request<{ items: import("../types").JobSiteLogin[] }>(
+      `/staff/candidates/${id}/logins/${encodeURIComponent(siteKey)}/test`, { method: "POST" },
+    ).then((d) => d.items),
+  confirmLogin: (id: string, siteKey: string, connected: boolean) =>
+    request<{ items: import("../types").JobSiteLogin[] }>(
+      `/staff/candidates/${id}/logins/${encodeURIComponent(siteKey)}/connected`, { method: "POST", body: { connected } },
+    ).then((d) => d.items),
+  autoSignup: (id: string, siteKey: string) =>
+    request<{ job: import("../types").JobSiteSignupJob; items: import("../types").JobSiteLogin[] }>(
+      `/staff/candidates/${id}/logins/${encodeURIComponent(siteKey)}/auto-signup`, { method: "POST" },
+    ),
+  retryAutoSignup: (id: string, siteKey: string) =>
+    request<{ job: import("../types").JobSiteSignupJob; items: import("../types").JobSiteLogin[] }>(
+      `/staff/candidates/${id}/logins/${encodeURIComponent(siteKey)}/auto-signup/retry`, { method: "POST" },
+    ),
+  signupJobs: (id: string) =>
+    request<{ items: import("../types").JobSiteSignupJob[] }>(`/staff/candidates/${id}/signup-jobs`).then((d) => d.items),
+  reviewBrief: (
+    id: string,
+    body: { decision: "verify" | "clarify" | "pause" | "resume"; note?: string; expected_version?: number },
+  ) => request<import("../types").StaffJobJourney>(`/staff/candidates/${id}/brief/review`, { method: "POST", body }),
+  runSearch: (id: string) =>
+    request<import("../types").JobSearchRun>(`/staff/candidates/${id}/brief/search`, { method: "POST" }),
+  approveAndRun: (id: string) =>
+    request<import("../types").JobSearchRun>(`/staff/candidates/${id}/brief/approve-and-run`, { method: "POST" }),
+  jobs: (id: string, params: {
+    q?: string; verdict?: string; scope?: string; source?: string; application?: string; min_score?: number; sort?: string;
+    page?: number; page_size?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set("q", params.q);
+    if (params.verdict) qs.set("verdict", params.verdict);
+    if (params.scope) qs.set("scope", params.scope);
+    if (params.source) qs.set("source", params.source);
+    if (params.application) qs.set("application", params.application);
+    if (params.min_score != null) qs.set("min_score", String(params.min_score));
+    if (params.sort) qs.set("sort", params.sort);
+    qs.set("page", String(params.page ?? 1));
+    qs.set("page_size", String(params.page_size ?? 25));
+    return request<import("../types").PipelineJobPage>(`/staff/candidates/${id}/jobs?${qs}`);
+  },
+  removeJob: (id: string, jobId: string, reason = "") =>
+    request<{ id: string; removed: boolean }>(`/staff/candidates/${id}/jobs/${jobId}/remove`, { method: "POST", body: { reason } }),
+  restoreJob: (id: string, jobId: string) =>
+    request<{ id: string; removed: boolean }>(`/staff/candidates/${id}/jobs/${jobId}/restore`, { method: "POST" }),
+  removeUnrelatedJobs: (id: string) =>
+    request<{ removed: number }>(`/staff/candidates/${id}/jobs/remove-unrelated`, { method: "POST" }),
+  runJobs: (id: string, runId: string, params: { q?: string; matched?: boolean; page?: number; page_size?: number }) => {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set("q", params.q);
+    if (params.matched) qs.set("matched", "true");
+    qs.set("page", String(params.page ?? 1));
+    qs.set("page_size", String(params.page_size ?? 25));
+    return request<import("../types").RunJobsPage>(`/staff/candidates/${id}/search-runs/${runId}/jobs?${qs}`);
+  },
+  jobDetail: (id: string, jobId: string) =>
+    request<import("../types").PipelineJobDetail>(`/staff/candidates/${id}/jobs/${jobId}`),
+  verifyJob: (id: string, jobId: string) =>
+    request<import("../types").PipelineJobDetail>(`/staff/candidates/${id}/jobs/${jobId}/verify`, { method: "POST" }),
+  approveJob: (id: string, jobId: string, note = "") =>
+    request<{ result: import("../types").JobApplyResult; job: import("../types").PipelineJobDetail }>(
+      `/staff/candidates/${id}/jobs/${jobId}/approve`, { method: "POST", body: { note } },
+    ),
+  rejectJob: (id: string, jobId: string, note = "") =>
+    request<{ job: import("../types").PipelineJobDetail }>(
+      `/staff/candidates/${id}/jobs/${jobId}/reject`, { method: "POST", body: { note } },
+    ),
+  applyJob: (id: string, jobId: string) =>
+    request<{ result: import("../types").JobApplyResult; job: import("../types").PipelineJobDetail }>(
+      `/staff/candidates/${id}/jobs/${jobId}/apply`, { method: "POST" },
+    ),
+  applications: (id: string) =>
+    request<{ items: import("../types").PipelineApplication[] }>(`/staff/candidates/${id}/applications`).then((d) => d.items),
+  interviews: (id: string) =>
+    request<{ items: import("../types").CandidateInterview[] }>(`/staff/candidates/${id}/interviews`).then((d) => d.items),
+  saveInterview: (id: string, body: import("../types").CandidateInterviewInput, interviewId?: string) =>
+    request<import("../types").CandidateInterview>(
+      `/staff/candidates/${id}/interviews${interviewId ? `/${interviewId}` : ""}`,
+      { method: interviewId ? "PATCH" : "POST", body },
+    ),
+  deleteInterview: (id: string, interviewId: string) =>
+    request<{ deleted: boolean }>(`/staff/candidates/${id}/interviews/${interviewId}`, { method: "DELETE" }),
+  offers: (id: string) =>
+    request<{ items: import("../types").CandidateOffer[] }>(`/staff/candidates/${id}/offers`).then((d) => d.items),
+  saveOffer: (id: string, body: import("../types").CandidateOfferInput, offerId?: string) =>
+    request<import("../types").CandidateOffer>(
+      `/staff/candidates/${id}/offers${offerId ? `/${offerId}` : ""}`,
+      { method: offerId ? "PATCH" : "POST", body },
+    ),
+  deleteOffer: (id: string, offerId: string) =>
+    request<{ deleted: boolean }>(`/staff/candidates/${id}/offers/${offerId}`, { method: "DELETE" }),
+  chats: () => request<{ items: import("../types").StaffChatSummary[] }>("/staff/chats").then((d) => d.items),
+  chat: (id: string) => request<{ thread: SupportThread; messages: SupportMessage[]; me: string }>(`/staff/candidates/${id}/chat`),
+  sendChat: (id: string, body: string) =>
+    request<{ message: SupportMessage }>(`/staff/candidates/${id}/chat`, { method: "POST", body: { body } }),
+  preparations: (query: { candidate_id?: string } = {}) =>
+    request<{ items: PreparationDetail[] }>("/staff/application-preparations", { query }).then((d) => d.items),
   preparation: (id: string) => request<PreparationDetail>(`/staff/application-preparations/${id}`),
   preparationEvents: (id: string) => request<{ items: PreparationEvent[] }>(`/staff/application-preparations/${id}/events`).then((d) => d.items),
   decide: (id: string, body: { decision: "approve" | "changes" | "hold" | "reject"; note: string; internal_note: string; expected_version: number }) =>
     request<PreparationDetail>(`/staff/application-preparations/${id}/decision`, { method: "POST", body }),
+  askCandidate: (id: string) => request<{ message: SupportMessage }>(`/staff/application-preparations/${id}/ask-candidate`, { method: "POST" }),
+  useBrief: (id: string) => request<PreparationDetail>(`/staff/application-preparations/${id}/use-brief`, { method: "POST" }),
+  captureJd: (id: string) => request<PreparationDetail>(`/staff/application-preparations/${id}/capture-jd`, { method: "POST" }),
 };
 
 export interface PreparationRow {
@@ -899,6 +1427,7 @@ export const preparations = {
   withdraw: (id: string) => request<PreparationDetail>(`/application-preparations/${id}/withdraw`, { method: "POST" }),
   send: (id: string) => request<PreparationDetail>(`/application-preparations/${id}/agent-review`, { method: "POST" }),
   adminOverview: () => request<PreparationMonitor>("/admin/application-preparations"),
+  adminRecent: (query?: Paged) => request<Page<PreparationMonitorRow>>("/admin/application-preparations/recent", { query }),
 };
 
 export const AUTHORIZATION_STATEMENT = "I authorize submission of this application for this job only. I can revoke it before it is consumed.";
@@ -936,6 +1465,13 @@ export interface ExecutionRequest {
   confirmation_ref: string;
   simulated_confirmation?: boolean;
   version: number;
+  preparation_id?: string;
+  candidate_user_id?: string;
+  candidate_email?: string;
+  candidate_name?: string;
+  cancel_requested?: boolean;
+  created_at?: string;
+  updated_at?: string;
   events: { from_status: string; to_status: string; reason: string; actor_type?: string }[];
 }
 
@@ -966,9 +1502,16 @@ export const executions = {
     request<ExecutionRequest>(`/application-executions/${id}/mock-run`, { method: "POST", body: { scenario } }),
   cancel: (id: string) => request<ExecutionRequest>(`/application-executions/${id}/cancel`, { method: "POST" }),
   staffCancel: (id: string) => request<ExecutionRequest>(`/staff/application-executions/${id}/cancel`, { method: "POST" }),
+  staffRun: (preparationId: string) =>
+    request<ExecutionRequest>("/staff/application-executions/run", { method: "POST", body: { preparation_id: preparationId } }),
+  staffManualApplied: (preparationId: string) =>
+    request<{ application_id: string; status: string }>("/staff/application-executions/manual-applied", { method: "POST", body: { preparation_id: preparationId } }),
   adminCancel: (id: string) => request<ExecutionRequest>(`/admin/application-executions/${id}/cancel`, { method: "POST" }),
   staffList: () => request<{ items: ExecutionRequest[] }>("/staff/application-executions"),
+  staffResolve: (id: string) =>
+    request<ExecutionRequest>(`/staff/application-executions/${id}/interventions`, { method: "POST", body: { resolution: "human_confirmed" } }),
   monitoring: () => request<ExecutionMonitor>("/admin/application-executions/monitoring"),
+  adminRequests: (query?: Paged) => request<Page<ExecutionMonitorRow>>("/admin/application-executions/requests", { query }),
   workers: () => request<{
     runtime_enabled: boolean;
     browser_workers_enabled: boolean;
@@ -984,6 +1527,20 @@ export const executions = {
     permission_status?: string; provider_permission_verified?: boolean; operator_recorded?: boolean;
     enabled?: boolean; credential_configured?: boolean;
   }[] }>("/admin/application-executions/destinations"),
+  destinationRegister: (body: { host: string; display_name?: string; method?: string; provider_name?: string; terms_reference?: string }) =>
+    request<any>("/admin/application-executions/destinations/register", { method: "POST", body }),
+  destinationEvidence: (id: string, body: { terms_reference?: string; note?: string }) =>
+    request<any>(`/admin/application-executions/destinations/${id}/evidence`, { method: "POST", body }),
+  destinationApprove: (id: string) =>
+    request<any>(`/admin/application-executions/destinations/${id}/approve`, { method: "POST" }),
+  destinationReject: (id: string, body: { note?: string }) =>
+    request<any>(`/admin/application-executions/destinations/${id}/reject`, { method: "POST", body }),
+  destinationSuspend: (id: string, body: { note?: string }) =>
+    request<any>(`/admin/application-executions/destinations/${id}/suspend`, { method: "POST", body }),
+  destinationReinstate: (id: string) =>
+    request<any>(`/admin/application-executions/destinations/${id}/reinstate`, { method: "POST" }),
+  destinationExpire: (id: string) =>
+    request<any>(`/admin/application-executions/destinations/${id}/expire`, { method: "POST" }),
 };
 
 export interface PreparationEvent {
@@ -1009,10 +1566,91 @@ export interface PreparationMonitor {
   recent_events: PreparationEvent[];
 }
 
+export interface PreparationMonitorRow {
+  id: string;
+  candidate_user_id: string;
+  candidate_email: string;
+  candidate_name: string;
+  job_id: string;
+  job_title: string;
+  job_company: string;
+  status: string;
+  updated_at: string;
+}
+
+export interface ExecutionMonitorRow {
+  id: string;
+  status: string;
+  destination: string;
+  candidate_user_id: string;
+  candidate_email: string;
+  candidate_name: string;
+  simulated_confirmation: boolean;
+  cancel_requested?: boolean;
+  updated_at: string;
+}
+
+export interface JobDescription {
+  text: string;
+  url: string;
+  status: "" | "listing" | "captured" | "failed";
+  source: string;
+  captured_at: string | null;
+  error: string;
+}
+
+export interface PipelineStage {
+  key: "searched" | "verified" | "matched" | "resume" | "applied";
+  label: string;
+  number: number;
+  state: "done" | "current" | "attention" | "blocked" | "pending";
+  detail: string;
+}
+
+export interface ApplicationPipeline {
+  stages: PipelineStage[];
+  apply_url: string;
+  /** Where the agent creates the candidate's account: the site's sign-up page, else its home, else the job link. */
+  register_url: string;
+  credentials: { kind: "portal_task" | "site_login"; site: string; site_key?: string; task_id: string | null; blocking: boolean } | null;
+  /** True when this destination must be applied by hand (not yet submitted). */
+  manual_only?: boolean;
+  /** True only after a real employer submission / mark-applied. */
+  submitted?: boolean;
+}
+
+export type PreparationStage = "review" | "ready" | "applying" | "with_candidate" | "applied" | "simulated" | "blocked" | "closed";
+
 export interface PreparationDetail extends PreparationRow {
+  job_description?: JobDescription;
+  brief_can_approve?: boolean;
+  run_readiness?: {
+    ready: boolean;
+    reason: string;
+    run_id: string | null;
+    manual_only?: boolean;
+    job_url?: string;
+    /** Playwright will open the employer apply page (not the local mock). */
+    live?: boolean;
+  };
   job_title?: string;
   job_company?: string;
   candidate_email?: string;
+  candidate_name?: string;
+  candidate_user_id?: string;
+  updated_at?: string;
+  created_at?: string;
+  job_url?: string;
+  job_source?: string;
+  /** The strict genuine / doubt / scam check on the job behind this package. */
+  verification?: import("../types").JobVerification | null;
+  match_score?: number | null;
+  application_status?: string | null;
+  run_status?: string | null;
+  /** Decided on the server: review | ready | applying | with_candidate | applied | blocked | closed. */
+  stage?: PreparationStage;
+  /** The five steps (searched, verified, matched, resume build, applied) and what the agent still has to add. */
+  pipeline?: ApplicationPipeline;
   assessment?: {
     items?: { dimension: string; requirement: string; candidate_information: string; result: string; missing_information: string; explanation: string; manual_verification: boolean }[];
     missing?: string[];
@@ -1021,9 +1659,10 @@ export interface PreparationDetail extends PreparationRow {
   package?: { provider?: string; ai_live?: boolean; missing?: string[]; grounding?: string; not_submitted?: boolean };
   answers?: { key: string; question: string; answer: string; required: boolean; answer_type: string; verification_status: string }[];
   customized_resume?: { source_resume_id?: string; customized_resume_id?: string; customized_text?: string; comparison?: string; original_preserved?: boolean; provider?: string; ai_live?: boolean };
-  original_resume?: { id: string; name: string; filename: string; preview: string } | null;
-  original_document?: { id: string; filename: string; sha256: string; text: string; download_path: string } | null;
-  customized_document?: { id: string; filename: string; sha256: string; text: string; download_path: string } | null;
+  original_resume?: { id: string; name: string; filename: string; preview: string; master?: boolean; fallback?: boolean } | null;
+  candidate_resumes?: { id: string; name: string; filename: string; is_default: boolean; generated: boolean; created_at: string; download_path: string }[];
+  original_document?: { id: string; name?: string; filename: string; sha256: string; text: string; download_path: string } | null;
+  customized_document?: { id: string; name?: string; filename: string; sha256: string; text: string; download_path: string } | null;
   approvals?: { id: string; version: number; role: string; created_at: string; withdrawn_at?: string | null; current: boolean; invalidated: boolean }[];
   versions?: { version: number; provider: string; ai_live: boolean; resume_text: string; current: boolean }[];
   missing_information?: string[];

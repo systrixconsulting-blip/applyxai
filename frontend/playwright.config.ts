@@ -1,6 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
+
+const configDir = path.dirname(fileURLToPath(import.meta.url));
 
 const dedicatedWindowsCache = "D:\\Playwright\\applyxainew";
 const envCache = (process.env.PLAYWRIGHT_BROWSERS_PATH || "").trim();
@@ -16,16 +19,22 @@ if (!hasChromiumInDir(envCache) && hasChromiumInDir(dedicatedWindowsCache)) {
 }
 
 const baseURL = process.env.E2E_BASE_URL || "http://127.0.0.1:5173";
+const evidenceBrowser = path.resolve(
+  configDir,
+  "../docs/audit/production_remediation_20261207/evidence/browser",
+);
 
 export default defineConfig({
   testDir: "./e2e",
   timeout: 60_000,
   expect: { timeout: 10_000 },
   fullyParallel: false,
+  workers: 1,
   retries: 0,
+  outputDir: path.join(evidenceBrowser, "test-results"),
   use: {
     baseURL,
-    trace: "on-first-retry",
+    trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],

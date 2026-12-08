@@ -291,6 +291,18 @@ export function AdminOutreachLeadsPage() {
                 Updated {formatRelative(new Date(stats.dataUpdatedAt).toISOString())}
               </span>
             )}
+            <a
+              href={admin.exportUrl("outreach/leads")}
+              className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Export leads CSV
+            </a>
+            <a
+              href={admin.exportUrl("outreach/sends")}
+              className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Export sends CSV
+            </a>
             <ButtonLink to="/admin/outreach/scrape" variant="secondary" size="sm">
               <Radar className="h-3.5 w-3.5 mr-1.5" aria-hidden />
               Scrape
@@ -354,7 +366,7 @@ export function AdminOutreachLeadsPage() {
             </Card>
           )}
 
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
             <Stat
               icon={<Users className="h-4 w-4" aria-hidden />}
               label="Total leads"
@@ -391,6 +403,22 @@ export function AdminOutreachLeadsPage() {
               label="Outreach sent"
               value={stats.data.sent.toLocaleString()}
               sub={`${stats.data.skipped_incomplete.toLocaleString()} skipped (incomplete)`}
+            />
+            <Stat
+              icon={<MessageCircle className="h-4 w-4" aria-hidden />}
+              label="Replied"
+              value={(stats.data.by_status.replied ?? 0).toLocaleString()}
+              sub={stats.data.sent > 0
+                ? `${Math.round(((stats.data.by_status.replied ?? 0) / stats.data.sent) * 100)}% of sent`
+                : "No sends yet"}
+            />
+            <Stat
+              icon={<CheckCircle2 className="h-4 w-4" aria-hidden />}
+              label="Converted"
+              value={(stats.data.by_status.converted ?? 0).toLocaleString()}
+              sub={stats.data.total > 0
+                ? `${Math.round(((stats.data.by_status.converted ?? 0) / stats.data.total) * 100)}% of leads`
+                : "No leads yet"}
             />
           </div>
         </>

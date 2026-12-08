@@ -14,7 +14,8 @@ export function appLink(link: string): string {
   return notificationLink(link);
 }
 
-export function NotificationBell() {
+export function NotificationBell({ basePath = "/app" }: { basePath?: string } = {}) {
+  const allPath = `${basePath}/notifications`;
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const client = useQueryClient();
@@ -23,7 +24,7 @@ export function NotificationBell() {
     queryFn: notifications.preferences,
     staleTime: 5 * 60_000,
   });
-  const { data: automation } = useAutomationOverview();
+  const { data: automation } = useAutomationOverview({ enabled: basePath === "/app" });
   const { data } = useQuery({
     queryKey: ["notifications", "bell"],
     queryFn: () => notifications.list({ page_size: 6 }),
@@ -75,7 +76,7 @@ export function NotificationBell() {
           </div>
           <ul className="max-h-96 divide-y divide-slate-100 overflow-y-auto">
             {data?.items.length ? data.items.map((n) => {
-              const href = n.link ? notificationLink(n.link) : "/app/notifications";
+              const href = n.link ? notificationLink(n.link) : allPath;
               return (
                 <li key={n.id} className={cx("px-4 py-3 text-sm", !n.read_at && "bg-brand-50/50")}>
                   <Link
@@ -92,7 +93,7 @@ export function NotificationBell() {
               );
             }) : <li className="px-4 py-8 text-center text-sm text-slate-500">You're all caught up.</li>}
           </ul>
-          <Link to="/app/notifications" onClick={() => setOpen(false)}
+          <Link to={allPath} onClick={() => setOpen(false)}
                 className="block border-t border-slate-100 px-4 py-2.5 text-center text-sm font-medium text-brand-600 hover:bg-slate-50">
             View all
           </Link>

@@ -9,6 +9,9 @@ import { Pagination } from "../../components/Pagination";
 import { useToast } from "../../components/Toast";
 import { Alert, Badge, Button, ButtonLink, Card, EmptyState, PageHeader, ProgressBar, Spinner, cx } from "../../components/ui";
 import { formatDate, formatDateTime, formatMoney, formatRelative } from "../../lib/format";
+import { sitePageFields } from "../../lib/campusPage";
+import { instituteTheme } from "../../lib/instituteThemes";
+import { siteLayout } from "../../lib/siteLayouts";
 import { useDebounced } from "../../lib/useDebounced";
 import { errorMessage, fieldErrors } from "../../services/api";
 import { admin } from "../../services/endpoints";
@@ -86,6 +89,29 @@ function settingsOf(institute: Institute): InstituteSettings {
     low_seat_threshold: Number(s.low_seat_threshold ?? 3),
     invite_expiry_days: Number(s.invite_expiry_days ?? 7),
     invite_note: String(s.invite_note || ""),
+    custom_domain: String(s.custom_domain || ""),
+    custom_subdomain: String(s.custom_subdomain || ""),
+    frontend_theme: String(s.frontend_theme || "ocean"),
+    site_layout: String(s.site_layout || "classic"),
+    white_label_enabled: Boolean(s.white_label_enabled),
+    brand_name: String(s.brand_name || ""),
+    logo_url: String(s.logo_url || ""),
+    hide_platform_name: Boolean(s.hide_platform_name),
+    support_email: String(s.support_email || ""),
+    site_seo_title: String(s.site_seo_title || ""),
+    site_headline: String(s.site_headline || ""),
+    site_tagline: String(s.site_tagline || ""),
+    site_banner_url: String(s.site_banner_url || ""),
+    site_cta_label: String(s.site_cta_label || ""),
+    site_cta_url: String(s.site_cta_url || ""),
+    ...sitePageFields(s),
+    smtp_enabled: Boolean(s.smtp_enabled),
+    smtp_host: String(s.smtp_host || ""),
+    smtp_port: Number(s.smtp_port ?? 587) || 587,
+    smtp_username: String(s.smtp_username || ""),
+    smtp_from_address: String(s.smtp_from_address || ""),
+    smtp_password: "",
+    smtp_password_configured: Boolean(s.smtp_password_configured),
   };
 }
 
@@ -523,6 +549,19 @@ export function AdminInstitutePage() {
         <Card title="Invite settings">
           <dl className="space-y-3 text-sm">
             <Row label="Timezone">{settings.timezone}</Row>
+            <Row label="Custom domain">{settings.custom_domain || "Not added"}</Row>
+            <Row label="Custom subdomain">{settings.custom_subdomain || "Not added"}</Row>
+            <Row label="Frontend theme">{instituteTheme(settings.frontend_theme).label}</Row>
+            <Row label="Home layout">{siteLayout(settings.site_layout).label}</Row>
+            <Row label="White label">{settings.white_label_enabled ? "On" : "Off"}</Row>
+            {settings.white_label_enabled && (
+              <>
+                <Row label="Brand name">{settings.brand_name || "Campus name"}</Row>
+                <Row label="Logo URL">{settings.logo_url || "Default mark"}</Row>
+                <Row label="Support email">{settings.support_email || "Not set"}</Row>
+                <Row label="Platform badge">{settings.hide_platform_name ? "Hidden" : "Shown"}</Row>
+              </>
+            )}
             <Row label="Invite expiry">{settings.invite_expiry_days} days</Row>
             <Row label="Low-seat alert">{settings.low_seat_threshold} remaining</Row>
             <Row label="Email on invite">{settings.notify_invites ? "On" : "Off"}</Row>
@@ -1198,17 +1237,17 @@ export function AdminPartnerPage() {
   const commission = useMutation({
     mutationFn: ({ cid, next }: { cid: string; next: string }) => admin.setCommissionStatus(cid, next),
     onSuccess: () => refresh("Commission updated."),
-    onError: (e) => toast.error(errorMessage(e)),
+    onError: (e) => { setConfirm(null); toast.error(errorMessage(e)); },
   });
   const payout = useMutation({
     mutationFn: ({ pid, next }: { pid: string; next: string }) => admin.setPayoutStatus(pid, next),
     onSuccess: () => refresh("Payout updated."),
-    onError: (e) => toast.error(errorMessage(e)),
+    onError: (e) => { setConfirm(null); toast.error(errorMessage(e)); },
   });
   const payNow = useMutation({
     mutationFn: (pid: string) => admin.payPayoutNow(pid),
     onSuccess: () => refresh("RazorpayX payout submitted."),
-    onError: (e) => toast.error(errorMessage(e)),
+    onError: (e) => { setConfirm(null); toast.error(errorMessage(e)); },
   });
 
   if (isLoading) return <Spinner />;
@@ -1408,9 +1447,21 @@ export function AdminPartnerPage() {
                     {c.status === "accrued" && (
                       <>
                         <Button size="sm" variant="secondary" loading={commission.isPending}
-                                onClick={() => commission.mutate({ cid: c.id, next: "approved" })}>Approve</Button>
+                                onClick={() => setConfirm({
+                                  title: "Approve this commission?",
+                                  confirm: "Approve",
+                                  danger: false,
+                                  message: `${formatMoney(c.amount_cents, c.currency)} becomes available for payout.`,
+                                  run: () => commission.mutate({ cid: c.id, next: "approved" }),
+                                })}>Approve</Button>
                         <Button size="sm" variant="ghost" loading={commission.isPending}
-                                onClick={() => commission.mutate({ cid: c.id, next: "void" })}>Void</Button>
+                                onClick={() => setConfirm({
+                                  title: "Void this commission?",
+                                  confirm: "Void",
+                                  danger: true,
+                                  message: `${formatMoney(c.amount_cents, c.currency)} will no longer count toward payouts.`,
+                                  run: () => commission.mutate({ cid: c.id, next: "void" }),
+                                })}>Void</Button>
                       </>
                     )}
                   </span>
@@ -1435,17 +1486,41 @@ export function AdminPartnerPage() {
                     {row.status === "requested" && (
                       <>
                         <Button size="sm" variant="secondary" loading={payout.isPending}
-                                onClick={() => payout.mutate({ pid: row.id, next: "approved" })}>Approve</Button>
+                                onClick={() => setConfirm({
+                                  title: "Approve this payout?",
+                                  confirm: "Approve",
+                                  danger: false,
+                                  message: `Approve ${formatMoney(row.amount_cents, row.currency)} for payment.`,
+                                  run: () => payout.mutate({ pid: row.id, next: "approved" }),
+                                })}>Approve</Button>
                         <Button size="sm" variant="ghost" loading={payout.isPending}
-                                onClick={() => payout.mutate({ pid: row.id, next: "rejected" })}>Reject</Button>
+                                onClick={() => setConfirm({
+                                  title: "Reject this payout?",
+                                  confirm: "Reject",
+                                  danger: true,
+                                  message: `Reject the ${formatMoney(row.amount_cents, row.currency)} payout request.`,
+                                  run: () => payout.mutate({ pid: row.id, next: "rejected" }),
+                                })}>Reject</Button>
                       </>
                     )}
                     {row.status === "approved" && (
                       <>
                         <Button size="sm" loading={payNow.isPending}
-                                onClick={() => payNow.mutate(row.id)}>Pay now</Button>
+                                onClick={() => setConfirm({
+                                  title: "Pay this payout now?",
+                                  confirm: "Pay now",
+                                  danger: false,
+                                  message: `Submit ${formatMoney(row.amount_cents, row.currency)} via RazorpayX.`,
+                                  run: () => payNow.mutate(row.id),
+                                })}>Pay now</Button>
                         <Button size="sm" variant="secondary" loading={payout.isPending}
-                                onClick={() => payout.mutate({ pid: row.id, next: "paid" })}>Mark paid</Button>
+                                onClick={() => setConfirm({
+                                  title: "Mark payout as paid?",
+                                  confirm: "Mark paid",
+                                  danger: false,
+                                  message: `Record ${formatMoney(row.amount_cents, row.currency)} as paid without calling RazorpayX.`,
+                                  run: () => payout.mutate({ pid: row.id, next: "paid" }),
+                                })}>Mark paid</Button>
                       </>
                     )}
                   </span>
@@ -1494,7 +1569,9 @@ export function AdminPartnerPage() {
 
       {confirm && (
         <ConfirmDialog open title={confirm.title} message={confirm.message} confirmLabel={confirm.confirm}
-                       danger={confirm.danger} loading={status.isPending} onConfirm={confirm.run}
+                       danger={confirm.danger}
+                       loading={status.isPending || commission.isPending || payout.isPending || payNow.isPending}
+                       onConfirm={confirm.run}
                        onClose={() => setConfirm(null)} />
       )}
       {resetting && (

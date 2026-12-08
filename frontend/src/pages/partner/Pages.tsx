@@ -62,7 +62,7 @@ export function PartnerInstitutesPage() {
   const toast = useToast();
   const client = useQueryClient();
   const [form, setForm] = useState({ name: "", email: "", password: "", contact_name: "", phone: "" });
-  const { data, isLoading } = useQuery({ queryKey: ["partner", "institutes"], queryFn: partner.institutes });
+  const { data, isLoading, error } = useQuery({ queryKey: ["partner", "institutes"], queryFn: partner.institutes });
   const enroll = useMutation({
     mutationFn: () => partner.enroll(form),
     onSuccess: () => {
@@ -85,7 +85,7 @@ export function PartnerInstitutesPage() {
           <div className="sm:col-span-2"><Button type="submit" loading={enroll.isPending}>Enroll institute</Button></div>
         </form>
       </Card>
-      {isLoading ? <Spinner /> : !data?.items.length ? <EmptyState title="No institutes yet" /> : (
+      {isLoading ? <Spinner /> : error ? <Alert kind="error">{errorMessage(error)}</Alert> : !data?.items.length ? <EmptyState title="No institutes yet" /> : (
         <Card>
           <ul className="divide-y divide-slate-100">
             {data.items.map((i) => (
@@ -103,7 +103,8 @@ export function PartnerInstitutesPage() {
 
 export function PartnerReferralsPage() {
   const toast = useToast();
-  const { data, isLoading } = useQuery({ queryKey: ["partner", "referrals"], queryFn: partner.referrals });
+  const { data, isLoading, error } = useQuery({ queryKey: ["partner", "referrals"], queryFn: partner.referrals });
+  if (error) return <Alert kind="error">{errorMessage(error)}</Alert>;
   if (isLoading) return <Spinner />;
   const link = referralUrl(data?.referral_path ?? "");
   return (
@@ -138,7 +139,7 @@ export function PartnerCampaignsPage() {
   const client = useQueryClient();
   const [name, setName] = useState("");
   const [note, setNote] = useState("");
-  const { data, isLoading } = useQuery({ queryKey: ["partner", "campaigns"], queryFn: partner.campaigns });
+  const { data, isLoading, error } = useQuery({ queryKey: ["partner", "campaigns"], queryFn: partner.campaigns });
   const create = useMutation({
     mutationFn: () => partner.createCampaign(name, note),
     onSuccess: () => { setName(""); setNote(""); client.invalidateQueries({ queryKey: ["partner"] }); toast.success("Campaign created."); },
@@ -154,7 +155,7 @@ export function PartnerCampaignsPage() {
           <div className="sm:col-span-2"><Button type="submit" loading={create.isPending} disabled={!name.trim()}>Create</Button></div>
         </form>
       </Card>
-      {isLoading ? <Spinner /> : (
+      {isLoading ? <Spinner /> : error ? <Alert kind="error">{errorMessage(error)}</Alert> : (
         <Card>
           <ul className="divide-y divide-slate-100">
             {(data?.items ?? []).map((c) => (
@@ -171,7 +172,8 @@ export function PartnerCampaignsPage() {
 }
 
 export function PartnerCommissionsPage() {
-  const { data, isLoading } = useQuery({ queryKey: ["partner", "commissions"], queryFn: partner.commissions });
+  const { data, isLoading, error } = useQuery({ queryKey: ["partner", "commissions"], queryFn: partner.commissions });
+  if (error) return <Alert kind="error">{errorMessage(error)}</Alert>;
   if (isLoading) return <Spinner />;
   return (
     <>
@@ -195,7 +197,7 @@ export function PartnerPayoutsPage() {
   const toast = useToast();
   const client = useQueryClient();
   const [amount, setAmount] = useState("");
-  const { data, isLoading } = useQuery({ queryKey: ["partner", "payouts"], queryFn: partner.payouts });
+  const { data, isLoading, error } = useQuery({ queryKey: ["partner", "payouts"], queryFn: partner.payouts });
   const request = useMutation({
     mutationFn: () => {
       const rupees = Number(amount);
@@ -204,6 +206,7 @@ export function PartnerPayoutsPage() {
     onSuccess: () => { setAmount(""); client.invalidateQueries({ queryKey: ["partner"] }); toast.success("Payout requested."); },
     onError: (e) => toast.error(errorMessage(e)),
   });
+  if (error) return <Alert kind="error">{errorMessage(error)}</Alert>;
   if (isLoading) return <Spinner />;
   return (
     <>
@@ -233,7 +236,8 @@ export function PartnerPayoutsPage() {
 
 export function PartnerMarketingPage() {
   const toast = useToast();
-  const { data, isLoading } = useQuery({ queryKey: ["partner", "marketing"], queryFn: partner.marketing });
+  const { data, isLoading, error } = useQuery({ queryKey: ["partner", "marketing"], queryFn: partner.marketing });
+  if (error) return <Alert kind="error">{errorMessage(error)}</Alert>;
   if (isLoading) return <Spinner />;
   return (
     <>
@@ -253,7 +257,8 @@ export function PartnerMarketingPage() {
 
 export function PartnerLinksPage() {
   const toast = useToast();
-  const { data, isLoading } = useQuery({ queryKey: ["partner", "links"], queryFn: partner.links });
+  const { data, isLoading, error } = useQuery({ queryKey: ["partner", "links"], queryFn: partner.links });
+  if (error) return <Alert kind="error">{errorMessage(error)}</Alert>;
   if (isLoading) return <Spinner />;
   const main = referralUrl(data?.referral_path ?? "");
   return (
@@ -283,7 +288,7 @@ export function PartnerLinksPage() {
 export function PartnerProfilePage() {
   const toast = useToast();
   const client = useQueryClient();
-  const { data, isLoading } = useQuery({ queryKey: ["partner", "me"], queryFn: partner.me });
+  const { data, isLoading, error } = useQuery({ queryKey: ["partner", "me"], queryFn: partner.me });
   const [form, setForm] = useState({ organization: "", contact_name: "", phone: "" });
   useEffect(() => {
     if (!data) return;
@@ -298,6 +303,7 @@ export function PartnerProfilePage() {
     },
     onError: (e) => toast.error(errorMessage(e)),
   });
+  if (error) return <Alert kind="error">{errorMessage(error)}</Alert>;
   if (isLoading || !data) return <Spinner />;
   return (
     <>
@@ -317,7 +323,7 @@ export function PartnerProfilePage() {
 export function PartnerKycPage() {
   const toast = useToast();
   const client = useQueryClient();
-  const { data, isLoading } = useQuery({ queryKey: ["partner", "me"], queryFn: partner.me });
+  const { data, isLoading, error } = useQuery({ queryKey: ["partner", "me"], queryFn: partner.me });
   const fileRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [note, setNote] = useState("");
@@ -332,6 +338,7 @@ export function PartnerKycPage() {
     },
     onError: (e) => toast.error(errorMessage(e)),
   });
+  if (error) return <Alert kind="error">{errorMessage(error)}</Alert>;
   if (isLoading || !data) return <Spinner />;
   return (
     <>
@@ -380,7 +387,7 @@ export function PartnerKycPage() {
 export function PartnerTaxPage() {
   const toast = useToast();
   const client = useQueryClient();
-  const { data, isLoading } = useQuery({ queryKey: ["partner", "me"], queryFn: partner.me });
+  const { data, isLoading, error } = useQuery({ queryKey: ["partner", "me"], queryFn: partner.me });
   const [form, setForm] = useState({ gstin: "", pan_number: "", payout_account: "", payout_ifsc: "" });
   useEffect(() => {
     if (!data) return;
@@ -394,6 +401,7 @@ export function PartnerTaxPage() {
     },
     onError: (e) => toast.error(errorMessage(e)),
   });
+  if (error) return <Alert kind="error">{errorMessage(error)}</Alert>;
   if (isLoading || !data) return <Spinner />;
   return (
     <>

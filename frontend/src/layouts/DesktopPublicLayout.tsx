@@ -1,10 +1,30 @@
-import { Link, Navigate, Outlet } from "react-router-dom";
+import { Link, Navigate, Outlet, useLocation } from "react-router-dom";
 import { DesktopConnectionPanel } from "../components/DesktopConnectionPanel";
 import { APP_NAME, publicWebsiteUrl } from "../lib/config";
 
 /** Minimal shell for ApplyXAI Desktop — no marketing site, auth pages only. */
 export function DesktopPublicLayout() {
   const website = publicWebsiteUrl();
+  const { pathname } = useLocation();
+  const careerLogin = pathname === "/login";
+
+  if (careerLogin) {
+    return (
+      <div className="relative flex min-h-screen flex-col bg-white">
+        <div className="absolute right-3 top-3 z-20 max-w-sm sm:right-4 sm:top-4">
+          <details className="rounded-xl border border-slate-200/80 bg-white/95 shadow-lg shadow-slate-200/50 backdrop-blur">
+            <summary className="cursor-pointer list-none px-3 py-2 text-xs font-semibold text-slate-600 marker:content-none [&::-webkit-details-marker]:hidden">
+              Server settings
+            </summary>
+            <div className="border-t border-slate-100 p-3">
+              <DesktopConnectionPanel />
+            </div>
+          </details>
+        </div>
+        <Outlet />
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50">
