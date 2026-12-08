@@ -23,6 +23,8 @@ class Payment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     method: Mapped[str] = mapped_column(String(32), default="")
     description: Mapped[str] = mapped_column(String(255), default="")
     paid_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    refunded_cents: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    refunded_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
 
 class BillingEvent(UUIDPrimaryKeyMixin, TimestampMixin, Base):

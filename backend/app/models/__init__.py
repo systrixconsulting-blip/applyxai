@@ -16,6 +16,11 @@ from backend.app.models.preferences import ApplicationPreferences, SearchConfig
 from backend.app.models.resume import Resume
 from backend.app.models.job import Job
 from backend.app.models.discovery import JobDiscoveryRun, JobFieldChange, JobMatch, JobSource
+from backend.app.models.job_embedding import CandidateEmbedding, JobEmbedding
+from backend.app.models.job_brief import CandidateJobDismissal, JobBrief, JobSearchRun
+from backend.app.models.job_site_login import JobSiteLogin
+from backend.app.models.job_site_signup import JobSiteSignupJob
+from backend.app.models.candidate_pipeline import CandidateInterview, CandidateOffer
 from backend.app.models.agent import AgentDevice
 from backend.app.models.agent_connect import AgentConnectSession
 from backend.app.models.automation import AutomationJob, AutomationLog
@@ -27,7 +32,8 @@ from backend.app.models.application_preparation import (
     ApplicationPreparation, ApplicationPreparationApproval, ApplicationPreparationEvent, ApplicationPreparationVersion,
 )
 from backend.app.models.application_execution import (
-    ApplicationDestination, ApplicationExecutionAttempt, ApplicationExecutionAuthorization,
+    ApplicationDestination, ApplicationDestinationCredential, ApplicationDestinationReview,
+    ApplicationExecutionAttempt, ApplicationExecutionAuthorization,
     ApplicationExecutionEvent, ApplicationExecutionEvidence, ApplicationExecutionIntervention,
     ApplicationExecutionRequest,
 )
@@ -38,7 +44,9 @@ from backend.app.models.notification import Notification
 from backend.app.models.admin import AdminAction
 from backend.app.models.platform_settings import PlatformSettings
 from backend.app.models.partner import Partner, PartnerAttribution, PartnerCampaign, PartnerCommission, PartnerPayout
-from backend.app.models.institute import Institute, InstituteAssignment, InstituteInvite, InstituteMember, InstituteSeat
+from backend.app.models.institute import (
+    Institute, InstituteAssignment, InstituteInvite, InstituteMember, InstituteSeat, InstituteStudentOrder,
+)
 from backend.app.models.domain import (
     InstituteDomain, InstituteDomainCertificate, InstituteDomainChallenge, InstituteDomainEvent,
 )
@@ -52,6 +60,9 @@ from backend.app.models.outreach import (
     WhatsAppSession,
 )
 from backend.app.models.company_directory import CompanyDirectoryProfile
+from backend.app.models.portal import (
+    AdminPlatformAccount, ApplicationEmailLog, CompanyAiReview, CompanyTrust, EmployerPortal, JobVerification, PortalAccountTask,
+)
 from backend.app.models.candidate_referral import CandidateReferral
 from backend.app.models.monetization import (
     Entitlement,
@@ -63,6 +74,9 @@ from backend.app.models.monetization import (
     StaffCandidateAssignment,
     StaffMember,
 )
+from backend.app.models.orders import FulfilmentJob, Order, OrderEvent, OrderItem
+from backend.app.models.finance_ledger import FinanceLedgerEntry
+from backend.app.models.connect import ConnectChannel, ConnectChannelMember, ConnectMessage
 
 __all__ = [
     "Base",
@@ -73,25 +87,31 @@ __all__ = [
     "InstituteStatus", "KycStatus", "PartnerCommissionMode", "PartnerStatus", "PayoutStatus", "PlanKind", "SeatStatus",
     "SubscriptionStatus", "TokenPurpose", "InterviewType", "MockInterviewMessageRole", "MockInterviewSessionStatus",
     "User", "UserProfile", "AuthToken", "SearchConfig", "ApplicationPreferences", "Resume", "Job",
-    "JobSource", "JobDiscoveryRun", "JobMatch", "JobFieldChange", "AgentDevice",
+    "JobSource", "JobDiscoveryRun", "JobMatch", "JobFieldChange", "JobEmbedding", "CandidateEmbedding",
+    "JobBrief", "JobSearchRun", "CandidateJobDismissal", "JobSiteLogin", "JobSiteSignupJob", "CandidateInterview", "CandidateOffer", "AgentDevice",
     "AgentConnectSession",
     "AutomationJob",
     "AutomationLog",
     "BrowserConsent", "BrowserCredential", "BrowserExecution", "BrowserExecutionEvent", "BrowserIntervention", "BrowserWorker",
     "Application", "ApplicationPreparation", "ApplicationPreparationEvent", "ApplicationPreparationVersion",
-    "ApplicationPreparationApproval", "ApplicationDestination", "ApplicationExecutionAuthorization",
+    "ApplicationPreparationApproval", "ApplicationDestination", "ApplicationDestinationReview",
+    "ApplicationDestinationCredential", "ApplicationExecutionAuthorization",
     "ApplicationExecutionRequest", "ApplicationExecutionAttempt", "ApplicationExecutionEvent",
     "ApplicationExecutionEvidence", "ApplicationExecutionIntervention",
     "Plan", "Subscription", "Payment", "BillingEvent", "TaxInvoice", "UsageCounter",
     "Notification", "AdminAction", "PlatformSettings",
     "Partner", "PartnerAttribution", "PartnerCampaign", "PartnerCommission", "PartnerPayout",
-    "Institute", "InstituteAssignment", "InstituteInvite", "InstituteMember", "InstituteSeat",
+    "Institute", "InstituteAssignment", "InstituteInvite", "InstituteMember", "InstituteSeat", "InstituteStudentOrder",
     "InstituteDomain", "InstituteDomainCertificate", "InstituteDomainChallenge", "InstituteDomainEvent",
     "MockInterviewSession", "MockInterviewMessage", "MockInterviewFeedbackJob",
     "InstituteScrapeJob", "InstituteLead", "InstituteLeadProfile", "InstituteOutreachMessage",
     "InstituteLeadChatMessage", "WhatsAppSession", "CompanyDirectoryProfile", "CandidateReferral",
+    "EmployerPortal", "CompanyTrust", "CompanyAiReview", "JobVerification", "PortalAccountTask", "ApplicationEmailLog", "AdminPlatformAccount",
     "ProductStatus", "ProductPriceStatus", "PriceBookStatus", "EntitlementStatus",
     "StaffMemberRole", "StaffMemberStatus", "StaffAssignmentScope", "StaffAssignmentStatus",
     "Product", "ProductVersion", "PriceBook", "ProductPrice", "PlanSkuMapping", "Entitlement",
     "StaffMember", "StaffCandidateAssignment",
+    "Order", "OrderItem", "OrderEvent", "FulfilmentJob",
+    "FinanceLedgerEntry",
+    "ConnectChannel", "ConnectChannelMember", "ConnectMessage",
 ]

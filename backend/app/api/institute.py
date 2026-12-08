@@ -1,10 +1,12 @@
 import uuid
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Response, UploadFile
+from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.app.api.deps import get_current_user, get_mailer, require_institute_member
+from backend.app.core.rate_limit import RateLimiter, get_rate_limiter
 from backend.app.core.cookies import set_institute_cookie
 from backend.app.core.database import get_db
 from backend.app.core.errors import AppError, ok
@@ -12,19 +14,32 @@ from backend.app.core.pagination import PageParams, page_params
 from backend.app.core.plans import PLAN_LIMITS
 from backend.app.models import AssignmentStatus, Plan, PlanKind, User
 from backend.app.core.security import create_institute_context_token
-from backend.app.schemas.institute import InstituteContextIn, InstituteProfileIn, InstituteSettingsIn, InviteIn
-from backend.app.services import billing_service, institute_service
+from backend.app.schemas.institute import InstituteContextIn, InstituteProfileIn, InstituteSettingsIn, InviteIn, TestEmailIn
+from backend.app.services import billing_service, institute_logo_service, institute_service
 from backend.app.services.tenant_context import select_membership
 from backend.app.services.email_service import (
+    Email,
     EmailSender,
+    get_email_sender,
+    institute_smtp,
     institute_student_credentials_email,
     institute_student_enrolled_email,
     institute_student_released_email,
+    institute_student_suspended_email,
+    smtp_configured,
 )
 from backend.app.services.payments import get_payment_provider
 from backend.app.api.application_preparations import InstituteDraftIn, institute_create, institute_list
 
 router = APIRouter(prefix="/institute", tags=["institute"])
+
+
+def _sender_for(db: Session, institute, mailer: EmailSender) -> EmailSender:
+    """Campus mailbox when configured, else the injected mailer (tests override it)."""
+    campus = institute_smtp(institute)
+    if campus is not None and campus.configured:
+        return get_email_sender(db, institute)
+    return mailer
 
 
 @router.post("/application-preparations")
@@ -82,25 +97,112 @@ def student(assignment_id: uuid.UUID, ctx=Depends(require_institute_member), db:
     return ok(institute_service.student_detail(db, institute, assignment_id))
 
 
+@router.post("/students/checkout")
+def student_checkout(body: InviteIn, ctx=Depends(require_institute_member),
+                     db: Session = Depends(get_db), provider=Depends(get_payment_provider)):
+    """Pay the student-type advance online; the roster seat is created after payment."""
+    user, institute, _member = ctx
+    result = institute_service.start_student_checkout(
+        db, institute, user, provider,
+        email=str(body.email), name=body.name, phone=body.phone, note=body.note,
+        password=body.password, details=body.details.model_dump(),
+    )
+    db.commit()
+    return ok(result)
+
+
+@router.get("/students/orders/{order_id}")
+def student_order(order_id: uuid.UUID, ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
+    _user, institute, _member = ctx
+    order = institute_service.get_student_order(db, institute, order_id)
+    return ok(institute_service.student_order_out(order))
+
+
 @router.post("/students/invite")
 def invite(body: InviteIn, background: BackgroundTasks, ctx=Depends(require_institute_member),
            db: Session = Depends(get_db), mailer: EmailSender = Depends(get_mailer)):
     user, institute, _member = ctx
     assignment, temp_password = institute_service.invite_candidate(
         db, institute, body.email, user, body.note, name=body.name, phone=body.phone,
+        password=body.password, details=body.details.model_dump(),
     )
+    login_url = institute_service.campus_login_url(db, institute)
+    sender = _sender_for(db, institute, mailer)
     db.commit()
     if temp_password:
         background.add_task(
-            mailer.send,
-            institute_student_credentials_email(body.email, institute.name, temp_password, db),
+            sender.send,
+            institute_student_credentials_email(body.email, institute.name, temp_password, db, login_url=login_url),
         )
     else:
         background.add_task(
-            mailer.send,
-            institute_student_enrolled_email(body.email, institute.name, db),
+            sender.send,
+            institute_student_enrolled_email(body.email, institute.name, db, login_url=login_url),
         )
-    return ok({"assignment": institute_service.assignment_out(assignment, db)})
+    return ok({
+        "assignment": institute_service.assignment_out(assignment, db),
+        "account_created": bool(temp_password),
+    })
+
+
+@router.post("/students/bulk")
+async def bulk_upload_students(
+    background: BackgroundTasks,
+    file: UploadFile = File(...),
+    ctx=Depends(require_institute_member),
+    db: Session = Depends(get_db),
+    mailer: EmailSender = Depends(get_mailer),
+):
+    import csv
+    import io
+
+    user, institute, _member = ctx
+    raw = await file.read()
+    if len(raw) > 2 * 1024 * 1024:
+        raise AppError("FILE_TOO_LARGE", "CSV file must be 2 MB or smaller.", 413)
+    try:
+        text_body = raw.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise AppError("INVALID_CSV", "Upload a UTF-8 CSV file with name, email, and phone columns.", 422) from exc
+    reader = csv.DictReader(io.StringIO(text_body))
+    if not reader.fieldnames:
+        raise AppError("INVALID_CSV", "CSV file is empty or missing a header row.", 422)
+
+    login_url = institute_service.campus_login_url(db, institute)
+    sender = _sender_for(db, institute, mailer)
+    created_count = 0
+    skipped_count = 0
+    errors: list[dict] = []
+    queued_emails: list = []
+
+    for row_num, raw_row in enumerate(reader, start=2):
+        if row_num > 501:
+            errors.append({"row": row_num, "error": "Stopped after 500 rows."})
+            break
+        norm = {(k or "").strip().lower(): (v or "").strip() for k, v in raw_row.items()}
+        name = norm.get("name") or norm.get("full_name") or norm.get("student_name") or ""
+        email = norm.get("email") or norm.get("student_email") or ""
+        phone = norm.get("phone") or norm.get("mobile") or norm.get("phone_number") or ""
+        if not any((name, email, phone)):
+            continue
+        try:
+            with db.begin_nested():
+                assignment, temp_password = institute_service.invite_candidate(
+                    db, institute, email, user, "", name=name, phone=phone,
+                )
+            created_count += 1
+            if temp_password:
+                queued_emails.append(institute_student_credentials_email(email, institute.name, temp_password, db, login_url=login_url))
+            else:
+                queued_emails.append(institute_student_enrolled_email(email, institute.name, db, login_url=login_url))
+        except AppError as exc:
+            skipped_count += 1
+            errors.append({"row": row_num, "email": email, "error": exc.message})
+
+    db.commit()
+    for msg in queued_emails:
+        background.add_task(sender.send, msg)
+    return ok({"created": created_count, "skipped": skipped_count, "errors": errors[:25]})
 
 
 @router.post("/students/{assignment_id}/release")
@@ -108,10 +210,11 @@ def release(assignment_id: uuid.UUID, background: BackgroundTasks, ctx=Depends(r
             db: Session = Depends(get_db), mailer: EmailSender = Depends(get_mailer)):
     _user, institute, _member = ctx
     row, notify_email = institute_service.release_assignment(db, institute, assignment_id)
+    sender = _sender_for(db, institute, mailer)
     db.commit()
     if notify_email:
         background.add_task(
-            mailer.send,
+            sender.send,
             institute_student_released_email(notify_email, institute.name, db),
         )
     return ok({"assignment": institute_service.assignment_out(row, db)})
@@ -122,11 +225,12 @@ def suspend(assignment_id: uuid.UUID, background: BackgroundTasks, ctx=Depends(r
             db: Session = Depends(get_db), mailer: EmailSender = Depends(get_mailer)):
     _user, institute, _member = ctx
     row, notify_email = institute_service.suspend_assignment(db, institute, assignment_id)
+    sender = _sender_for(db, institute, mailer)
     db.commit()
     if notify_email:
         background.add_task(
-            mailer.send,
-            institute_student_released_email(notify_email, institute.name, db),
+            sender.send,
+            institute_student_suspended_email(notify_email, institute.name, db),
         )
     return ok({"assignment": institute_service.assignment_out(row, db)})
 
@@ -179,10 +283,68 @@ def checkout(body: dict, ctx=Depends(require_institute_member), db: Session = De
     return ok(result)
 
 
+@router.get("/payments", summary="What the institute has paid for seats")
+def institute_payments(params: PageParams = Depends(page_params), ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
+    _user, institute, _member = ctx
+    return ok(institute_service.list_payments(db, institute, params))
+
+
+@router.get("/invoices", summary="Tax invoices for the institute's payments")
+def institute_invoices(params: PageParams = Depends(page_params), ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
+    _user, institute, _member = ctx
+    return ok(institute_service.list_invoices(db, institute, params))
+
+
+@router.get("/invoices/{invoice_id}/pdf", summary="Download one tax invoice")
+def institute_invoice_pdf(invoice_id: uuid.UUID, ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
+    from backend.app.services import gst_service
+
+    _user, institute, _member = ctx
+    row = institute_service.get_invoice(db, institute, invoice_id)
+    return Response(
+        content=gst_service.invoice_pdf_bytes(row), media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{row.invoice_number}.pdf"'},
+    )
+
+
 @router.get("/reports")
 def reports(ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
     _user, institute, _member = ctx
     return ok(institute_service.reports(db, institute))
+
+
+@router.get("/enquiry-market")
+def enquiry_market(q: str = "", ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
+    """Enquiry helper: market signal from past campus student job searches for a profile query."""
+    _user, institute, _member = ctx
+    return ok(institute_service.enquiry_market_search(db, institute, q))
+
+
+@router.get("/students/{assignment_id}/mail-status")
+def student_mail_status(assignment_id: uuid.UUID, ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
+    _user, institute, _member = ctx
+    detail = institute_service.student_detail(db, institute, assignment_id)
+    student_user_id = detail.get("student_user_id") or detail.get("assignment", {}).get("student_user_id")
+    if not student_user_id:
+        return ok({"configured": False, "address": None, "status": None, "mail_applied": 0})
+    from backend.app.models import ApplicationEmailLog
+    from backend.app.services import gmail_vault_service
+    status = gmail_vault_service.status(db, uuid.UUID(str(student_user_id)))
+    logs = db.scalars(select(ApplicationEmailLog).where(ApplicationEmailLog.candidate_user_id == uuid.UUID(str(student_user_id))).limit(5)).all()
+    return ok({**status, "recent_mail": [{"id": str(l.id), "to_email": l.to_email, "status": l.status} for l in logs], "mail_applied": len(logs)})
+
+
+@router.post("/students/{assignment_id}/handover")
+def student_handover(assignment_id: uuid.UUID, ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
+    user, institute, _member = ctx
+    detail = institute_service.student_detail(db, institute, assignment_id)
+    student_user_id = detail.get("student_user_id") or detail.get("assignment", {}).get("student_user_id")
+    if not student_user_id:
+        raise AppError("NOT_FOUND", "Student has no account.", 404)
+    from backend.app.services import gmail_vault_service
+    result = gmail_vault_service.handover(db, uuid.UUID(str(student_user_id)), actor_user_id=user.id)
+    db.commit()
+    return ok(result)
 
 
 @router.get("/profile")
@@ -200,11 +362,111 @@ def put_profile(body: InstituteProfileIn, ctx=Depends(require_institute_member),
     return ok(institute_service.institute_out(db, institute))
 
 
+@router.get("/logo/{institute_id}", include_in_schema=False)
+def get_logo(institute_id: uuid.UUID):
+    """Public on purpose: the campus brand is shown to students and on sign-in. The URL carries a content version."""
+    path = institute_logo_service.logo_path(institute_id)
+    if path is None:
+        raise AppError("NOT_FOUND", "No logo", 404)
+    return FileResponse(
+        path,
+        media_type=institute_logo_service.media_type_of(path),
+        headers={"Cache-Control": "public, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.post("/logo")
+async def upload_logo(file: UploadFile = File(...), ctx=Depends(require_institute_member),
+                      db: Session = Depends(get_db)):
+    user, institute, member = ctx
+    institute_service.require_admin_member(member)
+    url = await institute_logo_service.save_logo(institute, file)
+    institute_service.save_settings(db, institute, {"logo_url": url}, actor=user)
+    db.commit()
+    return ok(institute_service.institute_out(db, institute))
+
+
+@router.delete("/logo")
+def delete_logo(ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
+    user, institute, member = ctx
+    institute_service.require_admin_member(member)
+    institute_logo_service.delete_logo(institute)
+    institute_service.save_settings(db, institute, {"logo_url": ""}, actor=user)
+    db.commit()
+    return ok(institute_service.institute_out(db, institute))
+
+
+@router.get("/banner/{institute_id}", include_in_schema=False)
+def get_banner(institute_id: uuid.UUID):
+    """Public on purpose: it is the campus home page banner."""
+    path = institute_logo_service.image_path(institute_id, "banner")
+    if path is None:
+        raise AppError("NOT_FOUND", "No banner", 404)
+    return FileResponse(
+        path,
+        media_type=institute_logo_service.media_type_of(path),
+        headers={"Cache-Control": "public, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.post("/banner")
+async def upload_banner(file: UploadFile = File(...), ctx=Depends(require_institute_member),
+                        db: Session = Depends(get_db)):
+    user, institute, member = ctx
+    institute_service.require_admin_member(member)
+    url = await institute_logo_service.save_image(institute, file, "banner")
+    institute_service.save_settings(db, institute, {"site_banner_url": url}, actor=user)
+    db.commit()
+    return ok(institute_service.institute_out(db, institute))
+
+
+@router.delete("/banner")
+def delete_banner(ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
+    user, institute, member = ctx
+    institute_service.require_admin_member(member)
+    institute_logo_service.delete_image(institute, "banner")
+    institute_service.save_settings(db, institute, {"site_banner_url": ""}, actor=user)
+    db.commit()
+    return ok(institute_service.institute_out(db, institute))
+
+
+@router.post("/email/test")
+def email_test(body: TestEmailIn, ctx=Depends(require_institute_member), db: Session = Depends(get_db),
+               limiter: RateLimiter = Depends(get_rate_limiter)):
+    """Send one message through this campus mailbox so the admin can see whether it was accepted."""
+    user, institute, member = ctx
+    institute_service.require_admin_member(member)
+    limiter.hit("10/hour", "institute-test-email", str(user.id))
+    to = str(body.to or user.email)
+    sender = get_email_sender(db, institute)
+    campus = institute_smtp(institute)
+    using_campus = campus is not None and campus.configured
+    mode = "smtp" if using_campus or smtp_configured(db) else "console"
+    email = Email(
+        to=to,
+        subject=f"{institute.name} test email",
+        body=f"This is a test from {institute.name}.\n\nIf you can read it, candidate emails from this campus can be delivered.",
+    )
+    try:
+        deliver = getattr(sender, "deliver", None)
+        if deliver is not None:
+            deliver(email)
+        else:
+            sender.send(email)
+    except Exception as exc:
+        message = str(exc).strip() or "No details from the mail server."
+        return ok({
+            "delivered": False, "mode": mode, "source": "campus" if using_campus else "platform",
+            "error": f"{type(exc).__name__}: {message}"[:300],
+        })
+    return ok({"delivered": True, "mode": mode, "source": "campus" if using_campus else "platform", "error": ""})
+
+
 @router.put("/settings")
 def put_settings(body: InstituteSettingsIn, ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
-    _user, institute, member = ctx
+    user, institute, member = ctx
     institute_service.require_admin_member(member)
-    institute_service.save_settings(db, institute, body.model_dump(exclude_none=True))
+    institute_service.save_settings(db, institute, body.model_dump(exclude_none=True), actor=user)
     db.commit()
     return ok(institute_service.institute_out(db, institute))
 

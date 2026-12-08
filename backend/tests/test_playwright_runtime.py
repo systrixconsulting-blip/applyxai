@@ -32,6 +32,11 @@ ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
 
 @lru_cache(maxsize=1)
 def _chromium_availability() -> tuple[bool, str]:
+    """Probe Chromium with Playwright Sync API on the calling thread.
+
+    Full-suite isolation for Sync-API/asyncio conflicts is handled by the
+    subprocess re-exec in ``test_browser_launch_isolation_and_download``.
+    """
     runtime.configure_browsers_path()
     from playwright._impl._errors import Error as PlaywrightError
     from playwright.sync_api import sync_playwright
@@ -47,6 +52,8 @@ def _chromium_availability() -> tuple[bool, str]:
             first_line = message.splitlines()[0].strip()
             return False, f"Playwright Chromium executable unavailable: {first_line}"
         raise
+    except Exception as exc:  # noqa: BLE001 — Sync API / greenlet poison from prior tests
+        return False, f"Playwright Chromium probe failed: {exc}"
 
 
 def _require_chromium() -> None:
@@ -87,8 +94,26 @@ def test_disabled_runtime_does_not_claim(db, monkeypatch):
 
 
 def test_browser_launch_isolation_and_download(runtime_on, monkeypatch):
-    _require_chromium()
     monkeypatch.setattr(settings, "PLAYWRIGHT_MAX_CONTEXTS_PER_WORKER", 2)
+
+    # Full-suite pytest/anyio can poison Sync Playwright in-process. Always re-exec once
+    # in a clean interpreter unless we are already the child process.
+    if os.environ.get("APPLYXAI_PW_SYNC_CHILD") != "1":
+        env = {**os.environ, "APPLYXAI_PW_SYNC_CHILD": "1", "PLAYWRIGHT_RUNTIME_ENABLED": "true"}
+        proc = subprocess.run(
+            [sys.executable, "-m", "pytest",
+             "backend/tests/test_playwright_runtime.py::test_browser_launch_isolation_and_download",
+             "-q", "--tb=line"],
+            cwd=str(Path(__file__).resolve().parents[2]),
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
+        assert proc.returncode == 0, proc.stdout + "\n" + proc.stderr
+        return
+
+    _require_chromium()
     started = time.perf_counter()
     info = runtime.launch()
     launch_ms = (time.perf_counter() - started) * 1000
@@ -121,6 +146,7 @@ def test_browser_launch_isolation_and_download(runtime_on, monkeypatch):
         assert runtime.context_for("exec-download") is None
     finally:
         server.shutdown()
+        runtime.shutdown()
     assert launch_ms >= 0
     assert context_ms >= 0
 

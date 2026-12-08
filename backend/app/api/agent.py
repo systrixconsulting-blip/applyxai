@@ -15,9 +15,19 @@ from backend.app.core.database import get_db
 from backend.app.core.errors import AppError, ok
 from backend.app.core.rate_limit import RateLimiter, get_rate_limiter
 from backend.app.models import AgentDevice, Application, ApplicationStatus, Job, User
-from backend.app.schemas.automation import AgentAiAnswerIn, AgentCoverLetterIn, AgentTailorIn, ConnectPollIn, ConnectStartIn, EventBatchIn, PairIn, PollIn
+from backend.app.schemas.automation import (
+    AgentAiAnswerIn,
+    AgentCoverLetterIn,
+    AgentJdExtractIn,
+    AgentTailorIn,
+    ConnectPollIn,
+    ConnectStartIn,
+    EventBatchIn,
+    PairIn,
+    PollIn,
+)
 from backend.app.schemas.live_interview import LiveInterviewStartIn
-from backend.app.services import agent_service, application_context, application_service, automation_service, dashboard_service, preferences_service, profile_photo_service, resume_ai_service, resume_service, run_config_service
+from backend.app.services import agent_service, application_context, application_service, automation_service, dashboard_service, jd_extract_service, preferences_service, profile_photo_service, resume_ai_service, resume_service, run_config_service
 from backend.app.services.linkedin_profile_sync_service import RUN_KIND_PROFILE_SYNC
 from backend.app.services import application_ai_service
 from backend.app.services.ai_service import AiTask, ai_available, complete
@@ -317,6 +327,24 @@ def ai_cover_letter(run_id: uuid.UUID, body: AgentCoverLetterIn, request: Reques
     )
     letter = complete(db, AiTask.APP_ANSWER, system=system, user=user_prompt, feature=feature, max_tokens=700)
     return ok({"cover_letter": letter.strip()})
+
+
+@router.post("/runs/{run_id}/ai/extract-skills", summary="Platform AI JD skill extraction")
+def ai_extract_skills(
+    run_id: uuid.UUID,
+    body: AgentJdExtractIn,
+    request: Request,
+    device: AgentDevice = Depends(get_current_device),
+    db: Session = Depends(get_db),
+    limiter: RateLimiter = Depends(get_rate_limiter),
+):
+    ip = client_ip(request)
+    limiter.hit("40/hour", "agent-jd-extract", f"{device.id}:{ip}")
+    run = automation_service.agent_run(db, device, run_id)
+    if not automation_service.is_active(run):
+        raise AppError("RUN_INACTIVE", "This run is no longer active.", 409)
+    skills = jd_extract_service.extract_skills(db, body.job_description)
+    return ok({"skills": skills})
 
 
 def _agent_user(db: Session, device: AgentDevice) -> User:

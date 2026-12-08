@@ -26,6 +26,17 @@ def _user(db: Session, user: User) -> dict:
     return user_payload(db, user)
 
 
+def _campus_only(db: Session, request: Request, session) -> None:
+    """Sign-in on a campus address is for that campus only. A refused session is closed again."""
+    from backend.app.services import institute_service
+
+    try:
+        institute_service.campus_login_guard(db, request.url.hostname or "", session.user)
+    except AppError:
+        auth_service.logout(db, session.refresh_token)
+        raise
+
+
 @router.post("/register", status_code=202, summary="Create an account and send a verification email")
 def register(body: RegisterIn, request: Request, background: BackgroundTasks, db: Session = Depends(get_db),
              limiter: RateLimiter = Depends(get_rate_limiter), mailer: EmailSender = Depends(get_mailer)):
@@ -56,6 +67,7 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
     result = auth_service.login(db, body.email, body.password)
     if isinstance(result, auth_service.TwoFactorChallenge):
         return ok({"requires_2fa": True, "challenge_token": result.challenge_token})
+    _campus_only(db, request, result)
     set_session_cookies(response, result.access_token, result.refresh_token)
     return ok({"user": _user(db, result.user)})
 
@@ -65,6 +77,7 @@ def login_two_factor(body: TwoFactorLoginIn, request: Request, response: Respons
                      limiter: RateLimiter = Depends(get_rate_limiter)):
     limiter.hit("10/minute", "login-2fa-ip", client_ip(request))
     session = auth_service.complete_two_factor_login(db, body.challenge_token, body.code)
+    _campus_only(db, request, session)
     set_session_cookies(response, session.access_token, session.refresh_token)
     return ok({"user": _user(db, session.user)})
 

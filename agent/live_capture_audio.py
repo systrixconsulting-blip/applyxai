@@ -11,6 +11,8 @@ RATE = 16000
 CHUNK_SECONDS = 0.25
 # Bursts shorter than this (clicks, coughs, fan noise) are not worth a transcription call.
 MIN_VOICED_CHUNKS = 2
+# Candidate clips need a bit more voiced audio — soft Indian-English mic levels + mid-sentence pauses.
+MIN_CANDIDATE_VOICED_CHUNKS = 3
 _CAPTURE_RATES = (48000, 44100, 16000)
 
 
@@ -50,8 +52,9 @@ def _normalize(samples):
 
     arr = np.asarray(samples, dtype="float32")
     peak = float(np.max(np.abs(arr))) if arr.size else 0.0
-    if 0.001 < peak < 0.25:
-        arr = arr * (0.7 / peak)
+    # Soft laptop mics (common with Indian English speakers) sit well below 0.25 peak.
+    if 0.0004 < peak < 0.35:
+        arr = arr * (0.78 / peak)
     return np.clip(arr, -1.0, 1.0)
 
 
@@ -194,13 +197,15 @@ class LiveCapture:
         mic, mic_rate = _open_speech_mic()
         self._threads = [
             threading.Thread(
+                # End interviewer questions quickly (0.5s silence) so suggestions start sooner.
                 target=self._run,
-                args=(loopback, loop_rate, "interviewer", 0.008, 2),
+                args=(loopback, loop_rate, "interviewer", 0.007, 2),
                 daemon=True,
             ),
             threading.Thread(
+                # Allow ~2s mid-sentence pauses typical of Indian English cadence.
                 target=self._run,
-                args=(mic, mic_rate, "candidate", 0.006, 6),
+                args=(mic, mic_rate, "candidate", 0.0045, 8),
                 daemon=True,
             ),
             threading.Thread(target=self._send_clips, daemon=True),
@@ -233,9 +238,9 @@ class LiveCapture:
     def _candidate_is_talking(self, rms: float) -> bool:
         with self._level_lock:
             loop = self._loop_rms
-        if rms < 0.006:
+        if rms < 0.004:
             return False
-        if loop >= 0.01 and rms < loop * 1.6:
+        if loop >= 0.01 and rms < loop * 1.45:
             return False
         return True
 
@@ -246,10 +251,13 @@ class LiveCapture:
         speech: list = []
         voiced = 0
         quiet = 0
+        min_voiced = MIN_CANDIDATE_VOICED_CHUNKS if speaker == "candidate" else MIN_VOICED_CHUNKS
+        # Cap clip length so Whisper stays fast (shorter uploads → faster suggestions).
+        max_chunks = int(18 / CHUNK_SECONDS) if speaker == "interviewer" else int(22 / CHUNK_SECONDS)
 
         def flush() -> None:
             nonlocal speech, voiced, quiet
-            if voiced >= MIN_VOICED_CHUNKS:
+            if voiced >= min_voiced:
                 self._emit(speaker, speech, sample_rate)
             speech, voiced, quiet = [], 0, 0
 
@@ -274,7 +282,7 @@ class LiveCapture:
                         speech.append(chunk)
                         if quiet >= quiet_chunks:
                             flush()
-                    if len(speech) > int(25 / CHUNK_SECONDS):
+                    if len(speech) > max_chunks:
                         flush()
         except Exception as exc:
             if self.on_error:

@@ -137,6 +137,9 @@ def explain_match(profile: UserProfile | None, search: SearchConfig | None, job:
 
 
 def refresh_matches(db: Session, user: User, *, limit: int = 100) -> int:
+    from backend.app.core.config import settings
+    from backend.app.services import job_ranker_service
+
     profile = db.scalar(select(UserProfile).where(UserProfile.user_id == user.id))
     search = db.scalar(select(SearchConfig).where(SearchConfig.user_id == user.id))
     jobs = db.scalars(
@@ -150,29 +153,39 @@ def refresh_matches(db: Session, user: User, *, limit: int = 100) -> int:
         .limit(min(limit, 100))
     ).all()
     now = _now()
+    use_learned = settings.JOB_RANKER_ENABLED
+    if use_learned:
+        job_ranker_service.ensure_bootstrap_model(db)
     for job in jobs:
-        payload = explain_match(profile, search, job)
+        baseline = explain_match(profile, search, job)
+        if use_learned:
+            payload = job_ranker_service.explain_learned(db, user, job, baseline=baseline)
+        else:
+            payload = baseline
         row = db.scalar(select(JobMatch).where(JobMatch.user_id == user.id, JobMatch.job_id == job.id))
         if row is None:
             row = JobMatch(user_id=user.id, job_id=job.id, matched_at=now)
             db.add(row)
-        row.score = payload["score"]
-        row.matched_skills = payload["matched_skills"]
-        row.missing_skills = payload["missing_skills"]
-        row.experience_compatibility = payload["experience_compatibility"]
-        row.location_compatibility = payload["location_compatibility"]
-        row.education_compatibility = payload["education_compatibility"]
-        row.explanation = payload["explanation"]
-        row.engine_version = ENGINE_VERSION
-        row.detail = {
-            "comparable_count": payload["comparable_count"],
-            "dimensions_evaluated": payload["dimensions_evaluated"],
-            "confidence": payload["confidence"],
-            "missing_information": payload["missing_information"],
-            "positive_matches": payload["positive_matches"],
-            "mismatches": payload["mismatches"],
-        }
-        row.matched_at = now
+        if use_learned:
+            job_ranker_service.apply_learned_to_match_row(row, payload)
+        else:
+            row.score = payload["score"]
+            row.matched_skills = payload["matched_skills"]
+            row.missing_skills = payload["missing_skills"]
+            row.experience_compatibility = payload["experience_compatibility"]
+            row.location_compatibility = payload["location_compatibility"]
+            row.education_compatibility = payload["education_compatibility"]
+            row.explanation = payload["explanation"]
+            row.engine_version = ENGINE_VERSION
+            row.detail = {
+                "comparable_count": payload["comparable_count"],
+                "dimensions_evaluated": payload["dimensions_evaluated"],
+                "confidence": payload["confidence"],
+                "missing_information": payload["missing_information"],
+                "positive_matches": payload["positive_matches"],
+                "mismatches": payload["mismatches"],
+            }
+            row.matched_at = now
     db.flush()
     return len(jobs)
 

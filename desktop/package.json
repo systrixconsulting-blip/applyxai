@@ -1,6 +1,6 @@
 {
   "name": "applyxai-desktop",
-  "version": "1.2.22",
+  "version": "1.2.27",
   "private": true,
   "description": "ApplyXAI Desktop - full web app with embedded automation worker",
   "main": "dist/main.js",

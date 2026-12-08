@@ -2366,8 +2366,15 @@ def apply_to_jobs(search_terms: list[str], *, max_successful: int | None = None,
                     
                     if use_AI and description != "Unknown":
                         try:
-                            skills = extract_skills(aiClient, description)
-                            print_lg(f"Extracted skills using {ai_provider} AI")
+                            if ai_use_platform_proxy:
+                                from automation import qa_resolver as _qa
+                                skills = _qa.ask_extract_skills(description)
+                                print_lg("Extracted skills using platform AI proxy")
+                            elif aiClient:
+                                skills = extract_skills(aiClient, description)
+                                print_lg(f"Extracted skills using {ai_provider} AI")
+                            else:
+                                skills = "Needs an AI"
                         except Exception as e:
                             logger.warning("Failed to extract skills: %s", e)
                             skills = "Error extracting skills"

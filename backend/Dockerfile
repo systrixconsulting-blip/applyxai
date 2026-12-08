@@ -5,10 +5,14 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends build-essential libpq-dev \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt backend/requirements.txt requirements-dev.txt ./
-RUN pip install --no-cache-dir -r requirements.txt -r backend/requirements.txt
+COPY requirements.txt ./requirements.txt
+COPY backend/requirements.txt ./backend-requirements.txt
+COPY requirements-dev.txt ./requirements-dev.txt
+RUN pip install --no-cache-dir -r requirements.txt -r backend-requirements.txt
 
 COPY backend ./backend
+COPY automation ./automation
+COPY config_schema.py ./config_schema.py
 
 ENV PYTHONPATH=/app
 EXPOSE 8000

@@ -69,10 +69,8 @@ def job_out(job: InstituteScrapeJob) -> dict:
     }
 
 
-def list_jobs(db: Session, params: PageParams, *, owner_institute_id=None) -> dict:
+def list_jobs(db: Session, params: PageParams) -> dict:
     stmt = select(InstituteScrapeJob).order_by(InstituteScrapeJob.created_at.desc())
-    if owner_institute_id is not None:
-        stmt = stmt.where(InstituteScrapeJob.owner_institute_id == owner_institute_id)
     items, total = paginate(db, stmt, params)
     return page_response([job_out(j) for j in items], total, params)
 
@@ -165,14 +163,11 @@ def list_leads(
     source: str | None = None,
     profile_complete: bool | None = None,
     q: str | None = None,
-    owner_institute_id=None,
 ) -> dict:
     stmt = select(InstituteLead).options(
         selectinload(InstituteLead.profile),
         selectinload(InstituteLead.messages),
     )
-    if owner_institute_id is not None:
-        stmt = stmt.where(InstituteLead.owner_institute_id == owner_institute_id)
     if job_id:
         stmt = stmt.where(InstituteLead.job_id == job_id)
     if status:
@@ -239,6 +234,15 @@ def get_lead(db: Session, lead_id: uuid.UUID) -> InstituteLead:
     if institute_enrich_service.sync_lead_completeness_score(lead):
         db.flush()
     return lead
+
+
+def delete_lead(db: Session, lead: InstituteLead) -> None:
+    """Remove a lead and cascaded profile/messages/chat. Converted leads stay linked to a campus."""
+    if lead.status == "converted" or lead.institute_id is not None:
+        raise AppError("LEAD_CONVERTED", "Converted leads cannot be deleted. Close or manage the institute instead.", 409)
+    db.delete(lead)
+    db.flush()
+
 
 
 def _digits_phone(value: str) -> str:
@@ -697,9 +701,12 @@ def generate_proposal(db: Session, lead: InstituteLead) -> InstituteLead:
             "Complete the lead profile to 100% before generating a proposal.",
             422,
         )
-    subject, body, html, wa = institute_proposal_service.generate_proposals(db, lead.profile.payload)
+    subject, body, html, wa, ai_meta = institute_proposal_service.generate_proposals(db, lead.profile.payload)
     _upsert_message(db, lead, "email", subject, body, html)
     _upsert_message(db, lead, "whatsapp", "", wa, "")
+    payload = dict(lead.profile.payload or {})
+    payload["proposal_ai"] = ai_meta
+    lead.profile.payload = payload
     lead.status = "proposal_ready"
     db.flush()
     return lead

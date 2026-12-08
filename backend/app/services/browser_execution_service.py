@@ -191,6 +191,13 @@ def pause_for_human(db: Session, execution: BrowserExecution, reason: str) -> di
         db.flush()
         return public_execution(execution)
     _transition(db, execution, BrowserExecutionStatus.WAITING_FOR_HUMAN, None, "execution.human_wait", reason)
+    # per-host breaker: captcha/mfa spike suspends host before burning shared IP
+    if reason in {"captcha", "mfa", "otp"}:
+        try:
+            from backend.app.services.browser_pool_service import record_challenge
+            record_challenge(execution.source_key or "general")
+        except Exception:
+            pass
     execution.lease_owner = ""
     execution.lease_expires_at = None
     intervention = BrowserIntervention(

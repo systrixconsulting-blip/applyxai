@@ -103,27 +103,68 @@ def counts_toward_plan_limit(resume: Resume) -> bool:
     return True
 
 
+def _pdf_safe_line(line: str, *, width: int = 95) -> list[str]:
+    """Fold one logical line into PDF-safe ASCII chunks for Helvetica."""
+    folded = unicodedata.normalize("NFKD", line or "")
+    folded = "".join(ch if 32 <= ord(ch) < 127 else " " for ch in folded)
+    folded = re.sub(r" +", " ", folded).strip()
+    if not folded:
+        return [" "]
+    return [folded[i:i + width] for i in range(0, len(folded), width)] or [" "]
+
+
 def text_pdf(lines: list[str]) -> bytes:
-    """A single-page text PDF. The bytes contain only the supplied lines."""
-    safe_lines = []
-    for line in lines[:40]:
-        text = "".join(ch if 32 <= ord(ch) < 127 else " " for ch in line)[:90].strip()
-        safe_lines.append(text or " ")
-    commands = ["BT", "/F1 11 Tf", "50 760 Td", "14 TL"]
-    for index, line in enumerate(safe_lines):
-        escaped = line.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
-        if index:
-            commands.append("T*")
-        commands.append(f"({escaped}) Tj")
-    commands.append("ET")
-    stream = ("\n".join(commands) + "\n").encode("ascii")
-    objects = [
-        b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R /Resources << /Font << /F1 4 0 R >> >> >>",
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-        b"<< /Length " + str(len(stream)).encode("ascii") + b" >>\nstream\n" + stream + b"endstream",
-    ]
+    """Render lines as a text PDF (multi-page when needed)."""
+    return full_text_pdf("\n".join(lines or []))
+
+
+def resume_pdf(text: str, *, target: str = "") -> bytes:
+    """Standard-format resume PDF when possible; plain text PDF as fallback."""
+    from backend.app.services.resume_format_pdf import render_resume_pdf
+
+    return render_resume_pdf(text, target=target)
+
+
+def full_text_pdf(text: str, *, max_pages: int = 8, lines_per_page: int = 48) -> bytes:
+    """Multi-page text PDF from a full resume body. Content is Helvetica-safe ASCII only."""
+    wrapped: list[str] = []
+    for raw in (text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        wrapped.extend(_pdf_safe_line(raw))
+    if not wrapped:
+        wrapped = [" "]
+    wrapped = wrapped[: max_pages * lines_per_page]
+    pages = [wrapped[i:i + lines_per_page] for i in range(0, len(wrapped), lines_per_page)] or [[" "]]
+
+    def page_stream(page_lines: list[str]) -> bytes:
+        commands = ["BT", "/F1 10 Tf", "50 770 Td", "14 TL"]
+        for index, line in enumerate(page_lines):
+            escaped = line.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+            if index:
+                commands.append("T*")
+            commands.append(f"({escaped}) Tj")
+        commands.append("ET")
+        return ("\n".join(commands) + "\n").encode("ascii")
+
+    # Object layout: 1=Catalog, 2=Pages, 3=Font, then pairs of Page + Contents per page.
+    objects: list[bytes] = []
+    page_refs: list[int] = []
+    objects.append(b"")  # placeholder catalog
+    objects.append(b"")  # placeholder pages
+    objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    for page_lines in pages:
+        stream = page_stream(page_lines)
+        page_obj_num = len(objects) + 1
+        content_obj_num = page_obj_num + 1
+        page_refs.append(page_obj_num)
+        objects.append(
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {content_obj_num} 0 R "
+            f"/Resources << /Font << /F1 3 0 R >> >> >>".encode("ascii")
+        )
+        objects.append(b"<< /Length " + str(len(stream)).encode("ascii") + b" >>\nstream\n" + stream + b"endstream")
+    kids = " ".join(f"{num} 0 R" for num in page_refs)
+    objects[0] = b"<< /Type /Catalog /Pages 2 0 R >>"
+    objects[1] = f"<< /Type /Pages /Kids [{kids}] /Count {len(page_refs)} >>".encode("ascii")
+
     out = bytearray(b"%PDF-1.4\n")
     offsets = [0]
     for number, obj in enumerate(objects, start=1):

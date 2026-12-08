@@ -6,8 +6,9 @@ import re
 import secrets
 import uuid
 from datetime import datetime, time, timedelta, timezone
+from urllib.parse import urlparse
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, cast, func, or_, select, String
 from sqlalchemy.orm import Session
 
 from backend.app.core.errors import AppError
@@ -18,13 +19,22 @@ from backend.app.models import (
     Application,
     ApplicationStatus,
     AssignmentStatus,
+    CandidateInterview,
+    CandidateOffer,
+    CompanyDirectoryProfile,
+    DomainType,
     Institute,
+    InstituteDomain,
     InstituteAssignment,
     InstituteInvite,
     InstituteMember,
     InstituteMemberRole,
     InstituteSeat,
     InstituteStatus,
+    InstituteStudentOrder,
+    Job,
+    JobMatch,
+    JobSource,
     OPEN_ASSIGNMENT_STATUSES,
     Partner,
     PartnerCommission,
@@ -36,7 +46,7 @@ from backend.app.models import (
     SubscriptionStatus,
     User,
 )
-from backend.app.services import billing_service, gst_service
+from backend.app.services import billing_service, gst_service, institute_logo_service
 
 INSTITUTE_TYPES = (
     "TRAINING_CENTRE", "COLLEGE", "SCHOOL", "IT_TRAINING", "COACHING",
@@ -44,6 +54,11 @@ INSTITUTE_TYPES = (
 )
 
 PAN_RE = re.compile(r"^[A-Z]{5}[0-9]{4}[A-Z]$")
+SUPPORT_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+# Keep these ids aligned with frontend/src/lib/instituteThemes.ts.
+FRONTEND_THEMES = ("ocean", "forest", "violet", "sunset", "rose", "ink")
+# Public home-page arrangements. Keep these ids aligned with frontend/src/lib/siteLayouts.ts.
+SITE_LAYOUTS = ("classic", "split", "editorial", "spotlight", "studio")
 DEFAULT_SETTINGS = {
     "timezone": "Asia/Kolkata",
     "notify_invites": True,
@@ -52,6 +67,128 @@ DEFAULT_SETTINGS = {
     "low_seat_threshold": 3,
     "invite_expiry_days": 7,
     "invite_note": "",
+    "custom_domain": "",
+    "custom_subdomain": "",
+    "frontend_theme": "ocean",
+    "site_layout": "classic",
+    "white_label_enabled": False,
+    "brand_name": "",
+    "logo_url": "",
+    "hide_platform_name": False,
+    "support_email": "",
+    # Campus home page, shown at the campus address.
+    "site_seo_title": "",
+    "site_headline": "",
+    "site_tagline": "",
+    "site_banner_url": "",
+    "site_cta_label": "",
+    "site_cta_url": "",
+    "site_highlights_title": "",
+    "site_highlight_1_title": "",
+    "site_highlight_1_body": "",
+    "site_highlight_2_title": "",
+    "site_highlight_2_body": "",
+    "site_highlight_3_title": "",
+    "site_highlight_3_body": "",
+    "site_advantages_title": "",
+    "site_advantage_1_title": "",
+    "site_advantage_1_body": "",
+    "site_advantage_2_title": "",
+    "site_advantage_2_body": "",
+    "site_advantage_3_title": "",
+    "site_advantage_3_body": "",
+    "site_placements_title": "",
+    "site_placement_1_role": "",
+    "site_placement_1_company": "",
+    "site_placement_1_student": "",
+    "site_placement_1_year": "",
+    "site_placement_2_role": "",
+    "site_placement_2_company": "",
+    "site_placement_2_student": "",
+    "site_placement_2_year": "",
+    "site_placement_3_role": "",
+    "site_placement_3_company": "",
+    "site_placement_3_student": "",
+    "site_placement_3_year": "",
+    "site_reviews_title": "",
+    "site_review_1_quote": "",
+    "site_review_1_name": "",
+    "site_review_1_detail": "",
+    "site_review_2_quote": "",
+    "site_review_2_name": "",
+    "site_review_2_detail": "",
+    "site_review_3_quote": "",
+    "site_review_3_name": "",
+    "site_review_3_detail": "",
+    "site_steps_title": "",
+    "site_step_1": "",
+    "site_step_2": "",
+    "site_step_3": "",
+    "site_contact_title": "",
+    "site_contact_note": "",
+    "site_copyright": "",
+    # Campus mailbox for candidate emails. The password is stored separately and never returned.
+    "smtp_enabled": False,
+    "smtp_host": "",
+    "smtp_port": 587,
+    "smtp_username": "",
+    "smtp_from_address": "",
+}
+
+# Never copy these onto an API response.
+_SECRET_SETTING_KEYS = ("smtp_password_encrypted", "smtp_password")
+
+SITE_HEADLINE_MAX = 120
+SITE_TAGLINE_MAX = 300
+SITE_CTA_LABEL_MAX = 40
+SITE_SEO_TITLE_MAX = 200
+# In-app places the campus button may point at, besides an https address.
+SITE_CTA_PATHS = ("/login", "/register")
+SITE_PAGE_TEXT_LIMITS = {
+    "site_highlights_title": 80,
+    "site_highlight_1_title": 60,
+    "site_highlight_1_body": 180,
+    "site_highlight_2_title": 60,
+    "site_highlight_2_body": 180,
+    "site_highlight_3_title": 60,
+    "site_highlight_3_body": 180,
+    "site_advantages_title": 80,
+    "site_advantage_1_title": 60,
+    "site_advantage_1_body": 180,
+    "site_advantage_2_title": 60,
+    "site_advantage_2_body": 180,
+    "site_advantage_3_title": 60,
+    "site_advantage_3_body": 180,
+    "site_placements_title": 80,
+    "site_placement_1_role": 60,
+    "site_placement_1_company": 80,
+    "site_placement_1_student": 60,
+    "site_placement_1_year": 20,
+    "site_placement_2_role": 60,
+    "site_placement_2_company": 80,
+    "site_placement_2_student": 60,
+    "site_placement_2_year": 20,
+    "site_placement_3_role": 60,
+    "site_placement_3_company": 80,
+    "site_placement_3_student": 60,
+    "site_placement_3_year": 20,
+    "site_reviews_title": 80,
+    "site_review_1_quote": 180,
+    "site_review_1_name": 60,
+    "site_review_1_detail": 80,
+    "site_review_2_quote": 180,
+    "site_review_2_name": 60,
+    "site_review_2_detail": 80,
+    "site_review_3_quote": 180,
+    "site_review_3_name": 60,
+    "site_review_3_detail": 80,
+    "site_steps_title": 80,
+    "site_step_1": 180,
+    "site_step_2": 180,
+    "site_step_3": 180,
+    "site_contact_title": 80,
+    "site_contact_note": 240,
+    "site_copyright": 160,
 }
 
 
@@ -148,6 +285,10 @@ def register(
     if partner_id is not None:
         from backend.app.services import partner_service
         partner_service.attribute_institute(db, partner_id, institute.id, source="referral")
+    # <institute-name>.<PLATFORM_ZONE>. A no-op unless AUTO_INSTITUTE_SUBDOMAIN is on, and it
+    # never blocks registration.
+    from backend.app.services import institute_subdomain_service
+    institute_subdomain_service.provision(db, institute, actor_id=user.id)
     return institute
 
 
@@ -189,6 +330,16 @@ def create_by_admin(
     )
 
 
+def public_settings(institute: Institute) -> dict:
+    """Settings safe to return. The mailbox password stays encrypted in the row."""
+    stored = {**DEFAULT_SETTINGS, **(institute.settings or {})}
+    encrypted = str(stored.get("smtp_password_encrypted") or "")
+    for key in _SECRET_SETTING_KEYS:
+        stored.pop(key, None)
+    stored["smtp_password_configured"] = bool(encrypted)
+    return stored
+
+
 def institute_out(db: Session, institute: Institute) -> dict:
     counts = seat_counts(db, institute.id)
     return {
@@ -203,7 +354,9 @@ def institute_out(db: Session, institute: Institute) -> dict:
         "status": institute.status.value,
         "partner_id": str(institute.partner_id) if institute.partner_id else None,
         "source": institute.source,
-        "settings": {**DEFAULT_SETTINGS, **(institute.settings or {})},
+        "settings": public_settings(institute),
+        "links": campus_links(db, institute),
+        "domains": campus_domains(db, institute),
         "seats": counts,
         "created_at": _iso(institute.created_at),
     }
@@ -314,6 +467,61 @@ def admin_detail(db: Session, institute: Institute) -> dict:
     }
 
 
+def placement_stats(db: Session, institute_id: uuid.UUID, *, candidates: int | None = None) -> dict:
+    """Placement funnel for the institute dashboard.
+
+    Companies / jobs are platform-wide sourced inventory. Candidates through
+    job offers stay scoped to this campus's active students.
+    """
+    user_ids = active_student_user_ids(db, institute_id)
+    if candidates is None:
+        candidates = db.scalar(select(func.count()).select_from(InstituteAssignment).where(
+            InstituteAssignment.institute_id == institute_id,
+            InstituteAssignment.status == AssignmentStatus.ACTIVE,
+        )) or 0
+
+    # Sourced employers: directory profiles when present, else distinct names on jobs.
+    directory_companies = db.scalar(select(func.count()).select_from(CompanyDirectoryProfile)) or 0
+    job_companies = db.scalar(
+        select(func.count(func.distinct(Job.company))).where(Job.company != "")
+    ) or 0
+    companies = directory_companies or job_companies
+    # Total jobs ingested from every job source / platform.
+    jobs = db.scalar(select(func.count()).select_from(Job)) or 0
+    # How many configured sources feed that catalogue (shown in API for UI hints).
+    job_sources = db.scalar(select(func.count()).select_from(JobSource)) or 0
+
+    applications = 0
+    interviews = 0
+    job_offers = 0
+    if user_ids:
+        applications = db.scalar(
+            select(func.count()).select_from(Application).where(
+                Application.user_id.in_(user_ids),
+                Application.status.in_((
+                    ApplicationStatus.APPLIED,
+                    ApplicationStatus.QUEUED,
+                    ApplicationStatus.RUNNING,
+                )),
+            )
+        ) or 0
+        interviews = db.scalar(
+            select(func.count()).select_from(CandidateInterview).where(CandidateInterview.user_id.in_(user_ids))
+        ) or 0
+        job_offers = db.scalar(
+            select(func.count()).select_from(CandidateOffer).where(CandidateOffer.user_id.in_(user_ids))
+        ) or 0
+    return {
+        "companies": companies,
+        "jobs": jobs,
+        "job_sources": job_sources,
+        "candidates": candidates,
+        "applications": applications,
+        "interviews": interviews,
+        "job_offers": job_offers,
+    }
+
+
 def dashboard(db: Session, institute: Institute) -> dict:
     counts = seat_counts(db, institute.id)
     students = db.scalar(select(func.count()).select_from(InstituteAssignment).where(
@@ -332,10 +540,12 @@ def dashboard(db: Session, institute: Institute) -> dict:
     return {
         "institute": institute_out(db, institute),
         "subscription": billing_service.sub_out(sub),
+        "billing": per_student_billing(db, institute, active_students=students),
         "students": students,
         "pending_invites": pending,
         "seats": counts,
         "activity": student_activity(db, institute.id),
+        "placement_stats": placement_stats(db, institute.id, candidates=students),
         "recent_assignments": [assignment_out(a, db) for a in recent],
     }
 
@@ -344,10 +554,24 @@ def active_student_user_ids(db: Session, institute_id: uuid.UUID) -> list[uuid.U
     return list(db.scalars(
         select(InstituteAssignment.student_user_id).where(
             InstituteAssignment.institute_id == institute_id,
-            InstituteAssignment.status == AssignmentStatus.ACTIVE,
+            InstituteAssignment.status.in_((AssignmentStatus.ACTIVE, AssignmentStatus.PENDING_CANDIDATE_ACCEPTANCE)),
             InstituteAssignment.student_user_id.is_not(None),
         )
     ).all())
+
+
+def _jobs_found_count(db: Session, user_ids: list[uuid.UUID]) -> int:
+    """Jobs found for campus students: job matches (search results) or application rows."""
+    if not user_ids:
+        return 0
+    matched = db.scalar(
+        select(func.count()).select_from(JobMatch).where(JobMatch.user_id.in_(user_ids))
+    ) or 0
+    applied_rows = db.scalar(
+        select(func.count()).select_from(Application).where(Application.user_id.in_(user_ids))
+    ) or 0
+    # Modern search writes job_matches; older flows only wrote applications.
+    return max(matched, applied_rows)
 
 
 def student_activity(db: Session, institute_id: uuid.UUID) -> dict:
@@ -377,7 +601,7 @@ def student_activity(db: Session, institute_id: uuid.UUID) -> dict:
             for i in range(CHART_DAYS)
         ]
     return {
-        "searched": sum(by_status.values()),
+        "searched": _jobs_found_count(db, user_ids),
         "applied": applied,
         "skipped": by_status["skipped"],
         "failed": failed,
@@ -395,6 +619,86 @@ def current_subscription(db: Session, institute_id: uuid.UUID) -> Subscription |
         ).order_by(Subscription.created_at.desc())
     ).all()
     return next((s for s in subs if billing_service._entitled(s, now)), None)
+
+
+def _per_student_plan(db: Session) -> Plan | None:
+    """The institute plan whose price is the per-student rate (no package, no minimum seats)."""
+    billing_service.seed_plans(db)
+    return db.scalar(
+        select(Plan).where(Plan.is_active.is_(True), Plan.kind == PlanKind.INSTITUTE)
+        .order_by(Plan.sort_order, Plan.price_cents).limit(1)
+    )
+
+
+def per_student_billing(db: Session, institute: Institute, active_students: int | None = None) -> dict:
+    """Per-student billing summary: no subscription, no pre-bought package.
+
+    The institute pays only for students it has added. Each active student is
+    charged the institute plan's per-student price per month.
+    """
+    if active_students is None:
+        active_students = db.scalar(select(func.count()).select_from(InstituteAssignment).where(
+            InstituteAssignment.institute_id == institute.id,
+            InstituteAssignment.status == AssignmentStatus.ACTIVE,
+        )) or 0
+    sub = current_subscription(db, institute.id)
+    plan = sub.plan if sub is not None else _per_student_plan(db)
+    price = int(getattr(plan, "price_cents", 0) or 0) if plan is not None else 0
+    return {
+        "model": "per_student",
+        "plan_code": getattr(plan, "code", None),
+        "plan_name": getattr(plan, "name", "Campus"),
+        "per_student_cents": price,
+        "currency": getattr(plan, "currency", "INR") or "INR",
+        "interval": getattr(plan, "interval", "month") or "month",
+        "active_students": int(active_students),
+        "monthly_total_cents": price * int(active_students),
+        "new_student_charge_cents": price,
+        "payer": "institute",
+    }
+
+
+def _ensure_per_student_seat(db: Session, institute: Institute) -> InstituteSeat:
+    """Reuse a free seat, else create one seat for the next student.
+
+    Adding a student never requires a pre-bought subscription/package: the seat
+    is created on demand and the institute is billed per student (see
+    ``per_student_billing``). An existing entitled subscription is reused when
+    one is already present.
+    """
+    seat = _available_seat(db, institute.id)
+    if seat is not None:
+        return seat
+    sub = current_subscription(db, institute.id)
+    if sub is None:
+        plan = _per_student_plan(db)
+        if plan is None:
+            raise AppError("NO_PLAN", "No campus plan is available yet. Ask the platform admin to publish one.", 409)
+        admin_user_id = institute.claimed_by_user_id
+        if admin_user_id is None:
+            member = db.scalar(
+                select(InstituteMember).where(InstituteMember.institute_id == institute.id)
+                .order_by(InstituteMember.created_at.asc())
+            )
+            admin_user_id = member.user_id if member else None
+        if admin_user_id is None:
+            raise AppError("NO_ADMIN", "This institute has no admin user.", 400)
+        sub = Subscription(
+            user_id=admin_user_id,
+            institute_id=institute.id,
+            plan_id=plan.id,
+            plan=plan,
+            status=SubscriptionStatus.ACTIVE,
+            provider="per_student",
+            current_period_start=_now(),
+            current_period_end=None,
+        )
+        db.add(sub)
+        db.flush()
+    seat = InstituteSeat(institute_id=institute.id, subscription_id=sub.id, status=SeatStatus.PURCHASED)
+    db.add(seat)
+    db.flush()
+    return seat
 
 
 def seat_count_for_plan(plan: Plan) -> int:
@@ -477,6 +781,161 @@ def _apply_student_contact(db: Session, user: User, *, name: str, phone: str, cr
         profile.phone = phone
 
 
+CANDIDATE_GENDERS = ("male", "female", "other", "prefer_not_to_say")
+# Course fee in rupees, before 18% GST. The advance is 10% of (fee + GST); balance after placement.
+STUDENT_FEES = {
+    "non_it_fresher": 50_000,
+    "non_it_experienced": 100_000,
+    "it_fresher": 10_000,
+    "it_below_5": 150_000,
+    "it_up_to_5": 150_000,  # legacy alias for it_below_5
+    "it_above_5": 200_000,
+}
+STUDENT_GST_PERCENT = 18
+STUDENT_ADVANCE_PERCENT = 10
+_DETAIL_LIMITS = {
+    "street": 255, "city": 100, "state": 100, "postal_code": 16, "course": 120, "batch": 60,
+    "roll_number": 60, "qualification": 120, "field_of_study": 120, "institution": 190,
+    "guardian_name": 190,
+}
+
+
+def candidate_details(raw: dict | None) -> dict:
+    """Clean what the institute typed about a candidate. Empty values are dropped."""
+    from datetime import date
+
+    raw = raw or {}
+    out: dict[str, str] = {}
+    for key, limit in _DETAIL_LIMITS.items():
+        text = " ".join(str(raw.get(key) or "").split())
+        if len(text) > limit:
+            raise AppError("INVALID_DETAILS", f"{key.replace('_', ' ').capitalize()} is too long.", 422)
+        if text:
+            out[key] = text
+    gender = str(raw.get("gender") or "").strip().lower()
+    if gender:
+        if gender not in CANDIDATE_GENDERS:
+            raise AppError("INVALID_DETAILS", "Choose a gender from the list.", 422)
+        out["gender"] = gender
+    dob = str(raw.get("date_of_birth") or "").strip()
+    if dob:
+        try:
+            born = date.fromisoformat(dob)
+        except ValueError:
+            raise AppError("INVALID_DETAILS", "Enter the date of birth as YYYY-MM-DD.", 422) from None
+        if born.year < 1900 or born >= _now().date():
+            raise AppError("INVALID_DETAILS", "Enter a valid date of birth.", 422)
+        out["date_of_birth"] = born.isoformat()
+    year = str(raw.get("passing_year") or "").strip()
+    if year:
+        if not year.isdigit() or not 1950 <= int(year) <= 2100:
+            raise AppError("INVALID_DETAILS", "Enter the passing year as four digits, for example 2026.", 422)
+        out["passing_year"] = year
+    guardian_phone = " ".join(str(raw.get("guardian_phone") or "").split())
+    if guardian_phone:
+        digits = sum(ch.isdigit() for ch in guardian_phone)
+        if not all(ch.isdigit() or ch in "+-() " for ch in guardian_phone) or not 10 <= digits <= 15:
+            raise AppError("INVALID_DETAILS", "Enter a valid guardian phone number.", 422)
+        out["guardian_phone"] = guardian_phone
+    fee_category = str(raw.get("fee_category") or "").strip()
+    if fee_category:
+        fee = STUDENT_FEES.get(fee_category)
+        if fee is None:
+            raise AppError("INVALID_DETAILS", "Choose a student type from the list.", 422)
+        gst = fee * STUDENT_GST_PERCENT // 100
+        total = fee + gst
+        advance = total * STUDENT_ADVANCE_PERCENT // 100
+        out["fee_category"] = fee_category
+        out["fee_rupees"] = str(fee)
+        out["gst_rupees"] = str(gst)
+        out["total_rupees"] = str(total)
+        out["advance_rupees"] = str(advance)
+    return out
+
+
+def _fill_new_student_profile(db: Session, user: User, details: dict) -> None:
+    """A new account starts with what the campus knows, so the student does not retype it."""
+    from backend.app.models import UserProfile
+    from backend.app.services import master_profile_service
+
+    profile = db.scalar(select(UserProfile).where(UserProfile.user_id == user.id))
+    if profile is None:
+        return
+    master = master_profile_service.ensure_master_data(profile)
+    personal = master.setdefault("personal", {})
+    for source, target in (("street", "street"), ("city", "city"), ("state", "state"),
+                           ("postal_code", "postal_code"), ("gender", "gender")):
+        if details.get(source) and not personal.get(target):
+            personal[target] = details[source]
+    profile.master_data = master
+    if (details.get("qualification") or details.get("institution")) and not profile.education:
+        profile.education = [{
+            "school": details.get("institution", ""),
+            "degree": details.get("qualification", ""),
+            "field": details.get("field_of_study", ""),
+            "start_year": "",
+            "end_year": details.get("passing_year", ""),
+        }]
+    if details.get("city") and not profile.preferred_locations:
+        profile.preferred_locations = [details["city"]]
+
+
+def campus_login_url(db: Session, institute: Institute) -> str | None:
+    """Where this campus's students sign in, when its address is serving."""
+    address = campus_domains(db, institute).get("subdomain")
+    if not address or address.get("status") != "active" or not address.get("url"):
+        return None
+    return f"{address['url'].rstrip('/')}/login"
+
+
+def _auto_assign_internal_agent(
+    db: Session,
+    candidate_user_id: uuid.UUID,
+    actor_id: uuid.UUID,
+) -> None:
+    """Assign a newly uploaded candidate to the active Internal Agent with the fewest active candidates."""
+    from backend.app.models import (
+        StaffAssignmentScope,
+        StaffAssignmentStatus,
+        StaffCandidateAssignment,
+        StaffMember,
+        StaffMemberRole,
+        StaffMemberStatus,
+    )
+
+    existing = db.scalar(select(StaffCandidateAssignment).where(
+        StaffCandidateAssignment.candidate_user_id == candidate_user_id,
+        StaffCandidateAssignment.status == StaffAssignmentStatus.ACTIVE,
+    ))
+    if existing is not None:
+        return
+    agents = list(db.scalars(select(StaffMember).where(
+        StaffMember.status == StaffMemberStatus.ACTIVE,
+        StaffMember.role.in_((StaffMemberRole.INTERNAL_AGENT, StaffMemberRole.INTERNAL_AGENT_LEAD)),
+    )).all())
+    if not agents:
+        return
+    counts: dict[uuid.UUID, int] = {a.user_id: 0 for a in agents}
+    for staff_uid, total in db.execute(
+        select(StaffCandidateAssignment.staff_user_id, func.count())
+        .where(
+            StaffCandidateAssignment.status == StaffAssignmentStatus.ACTIVE,
+            StaffCandidateAssignment.staff_user_id.in_(list(counts)),
+        )
+        .group_by(StaffCandidateAssignment.staff_user_id)
+    ).all():
+        counts[staff_uid] = int(total or 0)
+    chosen = min(agents, key=lambda a: (0 if a.role == StaffMemberRole.INTERNAL_AGENT else 1, counts[a.user_id], str(a.user_id)))
+    db.add(StaffCandidateAssignment(
+        staff_user_id=chosen.user_id,
+        candidate_user_id=candidate_user_id,
+        scope=StaffAssignmentScope.PLACEMENT,
+        status=StaffAssignmentStatus.ACTIVE,
+        assigned_by_user_id=actor_id,
+    ))
+    db.flush()
+
+
 def invite_candidate(
     db: Session,
     institute: Institute,
@@ -486,12 +945,19 @@ def invite_candidate(
     *,
     name: str = "",
     phone: str = "",
+    password: str | None = None,
+    details: dict | None = None,
 ) -> tuple[InstituteAssignment, str | None]:
-    """Add a student: create account if needed, activate the seat, return temp password if new."""
+    """Add a student: create the account if needed, activate the seat.
+
+    Returns the password the new account was given (the one the institute set, or a generated one),
+    or None when the student already had an account and keeps their own password.
+    """
     require_active(institute)
     email = email.strip().lower()
     name = " ".join((name or "").split())
     phone = (phone or "").strip()
+    clean_details = candidate_details(details)
     if not name:
         raise AppError("INVALID_NAME", "Enter the student name.", 422)
     if len(phone) < 5 or len(phone) > 32:
@@ -505,16 +971,16 @@ def invite_candidate(
     ))
     if open_row is not None:
         raise AppError("ALREADY_INVITED", "That student already has an open invitation or seat.", 409)
-    seat = _available_seat(db, institute.id)
-    if seat is None:
-        raise AppError("NO_SEATS", "Buy more seats before inviting another student.", 409)
+    # Per-student billing: no pre-bought subscription. A seat is created for
+    # this student on demand and the institute pays the per-student charge.
+    seat = _ensure_per_student_seat(db, institute)
 
     existing_user = db.scalar(select(User).where(User.email == email))
     temp_password: str | None = None
     created = False
     if existing_user is None:
         created = True
-        temp_password = _temp_password()
+        temp_password = password or _temp_password()
         first, last = _split_student_name(name)
         existing_user = User(
             email=email,
@@ -529,6 +995,9 @@ def invite_candidate(
         _reject_workspace_account(db, existing_user)
 
     _apply_student_contact(db, existing_user, name=name, phone=phone, created=created)
+    if created:
+        db.flush()
+        _fill_new_student_profile(db, existing_user, clean_details)
 
     seat.status = SeatStatus.ASSIGNED
     assignment = InstituteAssignment(
@@ -539,16 +1008,223 @@ def invite_candidate(
         invited_by_user_id=invited_by.id,
         status=AssignmentStatus.ACTIVE,
         note=note.strip()[:500],
+        details=clean_details,
         accepted_at=_now(),
     )
     db.add(assignment)
     db.flush()
+    _auto_assign_internal_agent(db, existing_user.id, invited_by.id)
 
     from backend.app.services import partner_service
 
     partner_service.maybe_accrue_candidate_commission(db, assignment)
     notify_invite_accepted(db, assignment)
     return assignment, temp_password
+
+
+def student_order_out(order: InstituteStudentOrder) -> dict:
+    return {
+        "id": str(order.id),
+        "status": order.status,
+        "candidate_email": order.candidate_email,
+        "candidate_name": order.candidate_name,
+        "fee_rupees": order.fee_rupees,
+        "gst_rupees": order.gst_rupees,
+        "total_rupees": order.total_rupees,
+        "advance_cents": order.advance_cents,
+        "currency": order.currency,
+        "payment_url": order.provider_link_url or None,
+        "assignment_id": str(order.assignment_id) if order.assignment_id else None,
+        "created_at": _iso(order.created_at),
+    }
+
+
+def _validate_student_draft(
+    db: Session,
+    institute: Institute,
+    *,
+    email: str,
+    name: str,
+    phone: str,
+    details: dict | None,
+) -> tuple[str, str, str, dict]:
+    require_active(institute)
+    email = email.strip().lower()
+    name = " ".join((name or "").split())
+    phone = (phone or "").strip()
+    clean_details = candidate_details(details)
+    if not clean_details.get("fee_category"):
+        raise AppError("INVALID_DETAILS", "Choose a student type before paying the advance.", 422)
+    if not name:
+        raise AppError("INVALID_NAME", "Enter the student name.", 422)
+    if len(phone) < 5 or len(phone) > 32:
+        raise AppError("INVALID_PHONE", "Enter a valid phone number.", 422)
+    if "@" not in email or len(email) > 320:
+        raise AppError("INVALID_EMAIL", "Enter a valid student email.", 422)
+    open_row = db.scalar(select(InstituteAssignment).where(
+        InstituteAssignment.institute_id == institute.id,
+        InstituteAssignment.candidate_email == email,
+        InstituteAssignment.status.in_(OPEN_ASSIGNMENT_STATUSES),
+    ))
+    if open_row is not None:
+        raise AppError("ALREADY_INVITED", "That student already has an open invitation or seat.", 409)
+    pending = db.scalar(select(InstituteStudentOrder).where(
+        InstituteStudentOrder.institute_id == institute.id,
+        InstituteStudentOrder.candidate_email == email,
+        InstituteStudentOrder.status == "pending",
+    ))
+    if pending is not None:
+        raise AppError("CHECKOUT_PENDING", "A payment for this student is already in progress.", 409)
+    return email, name, phone, clean_details
+
+
+def start_student_checkout(
+    db: Session,
+    institute: Institute,
+    invited_by: User,
+    provider,
+    *,
+    email: str,
+    name: str,
+    phone: str,
+    note: str = "",
+    password: str | None = None,
+    details: dict | None = None,
+) -> dict:
+    """Create a pending student order and open a payment link for the advance."""
+    email, name, phone, clean_details = _validate_student_draft(
+        db, institute, email=email, name=name, phone=phone, details=details,
+    )
+    fee_rupees = int(clean_details["fee_rupees"])
+    gst_rupees = int(clean_details["gst_rupees"])
+    total_rupees = int(clean_details["total_rupees"])
+    advance_cents = int(clean_details["advance_rupees"]) * 100
+    if advance_cents < 100:
+        raise AppError("INVALID_DETAILS", "Advance amount is too small to charge.", 422)
+
+    order = InstituteStudentOrder(
+        institute_id=institute.id,
+        created_by_user_id=invited_by.id,
+        candidate_name=name,
+        candidate_phone=phone,
+        candidate_email=email,
+        note=(note or "").strip()[:500],
+        draft_password=(password or "").strip(),
+        details=clean_details,
+        fee_rupees=fee_rupees,
+        gst_rupees=gst_rupees,
+        total_rupees=total_rupees,
+        advance_cents=advance_cents,
+        currency="INR",
+        status="pending",
+        provider=getattr(provider, "name", "null") or "null",
+    )
+    db.add(order)
+    db.flush()
+
+    label = clean_details.get("fee_category", "student").replace("_", " ")
+    link = provider.create_payment_link(
+        amount_cents=advance_cents,
+        currency="INR",
+        description=f"Campus student advance · {label} · {name}",
+        customer_name=institute.contact_name or institute.name,
+        customer_email=invited_by.email,
+        order_id=str(order.id),
+        purpose="campus_student_advance",
+    )
+    order.provider_link_id = (link.id or "")[:128]
+    order.provider_link_url = (link.url or "")[:1024]
+    if link.status == "paid":
+        fulfill_student_order(db, str(order.id), payment_id=link.id or f"null_{order.id}")
+    db.flush()
+    return {
+        "order": student_order_out(order),
+        "payment_url": order.provider_link_url or None,
+        "amount_cents": order.advance_cents,
+        "already_paid": order.status == "paid",
+    }
+
+
+def fulfill_student_order(db: Session, order_id: str, *, payment_id: str = "") -> bool:
+    """Mark a campus student advance paid and activate the roster seat. Idempotent."""
+    try:
+        oid = uuid.UUID(order_id)
+    except ValueError:
+        return False
+    order = db.get(InstituteStudentOrder, oid)
+    if order is None:
+        return False
+    if order.status == "paid" and order.assignment_id is not None:
+        return True
+    if order.status not in ("pending", "paid"):
+        return False
+
+    institute = db.get(Institute, order.institute_id)
+    actor = db.get(User, order.created_by_user_id)
+    if institute is None or actor is None:
+        return False
+
+    password = order.draft_password.strip() or None
+    assignment, temp_password = invite_candidate(
+        db,
+        institute,
+        order.candidate_email,
+        actor,
+        order.note,
+        name=order.candidate_name,
+        phone=order.candidate_phone,
+        password=password,
+        details=dict(order.details or {}),
+    )
+    order.status = "paid"
+    order.assignment_id = assignment.id
+    order.draft_password = ""
+    if payment_id:
+        order.payment_id = payment_id[:255]
+        existing = db.scalar(select(Payment).where(Payment.provider_payment_id == payment_id[:255]))
+        if existing is None:
+            db.add(Payment(
+                user_id=actor.id,
+                provider=order.provider or "null",
+                provider_payment_id=payment_id[:255],
+                amount_cents=order.advance_cents,
+                currency=order.currency or "INR",
+                status="captured",
+                method="payment_link",
+                description=f"Student advance · {order.candidate_email}",
+                paid_at=_now(),
+            ))
+    db.flush()
+
+    if not order.credentials_sent:
+        try:
+            from backend.app.services.email_service import (
+                get_email_sender,
+                institute_student_credentials_email,
+                institute_student_enrolled_email,
+            )
+            login_url = campus_login_url(db, institute)
+            sender = get_email_sender(db, institute)
+            if temp_password:
+                sender.send(institute_student_credentials_email(
+                    order.candidate_email, institute.name, temp_password, db, login_url=login_url,
+                ))
+            else:
+                sender.send(institute_student_enrolled_email(
+                    order.candidate_email, institute.name, db, login_url=login_url,
+                ))
+            order.credentials_sent = True
+        except Exception:
+            pass
+    db.flush()
+    return True
+
+
+def get_student_order(db: Session, institute: Institute, order_id: uuid.UUID) -> InstituteStudentOrder:
+    order = db.get(InstituteStudentOrder, order_id)
+    if order is None or order.institute_id != institute.id:
+        raise AppError("NOT_FOUND", "Student checkout not found.", 404)
+    return order
 
 
 def managed_institute_for_user(db: Session, user_id: uuid.UUID) -> Institute | None:
@@ -580,6 +1256,7 @@ def assignment_out(row: InstituteAssignment, db: Session | None = None) -> dict:
         "seat_id": str(row.seat_id) if row.seat_id else None,
         "status": row.status.value,
         "note": row.note,
+        "details": dict(row.details or {}),
         "accepted_at": _iso(row.accepted_at),
         "released_at": _iso(row.released_at),
         "created_at": _iso(row.created_at),
@@ -602,6 +1279,14 @@ def assignment_activity_map(db: Session, user_ids: list[uuid.UUID]) -> dict[str,
         key = status.value
         if key in ("applied", "skipped", "failed"):
             bucket[key] += n
+    for user_id, n in db.execute(
+        select(JobMatch.user_id, func.count())
+        .where(JobMatch.user_id.in_(user_ids))
+        .group_by(JobMatch.user_id)
+    ):
+        bucket = out.setdefault(str(user_id), dict(empty))
+        # Search results live in job_matches; keep the larger of matches vs application rows.
+        bucket["searched"] = max(bucket["searched"], n)
     return out
 
 
@@ -658,8 +1343,18 @@ def student_detail(db: Session, institute: Institute, assignment_id: uuid.UUID) 
             by_status[status.value] = count
     applied = by_status["applied"]
     failed = by_status["failed"]
+    from backend.app.services.dashboard_service import CHART_DAYS, daily_series
+
+    today = datetime.combine(datetime.now(timezone.utc).date(), time.min, tzinfo=timezone.utc)
+    chart_start = today - timedelta(days=CHART_DAYS - 1)
+    # Counts per day only: no job titles, companies, or links reach the campus.
+    series = daily_series(db, chart_start, Application.user_id == user.id) if user is not None else {
+        (chart_start + timedelta(days=i)).date().isoformat(): {"applied": 0, "failed": 0} for i in range(CHART_DAYS)
+    }
+    searched = _jobs_found_count(db, [user.id]) if user is not None else 0
     return {
         "assignment": assignment_out(row, db),
+        "applications_daily": [{"date": day, **counts} for day, counts in series.items()],
         "user": None if user is None else {
             "id": str(user.id),
             "email": user.email,
@@ -671,7 +1366,7 @@ def student_detail(db: Session, institute: Institute, assignment_id: uuid.UUID) 
             "created_at": _iso(user.created_at),
         },
         "activity": {
-            "searched": sum(by_status.values()),
+            "searched": searched,
             "applied": applied,
             "skipped": by_status["skipped"],
             "failed": failed,
@@ -787,6 +1482,7 @@ def notify_candidate_invited(db: Session, institute: Institute, candidate_email:
             "institute_name": institute.name,
             "message": f"{institute.name} reserved a seat for you. Open the invitation to accept.",
         },
+        institute=institute,
     )
 
 
@@ -910,7 +1606,284 @@ def save_profile(db: Session, institute: Institute, body: dict) -> Institute:
     return institute
 
 
-def save_settings(db: Session, institute: Institute, body: dict) -> Institute:
+def _normalize_brand_name(raw: object) -> str:
+    text = " ".join(str(raw or "").split())
+    return text[:80]
+
+
+def _normalize_logo_url(raw: object, institute_id: uuid.UUID | None = None) -> str:
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    if institute_id is not None and institute_logo_service.is_own_upload_url(institute_id, text):
+        return text  # this campus's own uploaded logo
+    parsed = urlparse(text)
+    if len(text) > 512 or parsed.scheme != "https" or not parsed.netloc or any(ch.isspace() for ch in text):
+        raise AppError("LOGO_URL_INVALID", "Logo URL must be an https address.", 422)
+    return text
+
+
+def _normalize_site_text(raw: object, limit: int) -> str:
+    return " ".join(str(raw or "").split())[:limit]
+
+
+def _normalize_banner_url(raw: object, institute_id: uuid.UUID) -> str:
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    if institute_logo_service.is_own_upload_url(institute_id, text, "banner"):
+        return text
+    parsed = urlparse(text)
+    if (len(text) > 512 or parsed.scheme != "https" or not parsed.netloc or any(ch.isspace() for ch in text)
+            or any(ch in text for ch in "\"'()\\<>")):  # the banner is used as a CSS background
+        raise AppError("BANNER_URL_INVALID", "Banner image must be an https address.", 422)
+    return text
+
+
+def _normalize_cta_url(raw: object) -> str:
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    if text in SITE_CTA_PATHS:
+        return text
+    parsed = urlparse(text)
+    if len(text) > 512 or parsed.scheme != "https" or not parsed.netloc or any(ch.isspace() for ch in text):
+        raise AppError("CTA_URL_INVALID", "Button link must be an https address, /login or /register.", 422)
+    return text
+
+
+def _normalize_smtp_host(raw: object) -> str:
+    text = str(raw or "").strip().lower()
+    if not text:
+        return ""
+    if len(text) > 255 or any(ch.isspace() for ch in text) or "@" in text or "/" in text:
+        raise AppError("SMTP_HOST_INVALID", "Enter the mail server hostname, such as smtp.college.edu.in.", 422)
+    return text
+
+
+def _normalize_smtp_from(raw: object) -> str:
+    text = str(raw or "").strip().lower()
+    if not text:
+        return ""
+    if len(text) > 320 or SUPPORT_EMAIL_RE.match(text) is None:
+        raise AppError("SMTP_FROM_INVALID", "Enter a valid From address for candidate emails.", 422)
+    return text
+
+
+def _normalize_support_email(raw: object) -> str:
+    text = str(raw or "").strip().lower()
+    if not text:
+        return ""
+    if len(text) > 320 or SUPPORT_EMAIL_RE.match(text) is None:
+        raise AppError("SUPPORT_EMAIL_INVALID", "Enter a valid support email.", 422)
+    return text
+
+
+LOCAL_ONLY_SUFFIXES = (".test", ".localhost", ".local")
+
+
+def _url(hostname: str | None) -> str | None:
+    """https everywhere, except platform names in a local-only zone (applyxai.test), which have
+    no certificate. That is the only place http is produced; production never reaches it."""
+    text = str(hostname or "").strip().lower()
+    if not text:
+        return None
+    from backend.app.services import domain_names
+
+    zone = domain_names.PLATFORM_ZONE
+    local = zone.endswith(LOCAL_ONLY_SUFFIXES) and (text == zone or text.endswith(f".{zone}"))
+    return f"{'http' if local else 'https'}://{text}"
+
+
+# Which address slot each registered domain type fills on the settings page.
+_SLOT_BY_TYPE = {
+    "platform_subdomain": "subdomain",
+    "custom_subdomain": "custom_subdomain",
+    "custom_apex": "custom_domain",
+}
+
+
+def _campus_slots(db: Session, institute: Institute) -> dict[str, tuple[str, InstituteDomain | None]]:
+    """slot -> (hostname, registered row or None). A name typed into settings that has no row yet
+    still fills its slot, as a request."""
+    rows = db.scalars(
+        select(InstituteDomain).where(
+            InstituteDomain.institute_id == institute.id,
+            InstituteDomain.released_at.is_(None),
+            InstituteDomain.removed_at.is_(None),
+        )
+    ).all()
+    chosen: dict[str, InstituteDomain] = {}
+    for row in rows:
+        key = row.domain_type.value
+        current = chosen.get(key)
+        if current is None or (row.is_primary, row.is_active) > (current.is_primary, current.is_active):
+            chosen[key] = row
+    slots: dict[str, tuple[str, InstituteDomain | None]] = {
+        _SLOT_BY_TYPE[key]: (row.hostname, row) for key, row in chosen.items() if key in _SLOT_BY_TYPE
+    }
+    from backend.app.services.domain_names import normalize_hostname
+
+    stored = institute.settings or {}
+    for setting in ("custom_domain", "custom_subdomain"):
+        requested = str(stored.get(setting) or "").strip()
+        if not requested:
+            continue
+        try:
+            parsed = normalize_hostname(requested)
+        except AppError:
+            continue
+        slot = _SLOT_BY_TYPE.get(parsed.domain_type.value)
+        if slot is not None and slot not in slots:
+            slots[slot] = (parsed.hostname, None)
+    return slots
+
+
+def campus_links(db: Session, institute: Institute) -> dict:
+    """The three white-label addresses. A missing hostname stays null."""
+    slots = _campus_slots(db, institute)
+    return {slot: _url(slots[slot][0]) if slot in slots else None
+            for slot in ("subdomain", "custom_subdomain", "custom_domain")}
+
+
+def _domain_status(row: InstituteDomain | None, institute: Institute) -> tuple[str, str]:
+    """A short code plus the sentence the settings page shows beside the address."""
+    if row is None:
+        return "requested", "Requested. Save settings to register it"
+    if row.suspended_at is not None or row.routing_status.value == "suspended":
+        return "suspended", "Suspended"
+    if row.is_active:
+        if institute.status != InstituteStatus.ACTIVE:
+            return "waiting_approval", "Waiting for campus approval"
+        return "active", "Active"
+    if row.domain_type == DomainType.PLATFORM_SUBDOMAIN:
+        return "pending", "Reserved. Not serving yet"
+    verification = row.verification_status.value
+    if verification in ("pending", "verification_pending", "expired", "failed", "revoked"):
+        return "pending_verification", "Awaiting DNS verification"
+    return "verified", "Verified. Waiting for routing and SSL"
+
+
+def campus_domains(db: Session, institute: Institute) -> dict:
+    """Subdomain, custom subdomain and custom domain with their state. A slot with no name is null,
+    which the page shows as "Not added"."""
+    slots = _campus_slots(db, institute)
+    out: dict[str, dict | None] = {}
+    for slot in ("subdomain", "custom_subdomain", "custom_domain"):
+        if slot not in slots:
+            out[slot] = None
+            continue
+        hostname, row = slots[slot]
+        status, label = _domain_status(row, institute)
+        out[slot] = {
+            "hostname": hostname,
+            "url": _url(hostname),
+            "status": status,
+            "status_label": label,
+            "verification_status": row.verification_status.value if row else None,
+            "routing_status": row.routing_status.value if row else None,
+            "ssl_status": row.ssl_status.value if row else None,
+            "is_active": bool(row.is_active) if row else False,
+            "is_primary": bool(row.is_primary) if row else False,
+        }
+    return out
+
+
+def white_label_of(institute: Institute | None, *, for_managed_student: bool = False) -> dict | None:
+    """Public campus brand. Students and institute staff receive this on the session.
+
+    Managed seat students always get an enabled brand (institute name + logo) so the
+    candidate app is white-labelled automatically; institute staff still respect the
+    white_label_enabled toggle.
+    """
+    if institute is None:
+        return None
+    settings = {**DEFAULT_SETTINGS, **(institute.settings or {})}
+    enabled = bool(settings.get("white_label_enabled")) or for_managed_student
+    stored_name = _normalize_brand_name(settings.get("brand_name"))
+    logo = str(settings.get("logo_url") or "")
+    return {
+        "enabled": enabled,
+        "brand_name": (stored_name or institute.name) if enabled else stored_name,
+        "logo_url": logo,
+        # Seat students always hide ApplyXAI chrome; staff keep their toggle.
+        "hide_platform_name": True if for_managed_student else bool(settings.get("hide_platform_name")),
+        "support_email": str(settings.get("support_email") or ""),
+    }
+
+
+def site_layout_of(institute: Institute | None) -> str:
+    if institute is None:
+        return "classic"
+    layout = str((institute.settings or {}).get("site_layout") or "classic")
+    return layout if layout in SITE_LAYOUTS else "classic"
+
+
+def frontend_theme_of(institute: Institute | None) -> str | None:
+    if institute is None:
+        return None
+    theme = str((institute.settings or {}).get("frontend_theme") or "ocean")
+    return theme if theme in FRONTEND_THEMES else "ocean"
+
+
+def _normalize_custom_domain(raw: object) -> str:
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    from backend.app.services.domain_names import normalize_hostname
+
+    parsed = normalize_hostname(text)
+    if parsed.domain_type == DomainType.PLATFORM_SUBDOMAIN:
+        raise AppError(
+            "NOT_CUSTOM_DOMAIN",
+            "Enter a domain your campus owns. ApplyXAI assigns platform subdomains.",
+            422,
+        )
+    return parsed.hostname
+
+
+def _normalize_custom_subdomain(raw: object) -> str:
+    """A name under a domain the campus owns, such as students.college.edu.in."""
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    from backend.app.services.domain_names import normalize_hostname
+
+    parsed = normalize_hostname(text)
+    if parsed.domain_type == DomainType.PLATFORM_SUBDOMAIN:
+        raise AppError(
+            "NOT_CUSTOM_DOMAIN",
+            "Enter a subdomain of a domain your campus owns. ApplyXAI assigns platform subdomains.",
+            422,
+        )
+    if parsed.domain_type != DomainType.CUSTOM_SUBDOMAIN:
+        raise AppError(
+            "NOT_CUSTOM_SUBDOMAIN",
+            "A custom subdomain has a prefix, such as students.college.edu.in. Use Custom domain for college.edu.in.",
+            422,
+        )
+    return parsed.hostname
+
+
+def _request_custom_domain(db: Session, institute: Institute, actor: User, hostname: str) -> None:
+    existing = db.scalar(
+        select(InstituteDomain).where(
+            InstituteDomain.hostname == hostname,
+            InstituteDomain.released_at.is_(None),
+        )
+    )
+    if existing is not None:
+        if existing.institute_id != institute.id:
+            raise AppError("HOSTNAME_RESERVED", "This hostname is already reserved.", 409)
+        return
+    from backend.app.services import domain_service
+
+    domain_service.register_domain(db, actor, institute.id, hostname)
+
+
+def save_settings(db: Session, institute: Institute, body: dict, actor: User | None = None) -> Institute:
+    previous_domain = str((institute.settings or {}).get("custom_domain") or "")
+    previous_subdomain = str((institute.settings or {}).get("custom_subdomain") or "")
     current = {**DEFAULT_SETTINGS, **(institute.settings or {})}
     if "timezone" in body and body["timezone"]:
         current["timezone"] = str(body["timezone"])[:64]
@@ -923,9 +1896,203 @@ def save_settings(db: Session, institute: Institute, body: dict) -> Institute:
         current["invite_expiry_days"] = max(1, min(30, int(body["invite_expiry_days"])))
     if "invite_note" in body:
         current["invite_note"] = str(body["invite_note"] or "")[:500]
+    if "frontend_theme" in body and body["frontend_theme"]:
+        theme = str(body["frontend_theme"])
+        if theme not in FRONTEND_THEMES:
+            raise AppError("THEME_UNKNOWN", "Choose one of the campus themes.", 422)
+        current["frontend_theme"] = theme
+    if "site_layout" in body and body["site_layout"]:
+        layout = str(body["site_layout"])
+        if layout not in SITE_LAYOUTS:
+            raise AppError("LAYOUT_UNKNOWN", "Choose one of the home page layouts.", 422)
+        current["site_layout"] = layout
+    if "custom_domain" in body:
+        current["custom_domain"] = _normalize_custom_domain(body.get("custom_domain"))
+    if "custom_subdomain" in body:
+        current["custom_subdomain"] = _normalize_custom_subdomain(body.get("custom_subdomain"))
+    if "white_label_enabled" in body:
+        current["white_label_enabled"] = bool(body["white_label_enabled"])
+    if "brand_name" in body:
+        current["brand_name"] = _normalize_brand_name(body.get("brand_name"))
+    if "logo_url" in body:
+        previous_logo = str(current.get("logo_url") or "")
+        current["logo_url"] = _normalize_logo_url(body.get("logo_url"), institute.id)
+        if previous_logo and previous_logo != current["logo_url"] \
+                and institute_logo_service.is_own_upload_url(institute.id, previous_logo) \
+                and not institute_logo_service.is_own_upload_url(institute.id, current["logo_url"]):
+            institute_logo_service.delete_logo(institute)  # the uploaded file is no longer used
+    if "site_seo_title" in body:
+        current["site_seo_title"] = _normalize_site_text(body.get("site_seo_title"), SITE_SEO_TITLE_MAX)
+    if "site_headline" in body:
+        current["site_headline"] = _normalize_site_text(body.get("site_headline"), SITE_HEADLINE_MAX)
+    if "site_tagline" in body:
+        current["site_tagline"] = _normalize_site_text(body.get("site_tagline"), SITE_TAGLINE_MAX)
+    if "site_cta_label" in body:
+        current["site_cta_label"] = _normalize_site_text(body.get("site_cta_label"), SITE_CTA_LABEL_MAX)
+    if "site_cta_url" in body:
+        current["site_cta_url"] = _normalize_cta_url(body.get("site_cta_url"))
+    for key, limit in SITE_PAGE_TEXT_LIMITS.items():
+        if key in body:
+            current[key] = _normalize_site_text(body.get(key), limit)
+    if "site_banner_url" in body:
+        previous_banner = str(current.get("site_banner_url") or "")
+        current["site_banner_url"] = _normalize_banner_url(body.get("site_banner_url"), institute.id)
+        if previous_banner and previous_banner != current["site_banner_url"] \
+                and institute_logo_service.is_own_upload_url(institute.id, previous_banner, "banner") \
+                and not institute_logo_service.is_own_upload_url(institute.id, current["site_banner_url"], "banner"):
+            institute_logo_service.delete_image(institute, "banner")
+    if "hide_platform_name" in body:
+        current["hide_platform_name"] = bool(body["hide_platform_name"])
+    if "support_email" in body:
+        current["support_email"] = _normalize_support_email(body.get("support_email"))
+    if "smtp_enabled" in body:
+        current["smtp_enabled"] = bool(body["smtp_enabled"])
+    if "smtp_host" in body:
+        current["smtp_host"] = _normalize_smtp_host(body.get("smtp_host"))
+    if "smtp_port" in body and body["smtp_port"] is not None:
+        current["smtp_port"] = max(1, min(65535, int(body["smtp_port"])))
+    if "smtp_username" in body:
+        current["smtp_username"] = str(body.get("smtp_username") or "").strip()[:320]
+    if "smtp_from_address" in body:
+        current["smtp_from_address"] = _normalize_smtp_from(body.get("smtp_from_address"))
+    if body.get("smtp_password"):
+        from backend.app.services.platform_settings_service import encrypt_secret
+
+        current["smtp_password_encrypted"] = encrypt_secret(str(body["smtp_password"]))
     institute.settings = current
     db.flush()
+    for requested, previous in ((current["custom_domain"], previous_domain),
+                                (current["custom_subdomain"], previous_subdomain)):
+        if actor is not None and requested and requested != previous:
+            _request_custom_domain(db, institute, actor, requested)
     return institute
+
+
+def placement_report(db: Session, institute: Institute) -> dict:
+    """Placement pipeline for active campus students, from their applications.
+
+    ApplyXAI tracks applications submitted on a student's behalf; it does not
+    record employer offers or hires, so nothing here claims a student was
+    placed. Every count comes from ``applications`` joined to ``jobs`` for
+    students with an active assignment at this institute.
+    """
+    assignments = db.scalars(
+        select(InstituteAssignment).where(
+            InstituteAssignment.institute_id == institute.id,
+            InstituteAssignment.status.in_((AssignmentStatus.ACTIVE, AssignmentStatus.PENDING_CANDIDATE_ACCEPTANCE)),
+            InstituteAssignment.student_user_id.is_not(None),
+        ).order_by(InstituteAssignment.created_at.asc())
+    ).all()
+    # One row per student account, in assignment order.
+    seen: set = set()
+    unique_assignments = []
+    for row in assignments:
+        if row.student_user_id in seen:
+            continue
+        seen.add(row.student_user_id)
+        unique_assignments.append(row)
+    user_ids = [row.student_user_id for row in unique_assignments]
+    activity = student_activity(db, institute.id)
+
+    by_status = {s.value: 0 for s in ApplicationStatus}
+    per_user: dict = {uid: {s.value: 0 for s in ApplicationStatus} for uid in user_ids}
+    if user_ids:
+        for user_id, status, n in db.execute(
+            select(Application.user_id, Application.status, func.count())
+            .where(Application.user_id.in_(user_ids))
+            .group_by(Application.user_id, Application.status)
+        ):
+            key = status.value if hasattr(status, "value") else status
+            by_status[key] = n
+            per_user[user_id][key] = n
+
+    # Auto-apply pipeline: queued/running are in-flight auto-applies, mail-apply is separate.
+    try:
+        from backend.app.models import ApplicationEmailLog as _MailLog
+        mail_by_user = {}
+        if user_ids:
+            for uid, n in db.execute(select(_MailLog.candidate_user_id, func.count()).where(_MailLog.candidate_user_id.in_(user_ids), _MailLog.status.in_(("sent", "queued"))).group_by(_MailLog.candidate_user_id)).all():
+                mail_by_user[uid] = n
+    except Exception:
+        mail_by_user = {}
+    students = []
+    for row in unique_assignments:
+        counts = per_user.get(row.student_user_id, {})
+        applied = counts.get(ApplicationStatus.APPLIED.value, 0) + counts.get(ApplicationStatus.QUEUED.value, 0) + counts.get(ApplicationStatus.RUNNING.value, 0) + mail_by_user.get(row.student_user_id, 0)
+        failed = counts.get(ApplicationStatus.FAILED.value, 0)
+        searched = sum(counts.values()) + mail_by_user.get(row.student_user_id, 0)
+        out = assignment_out(row, db)
+        students.append({
+            "assignment_id": str(row.id),
+            "student_user_id": str(row.student_user_id),
+            "name": out.get("candidate_name") or row.candidate_email,
+            "email": row.candidate_email,
+            "searched": searched,
+            "applied": applied,
+            "failed": failed,
+            "skipped": counts.get(ApplicationStatus.SKIPPED.value, 0),
+            "external": counts.get(ApplicationStatus.EXTERNAL.value, 0),
+            "success_rate": round(applied / (applied + failed), 4) if applied + failed else None,
+        })
+    students.sort(key=lambda s: (-s["applied"], -s["searched"], s["name"].lower()))
+
+    top_companies = []
+    if user_ids:
+        for company, applied, distinct_students in db.execute(
+            select(Job.company, func.count(), func.count(func.distinct(Application.user_id)))
+            .join(Application, Application.job_id == Job.id)
+            .where(
+                Application.user_id.in_(user_ids),
+                Application.status == ApplicationStatus.APPLIED,
+                Job.company != "",
+            )
+            .group_by(Job.company)
+            .order_by(func.count().desc(), Job.company.asc())
+            .limit(10)
+        ):
+            top_companies.append({"company": company, "applied": applied, "students": distinct_students})
+
+    recent_applications = []
+    if user_ids:
+        rows = db.execute(
+            select(Application, Job)
+            .join(Job, Job.id == Application.job_id)
+            .where(Application.user_id.in_(user_ids))
+            .order_by(Application.updated_at.desc(), Application.id.desc())
+            .limit(10)
+        ).all()
+        names = {row.student_user_id: assignment_out(row, db).get("candidate_name") or row.candidate_email
+                 for row in unique_assignments}
+        emails = {row.student_user_id: row.candidate_email for row in unique_assignments}
+        for application, job in rows:
+            recent_applications.append({
+                "id": str(application.id),
+                "student_name": names.get(application.user_id) or "",
+                "student_email": emails.get(application.user_id) or "",
+                "job_title": job.title,
+                "company": job.company,
+                "status": application.status.value if hasattr(application.status, "value") else application.status,
+                "applied_at": _iso(application.applied_at),
+                "updated_at": _iso(application.updated_at),
+            })
+
+    applied = by_status[ApplicationStatus.APPLIED.value] + by_status.get("queued", 0) + by_status.get("running", 0) + sum(mail_by_user.values())
+    return {
+        "students": len(unique_assignments),
+        "students_with_applications": sum(1 for s in students if s["searched"] > 0),
+        "students_applied": sum(1 for s in students if s["applied"] > 0),
+        "applications_by_status": by_status,
+        "searched": activity["searched"],
+        "applied": applied,
+        "failed": by_status[ApplicationStatus.FAILED.value],
+        "skipped": by_status[ApplicationStatus.SKIPPED.value],
+        "success_rate": activity["success_rate"],
+        "average_applications_per_student": round(applied / len(unique_assignments), 2) if unique_assignments else 0,
+        "daily": activity["daily"],
+        "top_companies": top_companies,
+        "per_student": students,
+        "recent_applications": recent_applications,
+    }
 
 
 def reports(db: Session, institute: Institute) -> dict:
@@ -935,7 +2102,257 @@ def reports(db: Session, institute: Institute) -> dict:
         .group_by(InstituteAssignment.status)
     ):
         by_status[status.value if hasattr(status, "value") else status] = n
-    return {"seats": seat_counts(db, institute.id), "assignments_by_status": by_status}
+    return {
+        "seats": seat_counts(db, institute.id),
+        "assignments_by_status": by_status,
+        "placement": placement_report(db, institute),
+    }
+
+
+_ENQUIRY_STOPWORDS = frozenset({
+    "a", "an", "and", "for", "in", "of", "on", "or", "the", "to", "with", "year", "years",
+    "job", "jobs", "role", "roles", "profile", "opening", "openings", "candidate", "student",
+})
+
+
+def _enquiry_tokens(query: str) -> list[str]:
+    raw = re.findall(r"[A-Za-z0-9+#.]{2,}", (query or "").lower())
+    tokens = [t for t in raw if t not in _ENQUIRY_STOPWORDS]
+    # Keep order, drop duplicates.
+    seen: set[str] = set()
+    out: list[str] = []
+    for token in tokens:
+        if token not in seen:
+            seen.add(token)
+            out.append(token)
+    return out[:12]
+
+
+def _institute_student_ids(db: Session, institute: Institute) -> list:
+    """All campus students who ever had an assignment (including released)."""
+    rows = db.scalars(
+        select(InstituteAssignment.student_user_id).where(
+            InstituteAssignment.institute_id == institute.id,
+            InstituteAssignment.student_user_id.is_not(None),
+        )
+    ).all()
+    seen: set = set()
+    out = []
+    for uid in rows:
+        if uid in seen:
+            continue
+        seen.add(uid)
+        out.append(uid)
+    return out
+
+
+def _salary_package(amount: int | None, currency: str) -> dict | None:
+    if amount is None or amount <= 0:
+        return None
+    cur = (currency or "INR").upper() or "INR"
+    # Job salaries are stored as whole currency units (not paise/cents).
+    label = f"{cur} {amount:,}"
+    if cur == "INR" and amount >= 100_000:
+        lpa = amount / 100_000
+        label = f"₹{lpa:.1f} LPA".replace(".0 LPA", " LPA")
+    return {"amount": amount, "currency": cur, "label": label}
+
+
+def enquiry_market_search(db: Session, institute: Institute, query: str) -> dict:
+    """Campus enquiry helper: market signal from past student job searches/applications.
+
+    Institutes type a profile like \"java fresher 2026\" and see how many matching jobs
+    campus students already found, how many applications went out, top companies, and
+    the highest package seen on those roles. This is historical campus data — not a live board scrape.
+    """
+    q = (query or "").strip()
+    if len(q) < 2:
+        raise AppError("VALIDATION", "Enter a role or skill to search, for example “Java fresher 2026”.", 422)
+    if len(q) > 160:
+        raise AppError("VALIDATION", "Keep the enquiry under 160 characters.", 422)
+    tokens = _enquiry_tokens(q)
+    if not tokens:
+        raise AppError("VALIDATION", "Enter a clearer role or skill to search.", 422)
+
+    user_ids = _institute_student_ids(db, institute)
+    empty = {
+        "query": q,
+        "tokens": tokens,
+        "students_searched": len(user_ids),
+        "jobs_available": 0,
+        "applications_submitted": 0,
+        "students_applied": 0,
+        "max_package": None,
+        "salary_samples": 0,
+        "top_companies": [],
+        "top_titles": [],
+        "sample_jobs": [],
+        "recorded_placements": [],
+        "note": "No campus students yet. Add students and run job searches to build this market view.",
+    }
+    if not user_ids:
+        return empty
+
+    # Jobs campus students already touched (applications or match scores).
+    app_job_ids = {
+        jid for (jid,) in db.execute(
+            select(Application.job_id).where(Application.user_id.in_(user_ids)).distinct()
+        ).all()
+    }
+    match_job_ids = {
+        jid for (jid,) in db.execute(
+            select(JobMatch.job_id).where(JobMatch.user_id.in_(user_ids)).distinct()
+        ).all()
+    }
+    known_ids = app_job_ids | match_job_ids
+    if not known_ids:
+        return {
+            **empty,
+            "note": "Campus students have not searched or applied yet. Run searches first, then try this enquiry again.",
+        }
+
+    token_filters = []
+    for t in tokens:
+        like = f"%{t}%"
+        token_filters.append(
+            or_(
+                Job.title.ilike(like),
+                Job.company.ilike(like),
+                Job.description.ilike(like),
+                cast(Job.required_skills, String).ilike(like),
+            )
+        )
+    matched_jobs = db.scalars(
+        select(Job).where(Job.id.in_(known_ids), or_(*token_filters)).order_by(Job.updated_at.desc()).limit(300)
+    ).all()
+    matched_ids = [job.id for job in matched_jobs]
+
+    applications_submitted = 0
+    students_applied = 0
+    if matched_ids:
+        applications_submitted = db.scalar(
+            select(func.count()).select_from(Application).where(
+                Application.user_id.in_(user_ids),
+                Application.job_id.in_(matched_ids),
+                Application.status == ApplicationStatus.APPLIED,
+            )
+        ) or 0
+        students_applied = db.scalar(
+            select(func.count(func.distinct(Application.user_id))).where(
+                Application.user_id.in_(user_ids),
+                Application.job_id.in_(matched_ids),
+                Application.status == ApplicationStatus.APPLIED,
+            )
+        ) or 0
+
+    company_counts: dict[str, dict] = {}
+    title_counts: dict[str, int] = {}
+    max_package = None
+    salary_samples = 0
+    for job in matched_jobs:
+        company = (job.company or "").strip() or "Unknown company"
+        bucket = company_counts.setdefault(company, {"company": company, "jobs": 0, "applied": 0})
+        bucket["jobs"] += 1
+        title = (job.title or "").strip()
+        if title:
+            title_counts[title] = title_counts.get(title, 0) + 1
+        pkg = _salary_package(job.salary_max or job.salary_min, job.salary_currency or "INR")
+        if pkg:
+            salary_samples += 1
+            if max_package is None or pkg["amount"] > max_package["amount"]:
+                max_package = pkg
+
+    applied_by_company = {}
+    if matched_ids:
+        for company, n in db.execute(
+            select(Job.company, func.count())
+            .join(Application, Application.job_id == Job.id)
+            .where(
+                Application.user_id.in_(user_ids),
+                Application.job_id.in_(matched_ids),
+                Application.status == ApplicationStatus.APPLIED,
+                Job.company != "",
+            )
+            .group_by(Job.company)
+        ).all():
+            applied_by_company[(company or "").strip()] = n
+    for company, bucket in company_counts.items():
+        bucket["applied"] = applied_by_company.get(company, 0)
+
+    top_companies = sorted(company_counts.values(), key=lambda row: (-row["jobs"], -row["applied"], row["company"].lower()))[:8]
+    top_titles = [
+        {"title": title, "jobs": count}
+        for title, count in sorted(title_counts.items(), key=lambda item: (-item[1], item[0].lower()))[:8]
+    ]
+
+    # Per matched job: how many campus applications / discoveries.
+    app_stats = {}
+    if matched_ids:
+        for jid, touched, applied in db.execute(
+            select(
+                Application.job_id,
+                func.count(),
+                func.coalesce(func.sum(case((Application.status == ApplicationStatus.APPLIED, 1), else_=0)), 0),
+            )
+            .where(Application.user_id.in_(user_ids), Application.job_id.in_(matched_ids))
+            .group_by(Application.job_id)
+        ).all():
+            app_stats[jid] = {"touched": touched, "applied": applied}
+
+    sample_jobs = []
+    for job in matched_jobs[:12]:
+        stats = app_stats.get(job.id, {"touched": 0, "applied": 0})
+        pkg = _salary_package(job.salary_max or job.salary_min, job.salary_currency or "INR")
+        sample_jobs.append({
+            "id": str(job.id),
+            "title": job.title,
+            "company": job.company or "",
+            "platform": job.platform or "",
+            "location": ", ".join(part for part in (job.city, job.country, job.location) if part) or "",
+            "package": pkg,
+            "students_touched": int(stats["touched"] or 0),
+            "applications_submitted": int(stats["applied"] or 0),
+        })
+
+    settings = institute.settings if isinstance(institute.settings, dict) else {}
+    recorded = []
+    hay = " ".join(tokens)
+    for index in (1, 2, 3):
+        role = str(settings.get(f"site_placement_{index}_role") or "").strip()
+        company = str(settings.get(f"site_placement_{index}_company") or "").strip()
+        student = str(settings.get(f"site_placement_{index}_student") or "").strip()
+        year = str(settings.get(f"site_placement_{index}_year") or "").strip()
+        if not (role or company):
+            continue
+        blob = f"{role} {company} {student} {year}".lower()
+        if any(token in blob for token in tokens) or not hay:
+            recorded.append({"role": role, "company": company, "student": student, "year": year})
+
+    note = (
+        "Figures come from jobs campus students already searched or applied to. "
+        "They are not a live scrape of every board."
+    )
+    if not matched_jobs:
+        note = (
+            f"No past campus jobs matched “{q}”. Try a broader skill or title, "
+            "or run more student job searches first."
+        )
+
+    return {
+        "query": q,
+        "tokens": tokens,
+        "students_searched": len(user_ids),
+        "jobs_available": len(matched_jobs),
+        "applications_submitted": applications_submitted,
+        "students_applied": students_applied,
+        "max_package": max_package,
+        "salary_samples": salary_samples,
+        "top_companies": top_companies,
+        "top_titles": top_titles,
+        "sample_jobs": sample_jobs,
+        "recorded_placements": recorded,
+        "note": note,
+    }
 
 
 def grant_plan(db: Session, institute: Institute, plan_code: str, months: int) -> Subscription:
@@ -999,6 +2416,205 @@ def admin_user(db: Session, institute: Institute) -> User | None:
     return db.get(User, member.user_id) if member else None
 
 
+def _safe_public_logo(raw: object) -> str:
+    logo = str(raw or "").strip()
+    if logo.startswith("/api/institute/logo/") or logo.startswith("https://"):
+        return logo
+    return ""
+
+
+def campus_login_brand(institute: Institute | None) -> dict | None:
+    """Training-center identity for candidate login: name, logo, theme, hide ApplyXAI chrome."""
+    if institute is None or institute.status == InstituteStatus.CLOSED:
+        return None
+    brand = white_label_of(institute, for_managed_student=True) or {}
+    stored = {**DEFAULT_SETTINGS, **(institute.settings or {})}
+    logo = _safe_public_logo(brand.get("logo_url") or stored.get("logo_url"))
+    name = str(brand.get("brand_name") or institute.name or "").strip() or institute.name
+    return {
+        "display_name": name,
+        "logo_url": logo,
+        "theme": frontend_theme_of(institute) or "ocean",
+        "support_email": str(brand.get("support_email") or "").strip(),
+        "hide_platform_name": True,
+        "institute_type": institute.institute_type or "",
+    }
+
+
+def campus_login_brand_for_email(db: Session, raw_email: str) -> dict | None:
+    """Public login brand when the email belongs to an open campus seat. None when unknown."""
+    from backend.app.services.auth_service import normalize_email
+
+    email = normalize_email(raw_email or "")
+    if not email or "@" not in email:
+        return None
+    assignment = db.scalar(
+        select(InstituteAssignment)
+        .where(
+            InstituteAssignment.candidate_email == email,
+            InstituteAssignment.status.in_((*OPEN_ASSIGNMENT_STATUSES, AssignmentStatus.SUSPENDED)),
+        )
+        .order_by(InstituteAssignment.created_at.desc())
+    )
+    if assignment is None:
+        return None
+    institute = db.get(Institute, assignment.institute_id)
+    brand = campus_login_brand(institute)
+    if brand is None:
+        return None
+    hostname = ""
+    if institute is not None:
+        for slot in campus_domains(db, institute).values():
+            if isinstance(slot, dict) and slot.get("hostname"):
+                hostname = str(slot["hostname"])
+                break
+    brand["hostname"] = hostname
+    return brand
+
+
+def public_campus(db: Session, raw_host: str) -> dict:
+    """Brochure for the institute on this hostname. No seats, billing, or settings blob."""
+    from backend.app.core.config import settings as app_settings
+    from backend.app.services.hostname_resolver import (
+        DATABASE_FAILURE,
+        INSTITUTE_INACTIVE,
+        NOT_SERVING,
+        SERVING,
+        UNVERIFIED,
+        resolve_hostname,
+    )
+
+    resolution = resolve_hostname(db, raw_host or "", app_settings)
+    if resolution.outcome == DATABASE_FAILURE:
+        raise AppError("UNAVAILABLE", "This campus site is temporarily unavailable.", 503)
+    visible = {SERVING, NOT_SERVING, UNVERIFIED, INSTITUTE_INACTIVE}
+    if resolution.outcome not in visible or not resolution.institute_id:
+        raise AppError("NOT_FOUND", "This address is not a campus.", 404)
+    institute = db.get(Institute, uuid.UUID(resolution.institute_id))
+    if institute is None or institute.status == InstituteStatus.CLOSED:
+        raise AppError("NOT_FOUND", "This address is not a campus.", 404)
+    brand = white_label_of(institute) or {}
+    enabled = bool(brand.get("enabled"))
+    brand_name = str(brand.get("brand_name") or "").strip()
+    # Campus hosts always show the training-center logo when one is configured.
+    login = campus_login_brand(institute) or {}
+    logo = _safe_public_logo(brand.get("logo_url")) or str(login.get("logo_url") or "")
+    stored = {**DEFAULT_SETTINGS, **(institute.settings or {})}
+    banner = str(stored.get("site_banner_url") or "").strip()
+    if not (banner.startswith("/api/institute/banner/") or banner.startswith("https://")):
+        banner = ""
+    cta_label = str(stored.get("site_cta_label") or "").strip()
+    cta_url = str(stored.get("site_cta_url") or "").strip()
+    return {
+        "seo_title": str(stored.get("site_seo_title") or "").strip(),
+        "headline": str(stored.get("site_headline") or "").strip(),
+        "tagline": str(stored.get("site_tagline") or "").strip(),
+        "banner_url": banner,
+        "cta_label": cta_label,
+        "cta_url": cta_url if cta_label else "",
+        "highlights_title": str(stored.get("site_highlights_title") or "").strip(),
+        "highlights": [
+            {"title": str(stored.get(f"site_highlight_{n}_title") or "").strip(),
+             "body": str(stored.get(f"site_highlight_{n}_body") or "").strip()}
+            for n in (1, 2, 3)
+        ],
+        "advantages_title": str(stored.get("site_advantages_title") or "").strip(),
+        "advantages": [
+            {"title": str(stored.get(f"site_advantage_{n}_title") or "").strip(),
+             "body": str(stored.get(f"site_advantage_{n}_body") or "").strip()}
+            for n in (1, 2, 3)
+        ],
+        "placements_title": str(stored.get("site_placements_title") or "").strip(),
+        "placements": [
+            {
+                "role": str(stored.get(f"site_placement_{n}_role") or "").strip(),
+                "company": str(stored.get(f"site_placement_{n}_company") or "").strip(),
+                "student": str(stored.get(f"site_placement_{n}_student") or "").strip(),
+                "year": str(stored.get(f"site_placement_{n}_year") or "").strip(),
+            }
+            for n in (1, 2, 3)
+        ],
+        "reviews_title": str(stored.get("site_reviews_title") or "").strip(),
+        "reviews": [
+            {
+                "quote": str(stored.get(f"site_review_{n}_quote") or "").strip(),
+                "name": str(stored.get(f"site_review_{n}_name") or "").strip(),
+                "detail": str(stored.get(f"site_review_{n}_detail") or "").strip(),
+            }
+            for n in (1, 2, 3)
+        ],
+        "steps_title": str(stored.get("site_steps_title") or "").strip(),
+        "steps": [str(stored.get(f"site_step_{n}") or "").strip() for n in (1, 2, 3)],
+        "contact_title": str(stored.get("site_contact_title") or "").strip(),
+        "contact_note": str(stored.get("site_contact_note") or "").strip(),
+        "copyright": str(stored.get("site_copyright") or "").strip(),
+        "name": institute.name,
+        "display_name": brand_name if enabled and brand_name else institute.name,
+        "institute_type": institute.institute_type,
+        "status": institute.status.value,
+        "hostname": resolution.hostname or "",
+        "theme": frontend_theme_of(institute) or "ocean",
+        "layout": site_layout_of(institute),
+        "logo_url": logo,
+        "support_email": str(brand.get("support_email") or login.get("support_email") or "").strip(),
+        "phone": (institute.phone or "").strip(),
+        "hide_platform_name": True if login else bool(brand.get("hide_platform_name")),
+        "setup_pending": institute.status == InstituteStatus.PENDING,
+        "suspended": institute.status == InstituteStatus.SUSPENDED,
+        "login_brand": login,
+    }
+
+
+_CAMPUS_LOGIN_STATUSES = (
+    AssignmentStatus.INVITED, AssignmentStatus.PENDING_CANDIDATE_ACCEPTANCE,
+    AssignmentStatus.ACTIVE, AssignmentStatus.SUSPENDED,
+)
+
+
+def campus_login_guard(db: Session, raw_host: str, user: User) -> None:
+    """On a campus address, only that campus's staff, students and invited emails may sign in.
+
+    The platform site and unknown hosts are not restricted here. Platform admins can always sign in.
+    """
+    from backend.app.core.config import settings as app_settings
+    from backend.app.services.hostname_resolver import (
+        INSTITUTE_INACTIVE, NOT_SERVING, SERVING, UNVERIFIED, resolve_hostname,
+    )
+
+    resolution = resolve_hostname(db, raw_host or "", app_settings)
+    if resolution.outcome not in {SERVING, NOT_SERVING, UNVERIFIED, INSTITUTE_INACTIVE} or not resolution.institute_id:
+        return
+    if user.is_admin:
+        return
+    institute_id = uuid.UUID(resolution.institute_id)
+    institute = db.get(Institute, institute_id)
+    if institute is None:
+        return
+    if institute.claimed_by_user_id == user.id:
+        return
+    member = db.scalar(select(InstituteMember.id).where(
+        InstituteMember.institute_id == institute_id,
+        InstituteMember.user_id == user.id,
+        InstituteMember.status == "active",
+    ))
+    if member is not None:
+        return
+    assignment = db.scalar(select(InstituteAssignment.id).where(
+        InstituteAssignment.institute_id == institute_id,
+        InstituteAssignment.status.in_(_CAMPUS_LOGIN_STATUSES),
+        or_(InstituteAssignment.student_user_id == user.id,
+            func.lower(InstituteAssignment.candidate_email) == (user.email or "").strip().lower()),
+    ))
+    if assignment is not None:
+        return
+    raise AppError(
+        "CAMPUS_ACCESS_DENIED",
+        f"This account is not part of {institute.name}. Ask the campus for an invitation, "
+        "or sign in on the main ApplyXAI site.",
+        403,
+    )
+
+
 def active_assignment_for_user(db: Session, user_id: uuid.UUID) -> InstituteAssignment | None:
     now = _now()
     return db.scalar(
@@ -1014,3 +2630,38 @@ def active_assignment_for_user(db: Session, user_id: uuid.UUID) -> InstituteAssi
         )
         .order_by(InstituteAssignment.accepted_at.desc())
     )
+
+
+def _payment_ids(institute_id: uuid.UUID):
+    return (select(Payment.id).join(Subscription, Payment.subscription_id == Subscription.id)
+            .where(Subscription.institute_id == institute_id))
+
+
+def list_payments(db: Session, institute: Institute, params) -> dict:
+    from backend.app.core.pagination import paginate, page_response
+    from backend.app.services import billing_service
+
+    stmt = (select(Payment).join(Subscription, Payment.subscription_id == Subscription.id)
+            .where(Subscription.institute_id == institute.id).order_by(Payment.created_at.desc(), Payment.id))
+    rows, total = paginate(db, stmt, params)
+    return page_response([billing_service.payment_out(p) for p in rows], total, params)
+
+
+def list_invoices(db: Session, institute: Institute, params) -> dict:
+    from backend.app.core.pagination import paginate, page_response
+    from backend.app.models import TaxInvoice
+    from backend.app.services import gst_service
+
+    stmt = (select(TaxInvoice).where(TaxInvoice.payment_id.in_(_payment_ids(institute.id)))
+            .order_by(TaxInvoice.created_at.desc()))
+    rows, total = paginate(db, stmt, params)
+    return page_response([gst_service.tax_invoice_out(r) for r in rows], total, params)
+
+
+def get_invoice(db: Session, institute: Institute, invoice_id: uuid.UUID):
+    from backend.app.models import TaxInvoice
+
+    row = db.scalar(select(TaxInvoice).where(TaxInvoice.id == invoice_id, TaxInvoice.payment_id.in_(_payment_ids(institute.id))))
+    if row is None:
+        raise AppError("NOT_FOUND", "Invoice not found.", 404)
+    return row

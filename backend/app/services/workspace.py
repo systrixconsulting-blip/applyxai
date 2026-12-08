@@ -73,6 +73,7 @@ def user_payload(db: Session, user: User) -> dict:
 
     base = UserOut.model_validate(user).model_dump(mode="json")
     ws = workspace_for(db, user)
+    institute_uuid = ws["institute_id"]
     if ws["institute_id"] is not None:
         ws["institute_id"] = str(ws["institute_id"])
     if ws["partner_id"] is not None:
@@ -85,11 +86,20 @@ def user_payload(db: Session, user: User) -> dict:
             base["staff_role"] = member.role.value
             base["staff_permissions"] = sorted(staff_service.effective_permissions(member))
     # Campus seat students keep workspace "app" but personal billing is institute-managed.
+    theme_institute = None
     if ws["workspace"] == "app":
         campus = institute_service.managed_institute_for_user(db, user.id)
         base["institute_managed"] = campus is not None
         base["institute_name"] = campus.name if campus is not None else None
+        theme_institute = campus
     else:
         base["institute_managed"] = False
         base["institute_name"] = None
+        if ws["workspace"] == "institute" and institute_uuid is not None:
+            theme_institute = db.get(Institute, institute_uuid)
+    base["frontend_theme"] = institute_service.frontend_theme_of(theme_institute)
+    managed = bool(base.get("institute_managed"))
+    base["white_label"] = institute_service.white_label_of(
+        theme_institute, for_managed_student=managed and ws["workspace"] == "app",
+    )
     return base

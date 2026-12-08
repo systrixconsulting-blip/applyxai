@@ -8,7 +8,8 @@ class SupportMessageIn(BaseModel):
 
 
 class LiveInterviewStartIn(BaseModel):
-    token: str = Field(min_length=8, max_length=16)
+    """Token is optional: plans include unlimited live interviews, so the API can issue one."""
+    token: str = Field(default="", max_length=16)
     application_id: uuid.UUID | None = None
 
 

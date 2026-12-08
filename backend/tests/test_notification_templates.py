@@ -94,7 +94,7 @@ def test_user_email_opt_out_blocks_email_only(db, monkeypatch):
             sent.append(email)
 
     monkeypatch.setattr("backend.app.services.notification_service.smtp_configured", lambda _db: True)
-    monkeypatch.setattr("backend.app.services.notification_service.get_email_sender", lambda _db: FakeSender())
+    monkeypatch.setattr("backend.app.services.notification_service.get_email_sender", lambda _db, _institute=None: FakeSender())
 
     notification_service.notify_event(
         db, user.id, "run_finished", link="/automation", variables={"title": "Done", "message": "ok"},

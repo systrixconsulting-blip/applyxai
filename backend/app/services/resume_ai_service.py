@@ -16,8 +16,9 @@ from sqlalchemy.orm import Session
 from backend.app.core.errors import AppError
 from backend.app.models import ApplicationPreferences, Resume, SearchConfig, User, UserProfile
 from backend.app.services import application_service, preferences_service, resume_service, resume_text_service
-from backend.app.services.ai_service import AiTask, ai_available, complete
+from backend.app.services.ai_service import AiTask, ai_available, complete, embed, last_call
 from backend.app.services.engine_fields import APPLICATION_FIELDS, validate_value
+from backend.app.services.platform_settings_service import get_effective_ai
 from backend.app.services.resume_templates import get_template, preferred_template_for_user
 
 _GATE_MIN = 60
@@ -38,6 +39,118 @@ def match_score(master_skills: list[str], resume_text: str, job_description: str
     score = int(round(100 * len(overlap) / max(len(jd_kw), 1)))
     missing = sorted(jd_kw - have)[:40]
     return min(score, 100), missing
+
+
+def _cosine(a: list[float], b: list[float]) -> float:
+    if not a or not b or len(a) != len(b):
+        return 0.0
+    dot = sum(x * y for x, y in zip(a, b))
+    na = sum(x * x for x in a) ** 0.5
+    nb = sum(y * y for y in b) ** 0.5
+    if na <= 0 or nb <= 0:
+        return 0.0
+    return max(0.0, min(1.0, dot / (na * nb)))
+
+
+def llm_resume_score(db: Session, *, resume_text: str, job_description: str, heuristic: int) -> dict | None:
+    """Optional AiTask.RESUME_SCORE assessment when resume AI is on."""
+    if not ai_available(db, feature="resume"):
+        return None
+    try:
+        raw = complete(
+            db,
+            AiTask.RESUME_SCORE,
+            system=(
+                "Score how well this resume fits the job description. "
+                "Reply JSON only: {\"score\":0-100,\"rationale\":\"one sentence\",\"gaps\":[\"...\"]}."
+            ),
+            user=(
+                f"Heuristic keyword score: {heuristic}\n\n"
+                f"JOB DESCRIPTION:\n{job_description[:6000]}\n\n"
+                f"RESUME:\n{resume_text[:8000]}"
+            ),
+            feature="resume",
+            temperature=0.1,
+            max_tokens=400,
+        )
+        start, end = raw.find("{"), raw.rfind("}")
+        if start < 0 or end <= start:
+            return None
+        data = json.loads(raw[start : end + 1])
+        score = int(data.get("score", heuristic))
+        usage = last_call()
+        return {
+            "score": max(0, min(100, score)),
+            "rationale": str(data.get("rationale") or "")[:400],
+            "gaps": [str(g) for g in (data.get("gaps") or [])[:12]],
+            "usage": {
+                "cost_usd": usage.cost_usd if usage else None,
+                "prompt_tokens": usage.prompt_tokens if usage else None,
+                "completion_tokens": usage.completion_tokens if usage else None,
+            },
+        }
+    except (AppError, json.JSONDecodeError, TypeError, ValueError):
+        return None
+
+
+def llm_resume_match(db: Session, *, resume_text: str, job_description: str) -> dict | None:
+    """Optional AiTask.RESUME_MATCH narrative when resume AI is on."""
+    if not ai_available(db, feature="resume"):
+        return None
+    try:
+        raw = complete(
+            db,
+            AiTask.RESUME_MATCH,
+            system=(
+                "Explain resume–JD match briefly. JSON only: "
+                "{\"strengths\":[\"...\"],\"risks\":[\"...\"],\"recommended_focus\":[\"...\"]}."
+            ),
+            user=f"JOB DESCRIPTION:\n{job_description[:5000]}\n\nRESUME:\n{resume_text[:7000]}",
+            feature="resume",
+            temperature=0.2,
+            max_tokens=500,
+        )
+        start, end = raw.find("{"), raw.rfind("}")
+        if start < 0 or end <= start:
+            return None
+        data = json.loads(raw[start : end + 1])
+        return {
+            "strengths": [str(x) for x in (data.get("strengths") or [])[:8]],
+            "risks": [str(x) for x in (data.get("risks") or [])[:8]],
+            "recommended_focus": [str(x) for x in (data.get("recommended_focus") or [])[:8]],
+        }
+    except (AppError, json.JSONDecodeError, TypeError, ValueError):
+        return None
+
+
+def semantic_match_score(db: Session, *, resume_text: str, job_description: str) -> dict | None:
+    """Embedding similarity via ai_service.embed (OpenAI-compatible only)."""
+    cfg = get_effective_ai(db)
+    if not cfg.feature_on("resume") or cfg.provider == "gemini":
+        return None
+    try:
+        vectors = embed(
+            db,
+            [
+                (job_description or "")[:6000],
+                (resume_text or "")[:6000],
+            ],
+            feature="resume",
+        )
+        if len(vectors) < 2:
+            return None
+        sim = _cosine(vectors[0], vectors[1])
+        usage = last_call()
+        return {
+            "similarity": round(sim, 4),
+            "score": int(round(sim * 100)),
+            "usage": {
+                "cost_usd": usage.cost_usd if usage else None,
+                "prompt_tokens": usage.prompt_tokens if usage else None,
+            },
+        }
+    except AppError:
+        return None
 
 
 def _ats_score(master_skills: list[str], resume_text: str, jd: str, patch: dict) -> int:
@@ -541,6 +654,9 @@ def preview(db: Session, user: User, *, resume_id: uuid.UUID, job_description: s
     path = resume_service.absolute_path(resume)
     text = resume_text_service.extract_text(path, resume.file_type)
     score, missing = match_score(masters, text, job_description)
+    llm_score = llm_resume_score(db, resume_text=text, job_description=job_description, heuristic=score)
+    llm_match = llm_resume_match(db, resume_text=text, job_description=job_description)
+    semantic = semantic_match_score(db, resume_text=text, job_description=job_description)
     if score < _GATE_MIN:
         return {
             "gate_passed": False,
@@ -548,6 +664,9 @@ def preview(db: Session, user: User, *, resume_id: uuid.UUID, job_description: s
             "missing_keywords": missing,
             "fit_score": None,
             "patch": None,
+            "llm_score": llm_score,
+            "llm_match": llm_match,
+            "semantic_match": semantic,
         }
     patch = _llm_tailor(db, master_skills=masters, resume_text=text, jd=job_description)
     problems = validate_tailor_patch(masters, job_description, text, patch)
@@ -565,6 +684,9 @@ def preview(db: Session, user: User, *, resume_id: uuid.UUID, job_description: s
         "fit_score": fit,
         "validation_warnings": problems,
         "patch": patch,
+        "llm_score": llm_score,
+        "llm_match": llm_match,
+        "semantic_match": semantic,
         "disclaimer": "Fit score is an internal estimate, not a guarantee of ATS or recruiter acceptance.",
     }
 

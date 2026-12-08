@@ -78,12 +78,20 @@ def _stop_driver(*, browser=None, playwright=None, manager=None) -> None:
                 logger.warning("Failed exiting Playwright context manager during cleanup", exc_info=True)
 
 
-def assert_loopback(url: str) -> str:
+def assert_loopback(url: str, *, portal=None) -> str:
     parts = urlsplit((url or "").strip())
     host = (parts.hostname or "").lower()
-    if parts.scheme != "http" or parts.username or parts.password or host not in {"127.0.0.1", "localhost"}:
-        raise AppError("DESTINATION_BLOCKED", "Only the local mock destination can be opened.", 409)
-    return url.strip()
+    # Mock loopback path (tests) stays, but central pool now allows approved hosts via allowlist.
+    if host in {"127.0.0.1", "localhost"} and parts.scheme == "http" and not parts.username and not parts.password:
+        return url.strip()
+    # Central browser: allow only approved portal/destination hosts
+    if host and host not in {"127.0.0.1", "localhost"}:
+        try:
+            from backend.app.services.browser_pool_service import allowlist_check
+            return allowlist_check(url, portal=portal)
+        except AppError:
+            raise
+    raise AppError("DESTINATION_BLOCKED", "Only the local mock destination can be opened.", 409)
 
 
 def launch() -> dict:
@@ -101,7 +109,30 @@ def launch() -> dict:
         playwright = manager.start()
         _state["manager"] = manager
         _state["playwright"] = playwright
-        browser = playwright.chromium.launch(headless=True)
+        cdp = (getattr(settings, "BROWSER_CDP_ENDPOINT", "") or "").strip()
+        if cdp:
+            # Browserless: CDP ws returns 0.0.0.0 host; use playwright ws endpoint instead
+            if "browser-pool" in cdp or ":3000" in cdp:
+                ws = cdp.rstrip("/").replace("http://", "ws://").replace("https://", "wss://") + "/playwright/chromium"
+                try:
+                    browser = playwright.chromium.connect(ws)
+                except Exception:
+                    # fallback to old CDP path with host fix
+                    import json, urllib.request
+                    data = json.loads(urllib.request.urlopen(cdp.rstrip("/") + "/json/version", timeout=5).read())
+                    wsurl = data.get("webSocketDebuggerUrl", "")
+                    if wsurl:
+                        # browserless reports 0.0.0.0 — rewrite to the CDP host
+                        from urllib.parse import urlparse, urlunparse
+                        parsed = urlparse(cdp)
+                        fixed = wsurl.replace("0.0.0.0", parsed.hostname or "browser-pool")
+                        browser = playwright.chromium.connect_over_cdp(fixed)
+                    else:
+                        browser = playwright.chromium.connect_over_cdp(cdp)
+            else:
+                browser = playwright.chromium.connect_over_cdp(cdp)
+        else:
+            browser = playwright.chromium.launch(headless=True)
         _state["browser"] = browser
         return versions()
     except BaseException:

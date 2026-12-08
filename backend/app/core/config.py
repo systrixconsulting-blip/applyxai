@@ -36,6 +36,16 @@ class Settings(BaseSettings):
     # Exact `{label}.localhost` rows may be observed only outside production, and only when this is true.
     # Production ignores the flag. A slug is never turned into an institute without a registered row.
     ALLOW_DEV_LOCALHOST_DOMAINS: bool = False
+    # Zone that institute subdomains live under: <institute>.<PLATFORM_ZONE>.
+    # Production keeps applyxai.com (wildcard DNS *.applyxai.com resolves every institute).
+    # Local development uses applyxai.test, e.g. abc-consulting.applyxai.test. Unlike
+    # *.localhost, .test does not auto-resolve, so each PC needs a hosts entry per institute
+    # (scripts/add_applyxai_test_hosts.ps1 writes them; it needs Administrator once).
+    PLATFORM_ZONE: str = "applyxai.com"
+    # Create <institute-name>.<PLATFORM_ZONE> automatically when an institute registers.
+    # Outside production the row serves immediately. In production it is created inactive
+    # (routing and TLS pending) until the wildcard edge is verified and an admin activates it.
+    AUTO_INSTITUTE_SUBDOMAIN: bool = False
     # Institute APIs keep the previous membership behavior until this is turned on deliberately.
     # There is no request header that turns it off again.
     TENANT_ENFORCEMENT: bool = False
@@ -48,7 +58,7 @@ class Settings(BaseSettings):
     BROWSER_LEASE_SECONDS: int = 60
     BROWSER_INTERVENTION_SECONDS: int = 600
     BROWSER_MAX_ATTEMPTS: int = 3
-    # Real Playwright contexts. Off by default. This does not enable BROWSER_WORKERS_ENABLED.
+    # Real Playwright contexts. Off by default — fail-closed for external browser actions.
     PLAYWRIGHT_RUNTIME_ENABLED: bool = False
     PLAYWRIGHT_MAX_BROWSERS: int = 1
     PLAYWRIGHT_MAX_CONTEXTS_PER_WORKER: int = 1
@@ -59,11 +69,35 @@ class Settings(BaseSettings):
     PLAYWRIGHT_MAX_ATTEMPTS: int = 2
     PLAYWRIGHT_MAX_DOWNLOAD_BYTES: int = 1_000_000
     PLAYWRIGHT_SCREENSHOTS_ENABLED: bool = False
-    # Scheduled discovery stays off. Enabling it does not call LinkedIn, Naukri, or browser workers.
+    # Central Docker browser pool (shared pool with dedicated profiles). Empty = local launch (dev/mock).
+    BROWSER_CDP_ENDPOINT: str = ""
+    BROWSER_HOST_MIN_INTERVAL_SECONDS: int = 5
+    BROWSER_POOL_MAX_CONTEXTS: int = 25
+    # Telegram discovery (Bot API only, allowlist). Empty = disabled.
+    TELEGRAM_BOT_TOKEN: str = ""
+    TELEGRAM_CHANNEL_ALLOWLIST: str = ""
+    # Scheduled catalogue feed discovery (hourly Celery). Off by default (fail-closed).
     JOB_DISCOVERY_ENABLED: bool = False
-    # Destination registry reviews. Off by default. This does not submit applications.
+    # Destination registry + live ATS / board apply. Off by default (fail-closed).
     DESTINATION_INTEGRATIONS_ENABLED: bool = False
+    # Explicit break-glass for live external apply/signup/Playwright in non-test environments.
+    # Production refuses to start if live flags are on without this set true.
+    ALLOW_LIVE_EXTERNAL_ACTIONS: bool = False
+    # Unattended job-board account creation (Playwright signup). Off by default.
+    JOB_SIGNUP_AUTOMATION_ENABLED: bool = False
     JOB_DISCOVERY_CONCURRENCY: int = 1
+    # Learned job ranker (learned-1). Falls back to baseline/brief when model file is missing.
+    JOB_RANKER_ENABLED: bool = True
+    JOB_RANKER_MODEL_PATH: str = "storage/models/job_ranker_v1"
+    JOB_RANKER_BLEND: float = 0.7
+    # Recurring job search for every verified, un-paused brief. Hours between searches; 0 turns it off.
+    BRIEF_SEARCH_INTERVAL_HOURS: int = 24
+    BRIEF_SEARCH_MAX_PER_TICK: int = 5
+    # A brief whose last runs all failed is left alone after this many in a row and its agent is told.
+    BRIEF_SEARCH_MAX_FAILURES: int = 3
+    BRIEF_SEARCH_RETRY_MINUTES: int = 60
+    # Start the first search as soon as an agent verifies a brief.
+    BRIEF_AUTO_SEARCH_ON_VERIFY: bool = True
     # Comma-separated peers allowed to supply a forwarded client address. Production rejects "*".
     # The application still does not read X-Forwarded-Host. Nginx on this host is the trust boundary.
     TRUSTED_PROXY_IPS: str = "127.0.0.1,::1"
@@ -79,8 +113,10 @@ class Settings(BaseSettings):
     ENABLE_NAUKRI: bool = False
     # Phase 1 monetization: admin catalogue + optional candidate shell (not checkout).
     ENABLE_MONETIZATION_CATALOGUE: bool = False
-    # Phase 2: order-first checkout — must stay false until Phase 2 rollout.
+    # Phase 2: order-first checkout — must stay false until Phase 2 / Form F rollout.
     ENABLE_MONETIZATION_CHECKOUT_V2: bool = False
+    # ApplyX Connect (internal channels + candidate threads) — default off.
+    ENABLE_APPLYX_CONNECT: bool = False
     APP_VERSION: str = "0.1.0"
 
     SECRET_KEY: str = ""
@@ -131,6 +167,8 @@ class Settings(BaseSettings):
     ELEVENLABS_API_KEY: str = ""
     # Comma-separated account emails with unlimited mock interviews (plan cap ignored for mock only).
     MOCK_INTERVIEWS_UNLIMITED_EMAILS: str = ""
+    # Mock interviews each applied job allows (separate from the monthly plan cap). 0 disables the per-job limit.
+    MOCK_INTERVIEWS_PER_JOB: int = 5
     WHATSAPP_BRIDGE_URL: str = "http://127.0.0.1:39219"
     WHATSAPP_BRIDGE_SECRET: str = ""
     # Meta WhatsApp Cloud API (optional; unofficial bridge remains the local/dev path).
@@ -197,6 +235,12 @@ class Settings(BaseSettings):
         resolved = (PROJECT_ROOT / rest).resolve().as_posix()
         return f"{prefix}{resolved}"
 
+    @field_validator("PLATFORM_ZONE", mode="before")
+    @classmethod
+    def _normalize_zone(cls, value):
+        zone = str(value or "").strip().strip(".").lower()
+        return zone or "applyxai.com"
+
     @field_validator("COOKIE_SECURE", mode="before")
     @classmethod
     def _blank_means_auto(cls, value):
@@ -248,12 +292,24 @@ class Settings(BaseSettings):
             problems.append("JWT_SECRET must be set to at least 32 characters")
         if self.is_sqlite:
             problems.append("DATABASE_URL must point at PostgreSQL")
-        if self.PAYMENT_PROVIDER == "null":
-            problems.append("PAYMENT_PROVIDER 'null' grants plans for free and is not allowed")
-        elif self.PAYMENT_PROVIDER not in ("razorpay", "stripe"):
-            problems.append("PAYMENT_PROVIDER must be razorpay or stripe in production")
-        elif not (self.PAYMENT_KEY_ID and self.PAYMENT_SECRET and self.PAYMENT_WEBHOOK_SECRET):
-            problems.append("PAYMENT_KEY_ID, PAYMENT_SECRET, and PAYMENT_WEBHOOK_SECRET must be set")
+        monetization_on = self.ENABLE_MONETIZATION_CATALOGUE or self.ENABLE_MONETIZATION_CHECKOUT_V2
+        if monetization_on:
+            if self.PAYMENT_PROVIDER == "null":
+                problems.append(
+                    "PAYMENT_PROVIDER 'null' is not allowed when monetization flags are enabled"
+                )
+            elif self.PAYMENT_PROVIDER not in ("razorpay", "stripe"):
+                problems.append("PAYMENT_PROVIDER must be razorpay or stripe when monetization is enabled")
+            elif not (self.PAYMENT_KEY_ID and self.PAYMENT_SECRET and self.PAYMENT_WEBHOOK_SECRET):
+                problems.append("PAYMENT_KEY_ID, PAYMENT_SECRET, and PAYMENT_WEBHOOK_SECRET must be set")
+        elif self.PAYMENT_PROVIDER not in ("null", "razorpay", "stripe"):
+            problems.append("PAYMENT_PROVIDER must be null, razorpay, or stripe")
+        elif self.PAYMENT_PROVIDER in ("razorpay", "stripe") and not (
+            self.PAYMENT_KEY_ID and self.PAYMENT_SECRET and self.PAYMENT_WEBHOOK_SECRET
+        ):
+            problems.append(
+                "PAYMENT_KEY_ID, PAYMENT_SECRET, and PAYMENT_WEBHOOK_SECRET must be set for the selected provider"
+            )
         # SMTP may be configured in the admin settings table after deploy.
         if not self.cookie_secure:
             problems.append("COOKIE_SECURE cannot be disabled in production")
@@ -267,6 +323,26 @@ class Settings(BaseSettings):
             problems.append("REDIS_URL must be set to Redis")
         if self.DATABASE_ECHO:
             problems.append("DATABASE_ECHO cannot be enabled in production")
+        if self.PLATFORM_ZONE == "localhost" or self.PLATFORM_ZONE.endswith((".localhost", ".test", ".local")):
+            problems.append("PLATFORM_ZONE cannot be a local-only name in production")
+        if self.PAYMENT_DEV_INSTANT_CHECKOUT:
+            problems.append("PAYMENT_DEV_INSTANT_CHECKOUT cannot be enabled in production")
+        if self.ENABLE_MONETIZATION_CHECKOUT_V2 and not self.ALLOW_LIVE_EXTERNAL_ACTIONS:
+            # Checkout remains Form-F gated; this blocks accidental env enablement without break-glass.
+            problems.append(
+                "ENABLE_MONETIZATION_CHECKOUT_V2 requires explicit ALLOW_LIVE_EXTERNAL_ACTIONS "
+                "(and signed Form F outside the config layer)"
+            )
+        live_flags = (
+            self.DESTINATION_INTEGRATIONS_ENABLED
+            or self.PLAYWRIGHT_RUNTIME_ENABLED
+            or self.JOB_SIGNUP_AUTOMATION_ENABLED
+        )
+        if live_flags and not self.ALLOW_LIVE_EXTERNAL_ACTIONS:
+            problems.append(
+                "DESTINATION_INTEGRATIONS_ENABLED / PLAYWRIGHT_RUNTIME_ENABLED / "
+                "JOB_SIGNUP_AUTOMATION_ENABLED require ALLOW_LIVE_EXTERNAL_ACTIONS=true in production"
+            )
         if problems:
             raise ValueError("Invalid production configuration: " + "; ".join(problems))
         return self

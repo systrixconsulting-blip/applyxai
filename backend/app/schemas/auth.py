@@ -86,6 +86,14 @@ class ResetPasswordIn(TokenIn):
     _password = field_validator("new_password")(_check_password)
 
 
+class WhiteLabelOut(BaseModel):
+    enabled: bool = False
+    brand_name: str = ""
+    logo_url: str = ""
+    hide_platform_name: bool = False
+    support_email: str = ""
+
+
 class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -107,4 +115,6 @@ class UserOut(BaseModel):
     totp_enabled: bool = False
     institute_managed: bool = False
     institute_name: str | None = None
+    frontend_theme: str | None = None
+    white_label: WhiteLabelOut | None = None
     referral_code: str | None = None

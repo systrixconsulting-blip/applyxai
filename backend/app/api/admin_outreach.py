@@ -72,6 +72,14 @@ def scrape_job_detail(job_id: uuid.UUID, db: Session = Depends(get_db)):
     return ok(institute_outreach_service.job_out(job))
 
 
+@router.post("/scrape-jobs/{job_id}/cancel", summary="Cancel a queued or running scrape job")
+def cancel_scrape_job(job_id: uuid.UUID, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    job = institute_scrape_service.cancel_job(db, job_id)
+    admin_service._audit(db, admin, "outreach.scrape_cancel", None, target_label=job.query)
+    db.commit()
+    return ok(institute_outreach_service.job_out(job))
+
+
 @router.post("/leads/bulk-import", summary="Import leads by email or phone; optional profile completion")
 def bulk_import_leads(
     body: LeadBulkImportIn,
@@ -160,6 +168,16 @@ def update_lead(lead_id: uuid.UUID, body: LeadProfileIn, admin: User = Depends(r
     admin_service._audit(db, admin, "outreach.lead.update", None, target_label=lead.display_name)
     db.commit()
     return ok(institute_outreach_service.lead_out(lead))
+
+
+@router.delete("/leads/{lead_id}", summary="Delete a lead that has not been converted to an institute")
+def delete_lead(lead_id: uuid.UUID, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    lead = institute_outreach_service.get_lead(db, lead_id)
+    label = lead.display_name or str(lead.id)
+    institute_outreach_service.delete_lead(db, lead)
+    admin_service._audit(db, admin, "outreach.lead_delete", None, target_label=label)
+    db.commit()
+    return ok({"deleted": True})
 
 
 @router.post("/leads/{lead_id}/complete-profile", summary="Search and crawl web/social sources to enrich lead")

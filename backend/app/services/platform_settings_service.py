@@ -152,7 +152,7 @@ class EffectivePayments:
 
     @property
     def configured(self) -> bool:
-        return self.provider == "razorpay" and bool(self.key_id and self.key_secret)
+        return self.provider in ("razorpay", "stripe") and bool(self.key_id and self.key_secret)
 
     @property
     def active(self) -> bool:
@@ -459,6 +459,20 @@ def _admin_ai_view(db: Session) -> dict:
         "resume_ready": eff.feature_on("resume"),
         "mock_interview_ready": eff.feature_on("mock_interview"),
         "outreach_ready": eff.feature_on("outreach"),
+        "openai_compatible": eff.provider != "gemini",
+        "supports_stt": eff.provider != "gemini",
+        "supports_tts": eff.provider != "gemini",
+        "supports_vision": eff.provider != "gemini",
+        "supports_embeddings": eff.provider != "gemini",
+        "supports_streaming": eff.provider != "gemini",
+        "capability_notes": (
+            []
+            if eff.provider != "gemini"
+            else [
+                "Gemini cannot run Whisper STT, OpenAI TTS, camera vision, embeddings, or true live streaming.",
+                "Use OpenAI or OpenAI-compatible for mock/live interview audio and vision.",
+            ]
+        ),
         "mock_interview_presenter": presenter,
         "mock_interview_voice": _merge_mock_interview_voice_admin(db_ai),
         "mock_interviews_unlimited_emails": list_mock_interviews_unlimited_emails(db),
@@ -728,12 +742,19 @@ def update_payments(db: Session, payload: PaymentsIn) -> dict:
 def update_ai(db: Session, payload: AiIn) -> dict:
     if (payload.api_key or payload.elevenlabs_api_key) and _fernet() is None:
         raise AppError("CONFIG_ERROR", "Set SECRET_KEY or JWT_SECRET (32+ chars) before saving AI API keys.", 503)
+    from backend.app.services.ai_url_safety import assert_ai_base_url_safe
+
+    safe_base = (
+        payload.base_url.rstrip("/")
+        if payload.provider == "gemini"
+        else assert_ai_base_url_safe(payload.base_url, provider=payload.provider)
+    )
     row = _row(db)
     existing = row.ai or {}
     stored: dict[str, Any] = {
         "enabled": payload.enabled,
         "provider": payload.provider,
-        "base_url": payload.base_url.rstrip("/"),
+        "base_url": safe_base,
         "models": payload.models.model_dump(),
         "features": payload.features.model_dump(),
     }

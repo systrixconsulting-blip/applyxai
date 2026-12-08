@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from backend.app.core.config import get_settings
 from backend.app.schemas.platform_settings import AiIn
 from backend.app.services import platform_settings_service as ps
 from backend.tests.conftest import csrf_headers
@@ -14,8 +15,11 @@ EMAIL = "mock@example.com"
 
 @pytest.fixture
 def alice(make_user, db, monkeypatch):
+    from backend.tests.conftest import grant_metered_plan
+
     monkeypatch.setattr("backend.app.core.config.settings.SECRET_KEY", "x" * 32)
     client = make_user(EMAIL)
+    grant_metered_plan(db, EMAIL, applications=10, resumes=100, mock_interviews=10)
     ps.update_ai(
         db,
         AiIn(
@@ -221,3 +225,57 @@ def test_other_user_cannot_access(alice, application, make_user, monkeypatch):
     bob = make_user("bob@example.com")
     resp = bob.get(f"/api/mock-interviews/sessions/{sid}")
     assert resp.status_code == 404
+
+
+def _start(client, app, types=("behavioral",)):
+    return client.post(
+        "/api/mock-interviews/sessions",
+        json={"application_id": str(app.id), "interview_types": list(types)},
+        headers=csrf_headers(client),
+    )
+
+
+def test_per_job_limit_defaults_to_five():
+    assert get_settings().MOCK_INTERVIEWS_PER_JOB == 5
+
+
+def test_per_job_limit_blocks_extra_sessions(alice, application, db, monkeypatch):
+    _mock_ai(monkeypatch)
+    monkeypatch.setattr(get_settings(), "MOCK_INTERVIEWS_PER_JOB", 2)
+    other = add_application(db, EMAIL, "mi2", title="Data Engineer", company="Beta")
+
+    assert _start(alice, application).status_code == 200
+    assert _start(alice, application).status_code == 200
+    blocked = _start(alice, application)
+    assert blocked.status_code == 403
+    assert blocked.json()["error"]["code"] == "MOCK_JOB_LIMIT_REACHED"
+    # A different applied job has its own allowance.
+    assert _start(alice, other).status_code == 200
+
+    jobs = {j["application_id"]: j for j in alice.get("/api/mock-interviews/jobs").json()["data"]}
+    first = jobs[str(application.id)]
+    assert (first["used"], first["limit"], first["remaining"]) == (2, 2, 0)
+    assert first["active_session_id"]
+    second = jobs[str(other.id)]
+    assert (second["used"], second["remaining"]) == (1, 1)
+
+
+def test_jobs_endpoint_lists_applied_only_by_default(alice, application, db):
+    from backend.app.models.enums import ApplicationStatus
+
+    add_application(db, EMAIL, "mi-skip", ApplicationStatus.SKIPPED, title="Skipped role")
+    applied = alice.get("/api/mock-interviews/jobs").json()["data"]
+    assert [j["job_title"] for j in applied] == ["Software Engineer"]
+    assert applied[0]["limit"] == 5 and applied[0]["remaining"] == 5 and applied[0]["used"] == 0
+    everything = alice.get("/api/mock-interviews/jobs?scope=all").json()["data"]
+    assert {j["job_title"] for j in everything} == {"Software Engineer", "Skipped role"}
+
+
+def test_unlimited_email_ignores_per_job_limit(alice, application, monkeypatch):
+    _mock_ai(monkeypatch)
+    monkeypatch.setattr(get_settings(), "MOCK_INTERVIEWS_PER_JOB", 1)
+    monkeypatch.setattr("backend.app.services.usage_service.user_has_unlimited_mock_interviews", lambda db, uid: True)
+    assert _start(alice, application).status_code == 200
+    assert _start(alice, application).status_code == 200
+    job = alice.get("/api/mock-interviews/jobs").json()["data"][0]
+    assert job["limit"] is None and job["remaining"] is None

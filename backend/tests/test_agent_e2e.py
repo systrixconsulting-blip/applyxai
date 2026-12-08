@@ -78,8 +78,12 @@ class AgentHttp:
 
 
 @pytest.fixture
-def setup(app, make_user, tmp_path, engine_script):
+def setup(app, make_user, tmp_path, engine_script, db):
+    from backend.tests.conftest import grant_metered_plan
+
     alice = make_ready(make_user("alice@example.com", client=TestClient(app)))
+    grant_metered_plan(db, "alice@example.com", applications=10, resumes=100)
+    db.commit()
     code = alice.post("/api/automation/devices/pairing-code", headers=csrf_headers(alice)).json()["data"]["code"]
     agent_http = AgentHttp(app)
     paired = ApiClient("http://testserver", session=agent_http).pair(code, "Test PC")

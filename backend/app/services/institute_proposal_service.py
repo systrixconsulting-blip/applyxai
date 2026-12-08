@@ -9,6 +9,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from backend.app.core.config import PROJECT_ROOT, settings
+from backend.app.core.errors import AppError
 from backend.app.services import ai_service, platform_settings_service as ps
 from backend.app.services.ai_service import AiTask
 from backend.app.services.email_service import text_to_html
@@ -98,8 +99,10 @@ def _build_email_html(body: str, image_url: str, custom_html: str) -> str:
     )
 
 
-def generate_proposals(db: Session, profile: dict[str, Any]) -> tuple[str, str, str, str]:
-    """Returns email subject, email body, email html, whatsapp body."""
+def generate_proposals(
+    db: Session, profile: dict[str, Any]
+) -> tuple[str, str, str, str, dict[str, Any]]:
+    """Returns email subject, email body, email html, whatsapp body, and AI meta."""
     name = (profile.get("name") or "your institute").strip()
     contact = (profile.get("contact_name") or "there").strip()
     link = settings.FRONTEND_URL.rstrip("/") + "/register?account_type=institute"
@@ -114,6 +117,7 @@ def generate_proposals(db: Session, profile: dict[str, Any]) -> tuple[str, str, 
     }
     subject = _format(tpl["subject"], ctx)
     body = _format(tpl["body"], ctx)
+    meta: dict[str, Any] = {"ai_personalized": False, "ai_error": None, "source": "template"}
 
     try:
         ai_body = ai_service.complete(
@@ -130,9 +134,32 @@ def generate_proposals(db: Session, profile: dict[str, Any]) -> tuple[str, str, 
         )
         if ai_body and len(ai_body.strip()) > 80:
             body = ai_body.strip()
+            meta["ai_personalized"] = True
+            meta["source"] = "platform_ai"
+            usage = ai_service.last_call()
+            if usage is not None:
+                meta["usage"] = {
+                    "prompt_tokens": usage.prompt_tokens,
+                    "completion_tokens": usage.completion_tokens,
+                    "cost_usd": usage.cost_usd,
+                    "cost_recorded": usage.cost_recorded,
+                    "model": usage.model,
+                }
+        else:
+            meta["ai_error"] = "AI_EMPTY_RESPONSE"
+            logger.warning("Proposal AI returned empty/short body for institute=%s", name)
+    except AppError as exc:
+        meta["ai_error"] = exc.code
+        logger.warning(
+            "Proposal AI AppError %s for institute=%s: %s",
+            exc.code,
+            name,
+            exc.message,
+        )
     except Exception:
-        logger.info("Using template proposal without AI personalization")
+        meta["ai_error"] = "AI_UNEXPECTED"
+        logger.exception("Proposal AI unexpected failure for institute=%s", name)
 
     html = _build_email_html(body, image_url, _format(tpl["html"], ctx))
     wa = _whatsapp_plain(_format(tpl["whatsapp"], ctx))
-    return subject, body, html, wa
+    return subject, body, html, wa, meta

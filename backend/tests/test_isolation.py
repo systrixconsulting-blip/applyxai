@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.tests.conftest import csrf_headers
-from backend.tests.test_resumes_api import PDF
+from backend.tests.test_resumes_api import PDF, give_plan
 
 
 @pytest.fixture
@@ -14,10 +14,14 @@ def two_users(app, make_user):
     return alice, bob
 
 
-def test_resumes_are_private(two_users):
+def test_resumes_are_private(two_users, db):
+    """DEF-002: privacy failure was cascading from free-plan quota (DEF-001), not IDOR."""
     alice, bob = two_users
+    give_plan(db, "alice@example.com", "isolation-alice", resumes=3)
+    give_plan(db, "bob@example.com", "isolation-bob", resumes=3)
     resp = alice.post("/api/resumes", files={"file": ("alice.pdf", PDF, "application/pdf")},
                       headers=csrf_headers(alice))
+    assert resp.status_code == 201, resp.text
     rid = resp.json()["data"]["id"]
 
     assert bob.get("/api/resumes").json()["data"]["resumes"] == []
@@ -34,6 +38,18 @@ def test_resumes_are_private(two_users):
     listed = alice.get("/api/resumes").json()["data"]["resumes"]
     assert listed[0]["name"] == "alice" and listed[0]["is_default"] is True
     assert alice.get(f"/api/resumes/{rid}/download").content == PDF
+
+
+def test_free_plan_allows_one_library_resume(two_users):
+    """Free plan: one master resume for onboarding; second upload hits PLAN_LIMIT_REACHED."""
+    alice, _bob = two_users
+    first = alice.post("/api/resumes", files={"file": ("one.pdf", PDF, "application/pdf")},
+                       headers=csrf_headers(alice))
+    assert first.status_code == 201, first.text
+    second = alice.post("/api/resumes", files={"file": ("two.pdf", PDF, "application/pdf")},
+                        headers=csrf_headers(alice))
+    assert second.status_code == 403
+    assert second.json()["error"]["code"] == "PLAN_LIMIT_REACHED"
 
 
 def test_profile_and_preferences_are_private(two_users):

@@ -305,7 +305,7 @@ DEFAULT_EMAIL_TEMPLATES: dict = {
             "body": (
                 "{institute_name} enrolled you on {app_name} with a campus seat.\n\n"
                 "Sign in with these credentials:\n"
-                "Email: {email}\n"
+                "Username (email): {email}\n"
                 "Password: {password}\n\n"
                 "Log in here:\n{link}\n\n"
                 "Your subscription and billing are managed by {institute_name}. "

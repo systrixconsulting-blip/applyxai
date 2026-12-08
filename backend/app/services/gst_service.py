@@ -320,14 +320,13 @@ def issue_for_payment(db: Session, payment: Payment) -> TaxInvoice | None:
                 buyer_name = inst.name or buyer_name
                 buyer_gstin = getattr(inst, "gstin", "") or ""
     amount = int(payment.amount_cents or 0)
-    if gst.get("pricing_tax_exclusive"):
-        totals = compute_exclusive_totals(amount, float(gst.get("rate_percent") or 18), gst.get("state_code") or "", buyer_state or None)
-        taxable = totals["taxable_cents"]
-    else:
-        rate = max(0.0, float(gst.get("rate_percent") or 18))
-        taxable = int(round(amount * 100.0 / (100.0 + rate))) if rate else amount
-        totals = compute_exclusive_totals(taxable, rate, gst.get("state_code") or "", buyer_state or None)
-        totals["total_cents"] = amount
+    rate = max(0.0, float(gst.get("rate_percent") or 18))
+    # The gateway charged `amount` (pre-tax plan price). The issued invoice total must
+    # equal that captured amount, so split it into taxable + tax (inclusive math) even
+    # when prices are marked exclusive in settings.
+    taxable = int(round(amount * 100.0 / (100.0 + rate))) if rate else amount
+    totals = compute_exclusive_totals(taxable, rate, gst.get("state_code") or "", buyer_state or None)
+    totals["total_cents"] = amount
     supplier = {
         "legal_name": gst.get("legal_name") or "ApplyXAI",
         "trade_name": gst.get("trade_name") or "",

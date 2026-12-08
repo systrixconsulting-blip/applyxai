@@ -200,7 +200,34 @@ class SmtpEmailSender:
             logger.exception("Failed to send email '%s'", email.subject)
 
 
-def get_email_sender(db: Session | None = None) -> EmailSender:
+def institute_smtp(institute: object | None) -> ps.EffectiveSmtp | None:
+    """Campus mailbox for candidate mail. None when it is off or incomplete."""
+    stored = getattr(institute, "settings", None) or {}
+    if not isinstance(stored, dict) or not stored.get("smtp_enabled"):
+        return None
+    host = str(stored.get("smtp_host") or "").strip()
+    password = ps.decrypt_secret(str(stored.get("smtp_password_encrypted") or ""))
+    if not (host and password):
+        return None
+    username = str(stored.get("smtp_username") or "").strip()
+    from_address = str(stored.get("smtp_from_address") or "").strip() or username
+    try:
+        port = int(stored.get("smtp_port") or 587)
+    except (TypeError, ValueError):
+        port = 587
+    return ps.EffectiveSmtp(
+        host=host,
+        port=port,
+        username=username,
+        password=password,
+        from_address=from_address,
+    )
+
+
+def get_email_sender(db: Session | None = None, institute: object | None = None) -> EmailSender:
+    campus = institute_smtp(institute)
+    if campus is not None and campus.configured:
+        return SmtpEmailSender(campus)
     smtp = ps.get_effective_smtp(db)
     if smtp.configured:
         return SmtpEmailSender(smtp)
@@ -273,12 +300,12 @@ def institute_invite_email(to: str, institute_name: str, token: str, db: Session
 
 
 def institute_student_credentials_email(
-    to: str, institute_name: str, password: str, db: Session | None = None,
+    to: str, institute_name: str, password: str, db: Session | None = None, *, login_url: str | None = None,
 ) -> Email:
     from backend.app.services import template_service as ts
 
     auth = ps.get_effective_auth(db)
-    link = f"{auth.frontend_url}/login"
+    link = login_url or f"{auth.frontend_url}/login"
     email = ts.auth_email(
         db, "institute_student_credentials", to,
         link=link, institute_name=institute_name, email=to, password=password,
@@ -286,11 +313,13 @@ def institute_student_credentials_email(
     return Email(to=to, subject=email.subject, body=email.body, html=email.html)
 
 
-def institute_student_enrolled_email(to: str, institute_name: str, db: Session | None = None) -> Email:
+def institute_student_enrolled_email(
+    to: str, institute_name: str, db: Session | None = None, *, login_url: str | None = None,
+) -> Email:
     from backend.app.services import template_service as ts
 
     auth = ps.get_effective_auth(db)
-    link = f"{auth.frontend_url}/login"
+    link = login_url or f"{auth.frontend_url}/login"
     email = ts.auth_email(db, "institute_student_enrolled", to, link=link, institute_name=institute_name)
     return Email(to=to, subject=email.subject, body=email.body, html=email.html)
 
@@ -302,6 +331,16 @@ def institute_student_released_email(to: str, institute_name: str, db: Session |
     link = f"{auth.frontend_url}/app/billing"
     email = ts.auth_email(db, "institute_student_released", to, link=link, institute_name=institute_name)
     return Email(to=to, subject=email.subject, body=email.body, html=email.html)
+
+
+def institute_student_suspended_email(to: str, institute_name: str, db: Session | None = None) -> Email:
+    """Sent when a campus pauses a student's access (not the same as releasing them)."""
+    auth = ps.get_effective_auth(db)
+    body = (
+        f"{institute_name} has paused your campus access on {auth.app_name}.\n\n"
+        "Your account and data are kept. Contact your placement office if you think this is a mistake."
+    )
+    return Email(to=to, subject=f"Your {institute_name} campus access is paused", body=body)
 
 
 def notification_email(

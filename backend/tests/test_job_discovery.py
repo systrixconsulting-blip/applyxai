@@ -275,7 +275,8 @@ def test_admin_api_hides_secrets_and_blocks_unauthorized_sources(app, db, make_u
     listed = admin.get("/api/admin/job-sources")
     assert "super-secret-value" not in listed.text
     assert "ciphertext" not in listed.text
-    assert admin.post("/api/admin/job-sources/linkedin/enable", headers=csrf_headers(admin)).status_code == 409
+    assert admin.post("/api/admin/job-sources/linkedin/disable", headers=csrf_headers(admin)).status_code == 200
+    assert admin.post("/api/admin/job-sources/linkedin/enable", headers=csrf_headers(admin)).status_code == 200
     assert admin.post("/api/admin/job-sources/campus/enable", headers=csrf_headers(admin)).status_code == 409
     approved = admin.post("/api/admin/job-sources/campus/approve", json={
         "permission_basis": "operator supplied a public feed",
@@ -301,6 +302,140 @@ def test_admin_api_hides_secrets_and_blocks_unauthorized_sources(app, db, make_u
     assert refreshed.status_code == 200
     match_id = candidate.get("/api/jobs/matches").json()["data"]["items"][0]["id"]
     assert admin.get(f"/api/jobs/matches/{match_id}").status_code == 404
+
+
+def test_builtin_manual_sources_list_all_boards(db):
+    rows = job_discovery.list_sources(db)
+    by_key = {row["key"]: row for row in rows}
+    assert len(job_discovery.MANUAL_JOB_SOURCES) == 34
+    assert set(by_key) == {key for key, _name, _url in job_discovery.MANUAL_JOB_SOURCES}
+    for key, name, url in job_discovery.MANUAL_JOB_SOURCES:
+        row = by_key[key]
+        assert row["name"] == name
+        assert row["authorized_url"] == url
+        assert row["access_method"] == "browser_search"
+        assert row["authorization_status"] == "approved"
+        assert row["enabled"] is True
+        assert row["capabilities"]["search_url"] == url
+    assert by_key["linkedin"]["authorized_url"] == "https://www.linkedin.com/jobs/"
+    assert by_key["naukri-campus"]["authorized_url"] == "https://www.naukri.com/campus/"
+    assert by_key["indeed-india"]["authorized_url"] == "https://in.indeed.com/"
+    # Admin can toggle any board off and back on, and seeding preserves the admin's choice.
+    job_discovery.set_enabled(db, "indeed-india", False)
+    job_discovery.ensure_builtin_sources(db)
+    assert db.scalar(select(JobSource).where(JobSource.key == "indeed-india")).enabled is False
+    # A built-in board cannot be overwritten as an automated RSS feed.
+    with pytest.raises(Exception) as blocked:
+        job_discovery.register_feed(db, key="indeed-india", name="Indeed India", feed_url="https://in.indeed.com/feed.xml")
+    assert blocked.value.status_code == 409
+    assert len(job_discovery.list_sources(db)) == 34
+
+
+def test_board_scraper_extracts_jsonld_anchors_and_handles_blocks(db):
+    from backend.app.services import board_scraper_service
+
+    jsonld_html = """<html><head><script type="application/ld+json">
+    {"@context":"https://schema.org","@type":"JobPosting","title":"Python Backend Engineer",
+     "hiringOrganization":{"@type":"Organization","name":"Acme India"},
+     "jobLocation":{"@type":"Place","address":{"addressLocality":"Bengaluru","addressCountry":"India"}},
+     "description":"Python FastAPI Postgres role","url":"https://www.naukri.com/job-listings-123"}
+    </script></head><body></body></html>"""
+    anchor_html = """<html><body>
+    <a href="/jobs/view/servicenow-admin-99">ServiceNow Admin at CloudCorp</a>
+    <a href="/jobs/view/itsm-lead-55">ITSM Lead - Bangalore</a>
+    <a href="/login">Login</a>
+    </body></html>"""
+    blocked_html = "<html><title>Just a moment...</title><body>cf-browser-verification</body></html>"
+
+    def fake_fetch(url: str) -> str:
+        if "naukri.com" in url:
+            return jsonld_html
+        if "indeed.com" in url:
+            return anchor_html
+        return blocked_html
+
+    summary = board_scraper_service.scrape_all_enabled_boards(
+        db,
+        query="Python Engineer",
+        location="Bengaluru",
+        source_keys=["naukri", "indeed-india", "shine"],
+        fetcher=fake_fetch,
+    )
+    assert summary["boards_checked"] == 3
+    assert summary["boards_succeeded"] == 2
+    assert summary["boards_blocked"] == 1
+    assert summary["jobs_ingested"] == 3
+    assert summary["jobs_found"] == 3
+    assert summary["companies"] == ["Acme India", "CloudCorp"]
+    assert {e["key"]: e["found"] for e in summary["per_source"]} == {"naukri": 1, "indeed-india": 2, "shine": 0}
+    # Every employer the search turned up is saved and listed under admin Companies, applied to or not.
+    from backend.app.core.pagination import PageParams
+    from backend.app.models import CompanyDirectoryProfile
+    from backend.app.services import admin_service
+
+    saved = {p.company_name for p in db.scalars(select(CompanyDirectoryProfile))}
+    assert {"Acme India", "CloudCorp"} <= saved
+    # A board name or a city is never saved as an employer.
+    assert not {"Indeed India", "Bangalore", "Naukri"} & saved
+    listed = {row["company"]: row for row in admin_service.list_companies(db, PageParams(page=1, page_size=50))["items"]}
+    assert listed["Acme India"]["jobs"] == 1 and listed["CloudCorp"]["jobs"] == 1
+    assert not {"Indeed India", "Bangalore"} & set(listed)
+    assert [j["title"] for j in admin_service.company_detail(db, "Acme India")["job_list"]] == ["Python Backend Engineer"]
+    naukri_src = db.scalar(select(JobSource).where(JobSource.key == "naukri"))
+    assert naukri_src.discovered_count >= 1 and naukri_src.last_success_at is not None
+    shine_src = db.scalar(select(JobSource).where(JobSource.key == "shine"))
+    assert shine_src.failure_count >= 1 and "blocked" in shine_src.last_error.lower()
+    # Second run deduplicates existing jobs.
+    again = board_scraper_service.scrape_all_enabled_boards(
+        db, query="Python Engineer", location="Bengaluru", source_keys=["naukri"], fetcher=fake_fetch,
+    )
+    assert again["boards_succeeded"] == 1
+
+
+def test_facebook_source_finds_hiring_posts_through_web_search(db, monkeypatch):
+    from backend.app.core.errors import AppError
+    from backend.app.services import board_scraper_service as scraper, firecrawl_client
+
+    assert "facebook-jobs" in {key for key, _n, _u in job_discovery.MANUAL_JOB_SOURCES}
+    url = job_discovery.build_search_url("facebook-jobs", query="ServiceNow Admin", location="Bangalore")
+    assert url.startswith("https://www.facebook.com/search/posts/") and "ServiceNow" in url
+
+    seen_queries: list[str] = []
+
+    def fake_search(query, *, limit=10, db=None):
+        seen_queries.append(query)
+        return [
+            {"url": "https://www.facebook.com/groups/itjobs/posts/123", "title": "ServiceNow Admin hiring in Bangalore | Facebook",
+             "description": "We are hiring a ServiceNow Administrator, 3+ years. Apply by DM."},
+            {"url": "https://www.facebook.com/somepage/posts/999", "title": "Facebook", "description": "Happy diwali to all"},
+            {"url": "https://example.com/not-facebook", "title": "Hiring now", "description": "hiring"},
+        ]
+
+    monkeypatch.setattr(firecrawl_client, "search_web", fake_search)
+    listings, err = scraper.search_facebook_jobs(db, query="ServiceNow Admin", location="Bangalore")
+    assert err == "" and [i["title"] for i in listings] == ["ServiceNow Admin hiring in Bangalore"]
+    assert listings[0]["job_url"].endswith("/groups/itjobs/posts/123") and listings[0]["company"] == ""
+    assert all(q.startswith("site:facebook.com") and "ServiceNow Admin" in q for q in seen_queries)
+    # An employer named in the post title is kept; "We are hiring" and other generic openers are not employers.
+    assert scraper._facebook_company("Lancesoft Hiring ServiceNow QA Engineer in Bangalore") == "Lancesoft"
+    assert scraper._facebook_company("Job Alert. IBM is hiring. Note: for experienced") == "IBM"
+    assert scraper._facebook_company("We are hiring ServiceNow Admin") == ""
+
+    # Through the full scrape the post is ingested as a job under the Facebook source, with no company recorded.
+    summary = scraper.scrape_all_enabled_boards(
+        db, query="ServiceNow Admin", location="Bangalore", source_keys=["facebook-jobs"], fetcher=lambda u: "",
+    )
+    entry = summary["per_source"][0]
+    assert entry["key"] == "facebook-jobs" and entry["status"] == "ok" and entry["found"] == 1 and entry["ingested"] == 1
+    assert db.scalar(select(Job).where(Job.platform == "facebook-jobs")) is not None
+
+    # Without a Firecrawl key the source reports why instead of failing the whole search.
+    def no_key(query, *, limit=10, db=None):
+        raise AppError("FIRECRAWL_NOT_CONFIGURED", "Add a Firecrawl API key.", 503)
+
+    monkeypatch.setattr(firecrawl_client, "search_web", no_key)
+    blocked = scraper.scrape_all_enabled_boards(db, query="x", source_keys=["facebook-jobs"], fetcher=lambda u: "")
+    assert blocked["boards_blocked"] == 1 and "Firecrawl" in blocked["per_source"][0]["error"]
 
 
 def test_local_catalogue_throughput(db):

@@ -51,7 +51,7 @@ def _destination(db, host="mock.applyxai.test", capability="authorized_browser")
 
 def _ready(db, monkeypatch, email="exec@example.com", host="mock.applyxai.test"):
     monkeypatch.setattr("backend.app.services.application_preparation_service.ai_available", lambda *args, **kwargs: False)
-    _destination(db, host=host, capability="blocked" if host in {"linkedin.com", "naukri.com"} else "authorized_browser")
+    _destination(db, host=host, capability="authorized_browser")
     user = _user(db, email)
     db.add(UserProfile(user_id=user.id, skills=["Python"], experience_years=4, summary="Backend engineer"))
     original = resume_service.save_generated_pdf(
@@ -247,3 +247,20 @@ def test_revision_0048_upgrades_on_sqlite_from_0047(tmp_path):
     command.upgrade(cfg, "0048")
     command.downgrade(cfg, "0047")
     command.upgrade(cfg, "0048")
+
+
+def test_uncertain_outcome_alerts_candidate_and_agent(db, monkeypatch):
+    from sqlalchemy import select
+
+    from backend.app.models import Notification
+
+    user, agent, row, resume_id = _ready(db, monkeypatch, email="alert@example.com")
+    granted = execution.grant_authorization(
+        db, user, execution.begin_authorization(db, user, row.id, resume_id).id, execution.STATEMENT,
+    )
+    request = execution.request_execution(db, user, granted.id, "alert-key-00001")
+    assert execution.run_mock(db, user, request.id, "uncertain").status == "outcome_uncertain"
+    for who in (user, agent):
+        rows = db.scalars(select(Notification).where(
+            Notification.user_id == who.id, Notification.type == "application_run_failed")).all()
+        assert len(rows) == 1, who.email

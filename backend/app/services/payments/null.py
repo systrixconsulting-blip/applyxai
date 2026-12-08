@@ -48,7 +48,8 @@ class NullProvider:
         raise _NO_PAYMENTS
 
     def create_payment_link(
-        self, *, amount_cents: int, currency: str, description: str, customer_name: str, customer_email: str, order_id: str,
+        self, *, amount_cents: int, currency: str, description: str, customer_name: str, customer_email: str,
+        order_id: str, purpose: str = "live_interview",
     ) -> RemotePaymentLink:
         return RemotePaymentLink(id=f"null_{secrets.token_hex(6)}", url="", status="paid")
 

@@ -142,10 +142,30 @@ def candidate_summary(
             StaffCandidateAssignment.status == StaffAssignmentStatus.ACTIVE,
         )
     )
+    return candidate_row(db, user, assignment)
+
+
+def candidate_row(db: Session, user: User, assignment: StaffCandidateAssignment | None) -> dict:
+    """What an assigned agent may see about a candidate: identity and profile headline, nothing sensitive."""
+    from backend.app.models import UserProfile
+
+    profile = db.scalar(select(UserProfile).where(UserProfile.user_id == user.id))
     return {
         "id": user.id,
         "email": user.email,
         "first_name": user.first_name,
         "last_name": user.last_name,
         "assignment_scope": assignment.scope.value if assignment else "",
+        "is_active": user.is_active,
+        "last_login_at": user.last_login_at,
+        "joined_at": user.created_at,
+        "assigned_at": (assignment.valid_from or assignment.created_at) if assignment else None,
+        "assignment_ends_at": assignment.valid_until if assignment else None,
+        "headline": profile.headline if profile else "",
+        "current_title": profile.current_title if profile else "",
+        "current_company": profile.current_company if profile else "",
+        "experience_years": profile.experience_years if profile else None,
+        "skills": [str(s) for s in (profile.skills or [])][:30] if profile else [],
+        "preferred_roles": [str(s) for s in (profile.preferred_roles or [])][:10] if profile else [],
+        "preferred_locations": [str(s) for s in (profile.preferred_locations or [])][:10] if profile else [],
     }

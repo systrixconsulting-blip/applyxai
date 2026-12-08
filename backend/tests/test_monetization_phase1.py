@@ -122,6 +122,133 @@ def test_staff_candidate_assignment_enforced(app, admin, alice, db, make_user):
     assert agent_client.get(f"/api/staff/candidates/{alice.user.id}").status_code == 200
 
 
+def test_staff_candidate_context_and_matches(app, alice, db, make_user):
+    from backend.app.models import UserProfile
+
+    agent_client = make_user("agent@example.com", client=TestClient(app, raise_server_exceptions=False))
+    agent = db.scalar(select(User).where(User.email == "agent@example.com"))
+    staff_service.create_membership(db, agent, role=StaffMemberRole.INTERNAL_AGENT)
+    db.add(UserProfile(user_id=alice.user.id, headline="Backend engineer", current_title="Engineer", skills=["Python"]))
+    db.add(StaffCandidateAssignment(
+        staff_user_id=agent.id, candidate_user_id=alice.user.id, status=StaffAssignmentStatus.ACTIVE,
+    ))
+    db.commit()
+
+    listing = agent_client.get("/api/staff/candidates").json()["data"]["items"]
+    assert [c["email"] for c in listing] == ["alice@example.com"]
+    assert listing[0]["headline"] == "Backend engineer" and listing[0]["skills"] == ["Python"]
+    assert "password_hash" not in listing[0]
+
+    one = agent_client.get(f"/api/staff/candidates/{alice.user.id}").json()["data"]
+    assert one["current_title"] == "Engineer" and one["is_active"] is True
+
+    assert agent_client.get(f"/api/staff/candidates/{alice.user.id}/matches").json()["data"]["items"] == []
+    refreshed = agent_client.post(
+        f"/api/staff/candidates/{alice.user.id}/matches/refresh", headers=csrf_headers(agent_client),
+    )
+    assert refreshed.status_code == 200 and "items" in refreshed.json()["data"]
+
+    # A candidate who is not assigned stays out of reach.
+    stranger = make_user("zed@example.com", client=TestClient(app))
+    zed = db.scalar(select(User).where(User.email == "zed@example.com"))
+    assert agent_client.get(f"/api/staff/candidates/{zed.id}/matches").status_code == 403
+    assert agent_client.post(
+        f"/api/staff/candidates/{zed.id}/matches/refresh", headers=csrf_headers(agent_client),
+    ).status_code == 403
+    del stranger
+
+
+def test_staff_matches_carry_application_outcomes(app, alice, db, make_user):
+    from backend.app.models import Application, ApplicationStatus, Job, JobMatch
+
+    agent_client = make_user("agent@example.com", client=TestClient(app, raise_server_exceptions=False))
+    agent = db.scalar(select(User).where(User.email == "agent@example.com"))
+    staff_service.create_membership(db, agent, role=StaffMemberRole.INTERNAL_AGENT)
+    db.add(StaffCandidateAssignment(
+        staff_user_id=agent.id, candidate_user_id=alice.user.id, status=StaffAssignmentStatus.ACTIVE,
+    ))
+    jobs = {name: Job(external_id=f"out-{name}", title=f"{name} role", company="Acme", location="Pune")
+            for name in ("matched", "applied", "skipped", "failed", "queued")}
+    db.add_all(jobs.values())
+    db.flush()
+    db.add(JobMatch(user_id=alice.user.id, job_id=jobs["matched"].id, score=80, detail={"confidence": "high"},
+                    matched_at=datetime.now(timezone.utc)))
+    for name, status in (("matched", ApplicationStatus.APPLIED), ("applied", ApplicationStatus.APPLIED),
+                         ("skipped", ApplicationStatus.SKIPPED), ("failed", ApplicationStatus.FAILED),
+                         ("queued", ApplicationStatus.QUEUED)):
+        db.add(Application(user_id=alice.user.id, job_id=jobs[name].id, status=status,
+                           failure_reason="secret reason" if name == "failed" else ""))
+    db.commit()
+
+    response = agent_client.get(f"/api/staff/candidates/{alice.user.id}/matches")
+    assert response.status_code == 200, response.text
+    items = response.json()["data"]["items"]
+    by_title = {row["job_title"]: row for row in items}
+    # The scored match keeps its score and gains the outcome.
+    assert by_title["matched role"]["score"] == 80 and by_title["matched role"]["application_status"] == "applied"
+    # Jobs the match engine did not score still appear, unscored, with their outcome.
+    for name in ("applied", "skipped", "failed"):
+        assert by_title[f"{name} role"]["score"] is None
+        assert by_title[f"{name} role"]["application_status"] == name
+    # Outcomes other than applied, skipped, and failed are not pulled in as extra jobs.
+    assert "queued role" not in by_title
+    # Only the outcome label is shared, never the failure reason.
+    assert "secret reason" not in response.text
+
+
+def test_agent_and_candidate_chat(app, alice, db, make_user):
+    from backend.app.models import Notification, SupportMessage
+
+    agent_client = make_user("agent@example.com", client=TestClient(app, raise_server_exceptions=False))
+    other_client = make_user("other@example.com", client=TestClient(app, raise_server_exceptions=False))
+    agent = db.scalar(select(User).where(User.email == "agent@example.com"))
+    other = db.scalar(select(User).where(User.email == "other@example.com"))
+    staff_service.create_membership(db, agent, role=StaffMemberRole.INTERNAL_AGENT)
+    staff_service.create_membership(db, other, role=StaffMemberRole.INTERNAL_AGENT)
+    db.add(StaffCandidateAssignment(
+        staff_user_id=agent.id, candidate_user_id=alice.user.id, status=StaffAssignmentStatus.ACTIVE,
+    ))
+    db.commit()
+    chat = f"/api/staff/candidates/{alice.user.id}/chat"
+
+    # Only the assigned agent can open or write in the conversation.
+    assert other_client.get(chat).status_code == 403
+    assert other_client.post(chat, json={"body": "hi"}, headers=csrf_headers(other_client)).status_code == 403
+    assert alice.get(chat).status_code == 403
+
+    opened = agent_client.get(chat)
+    assert opened.status_code == 200, opened.text
+    assert opened.json()["data"]["messages"] == []
+    assert agent_client.post(chat, json={"body": "   "}, headers=csrf_headers(agent_client)).status_code == 422
+    sent = agent_client.post(chat, json={"body": "Hello, I am your agent."}, headers=csrf_headers(agent_client))
+    assert sent.status_code == 200
+    assert sent.json()["data"]["message"]["sender"] == "agent"
+
+    # The candidate sees the agent's message in their own thread and knows who the agent is.
+    mine = alice.get("/api/support/thread").json()["data"]
+    assert [m["body"] for m in mine["messages"]] == ["Hello, I am your agent."]
+    assert mine["messages"][0]["meta"]["staff_name"]
+    assert len(mine["agents"]) == 1
+    assert db.scalar(select(Notification).where(Notification.user_id == alice.user.id, Notification.type == "support_message"))
+
+    reply = alice.post("/api/support/messages", json={"body": "Thanks!"}, headers=csrf_headers(alice))
+    assert reply.status_code == 200
+    assert db.scalar(select(Notification).where(Notification.user_id == agent.id, Notification.type == "support_message"))
+    seen = agent_client.get(chat).json()["data"]["messages"]
+    assert [m["sender"] for m in seen] == ["agent", "user"]
+
+    inbox = agent_client.get("/api/staff/chats").json()["data"]["items"]
+    assert len(inbox) == 1 and inbox[0]["awaiting_reply"] is True and inbox[0]["last_message"] == "Thanks!"
+
+    # Payment links and live-interview tokens never reach the agent.
+    import uuid as _uuid
+    thread_id = _uuid.UUID(mine["thread"]["id"])
+    db.add(SupportMessage(thread_id=thread_id, sender="system", kind="token", body="token 12345678", meta={"token": "12345678"}))
+    db.commit()
+    assert "12345678" not in agent_client.get(chat).text
+    assert any(m["kind"] == "token" for m in alice.get("/api/support/thread").json()["data"]["messages"])
+
+
 def test_entitlement_grant(db, alice):
     row = entitlement_service.grant_entitlement(
         db, alice.user, sku="CAND-ENT", source_type="admin", source_id="test",

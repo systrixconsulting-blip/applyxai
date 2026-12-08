@@ -359,9 +359,32 @@ def set_status(db: Session, partner: Partner, status: PartnerStatus) -> Partner:
     return partner
 
 
+def _tell_partner(db: Session, partner: Partner | None, type_: str, title: str, body: str, link: str) -> None:
+    """In-app note for the partner user; never lets a notification problem block the admin action."""
+    if partner is None or partner.user_id is None:
+        return
+    from backend.app.services import notification_service
+
+    try:
+        with db.begin_nested():
+            notification_service.notify(db, partner.user_id, type_, title, body, link)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+KYC_COPY = {
+    KycStatus.VERIFIED: ("KYC verified", "Your KYC is verified. You can now earn commission and request payouts."),
+    KycStatus.REJECTED: ("KYC needs attention", "Your KYC was rejected. Re-upload your documents in Profile."),
+}
+
+
 def set_kyc(db: Session, partner: Partner, status: KycStatus) -> Partner:
+    changed = partner.kyc_status != status
     partner.kyc_status = status
     db.flush()
+    if changed and status in KYC_COPY:
+        title, body = KYC_COPY[status]
+        _tell_partner(db, partner, "partner_kyc", title, body, "/partner/profile")
     return partner
 
 
@@ -660,10 +683,11 @@ def maybe_accrue_candidate_commission(db: Session, assignment: InstituteAssignme
     return row
 
 
-def commission_out(row: PartnerCommission) -> dict:
+def commission_out(row: PartnerCommission, institute_name: str = "") -> dict:
     return {
         "id": str(row.id),
         "institute_id": str(row.institute_id) if row.institute_id else None,
+        "institute_name": institute_name,
         "amount_cents": row.amount_cents,
         "currency": row.currency,
         "commission_mode": row.commission_mode.value,
@@ -678,15 +702,21 @@ def commission_out(row: PartnerCommission) -> dict:
 def list_commissions(db: Session, partner: Partner) -> list[dict]:
     rows = db.scalars(select(PartnerCommission).where(PartnerCommission.partner_id == partner.id)
                       .order_by(PartnerCommission.created_at.desc())).all()
-    return [commission_out(r) for r in rows]
+    names = {i.id: i.name for i in db.scalars(select(Institute).where(Institute.id.in_([r.institute_id for r in rows if r.institute_id])))} if rows else {}
+    return [commission_out(r, names.get(r.institute_id, "")) for r in rows]
 
 
 def set_commission_status(db: Session, commission_id: uuid.UUID, status: CommissionStatus) -> PartnerCommission:
     row = db.get(PartnerCommission, commission_id)
     if row is None:
         raise AppError("NOT_FOUND", "Commission not found.", 404)
+    changed = row.status != status
     row.status = status
     db.flush()
+    if changed and status == CommissionStatus.APPROVED:
+        amount = f"{row.currency or 'INR'} {row.amount_cents / 100:.2f}"
+        _tell_partner(db, db.get(Partner, row.partner_id), "partner_commission_approved",
+                      "Commission approved", f"{amount} is now available for payout.", "/partner/payouts")
     return row
 
 
@@ -722,6 +752,9 @@ def list_payouts(db: Session, partner: Partner) -> list[dict]:
     return [payout_out(r) for r in rows]
 
 
+PAYOUT_COPY = {PayoutStatus.APPROVED: "Payout approved", PayoutStatus.PAID: "Payout paid", PayoutStatus.REJECTED: "Payout rejected"}
+
+
 def set_payout_status(db: Session, payout_id: uuid.UUID, status: PayoutStatus, note: str = "") -> PartnerPayout:
     row = db.get(PartnerPayout, payout_id)
     if row is None:
@@ -734,12 +767,18 @@ def set_payout_status(db: Session, payout_id: uuid.UUID, status: PayoutStatus, n
                 "Partner KYC must be verified before approving or marking a payout paid.",
                 409,
             )
+    changed = row.status != status
     row.status = status
     if note:
         row.note = note[:500]
     if status in (PayoutStatus.APPROVED, PayoutStatus.PAID, PayoutStatus.REJECTED):
         row.processed_at = _now()
     db.flush()
+    if changed and status in PAYOUT_COPY:
+        amount = f"{row.currency or 'INR'} {row.amount_cents / 100:.2f}"
+        _tell_partner(db, db.get(Partner, row.partner_id), "partner_payout",
+                      PAYOUT_COPY[status], f"Your payout of {amount} was {status.value}. {row.note or ''}".strip(),
+                      "/partner/payouts")
     return row
 
 

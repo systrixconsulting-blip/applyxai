@@ -153,12 +153,10 @@ def create_job(
     location: str,
     sources: list[str],
     max_results: int,
-    owner_institute_id=None,
 ) -> InstituteScrapeJob:
     cap = min(max_results, settings.OUTREACH_MAX_LEADS_PER_JOB)
     job = InstituteScrapeJob(
         created_by_user_id=admin_user_id,
-        owner_institute_id=owner_institute_id,
         query=query,
         location=location.strip(),
         sources=sources,
@@ -235,7 +233,6 @@ def _upsert_lead(
 
     lead = InstituteLead(
         job_id=job.id,
-        owner_institute_id=getattr(job, "owner_institute_id", None),
         source_platform=platform,
         source_url=url[:2000],
         dedupe_key=key,
@@ -291,12 +288,31 @@ def _crawl_institute_pages(
     return snippets, all_candidates, resolved_site
 
 
+def cancel_job(db: Session, job_id: uuid.UUID) -> InstituteScrapeJob:
+    """Stop a queued or running scrape. Completed/failed jobs cannot be cancelled."""
+    job = db.get(InstituteScrapeJob, job_id)
+    if job is None:
+        raise AppError("NOT_FOUND", "Scrape job not found.", 404)
+    if job.status in ("completed", "completed_with_errors", "failed", "cancelled"):
+        raise AppError("INVALID_STATUS", f"Cannot cancel a {job.status} scrape job.", 409)
+    job.status = "cancelled"
+    job.finished_at = job.finished_at or _now()
+    job.error_message = (job.error_message or "").strip() or "Cancelled by admin."
+    db.flush()
+    return job
+
+
+def _job_was_cancelled(db: Session, job: InstituteScrapeJob) -> bool:
+    db.refresh(job)
+    return job.status == "cancelled"
+
+
 def run_scrape_job(db: Session, job_id: uuid.UUID) -> None:
     job = db.get(InstituteScrapeJob, job_id)
     if job is None:
         logger.warning("scrape job missing %s", job_id)
         return
-    if job.status in ("completed", "completed_with_errors", "failed"):
+    if job.status in ("completed", "completed_with_errors", "failed", "cancelled"):
         return
 
     job.status = "running"
@@ -325,6 +341,8 @@ def run_scrape_job(db: Session, job_id: uuid.UUID) -> None:
         seen_candidate_urls: set[str] = set()
 
         for platform, search_q in queries:
+            if _job_was_cancelled(db, job):
+                return
             if job.leads_found >= job.max_results:
                 break
             stats["search_queries_run"] += 1
@@ -477,6 +495,10 @@ def run_scrape_job(db: Session, job_id: uuid.UUID) -> None:
 
         stats["leads_created"] = job.leads_found
         stats["partial"] = bool(stats["partial"] or hard_errors or stats["firecrawl_errors"])
+
+        if _job_was_cancelled(db, job):
+            job.stats = stats
+            return
 
         if hard_errors and job.leads_found == 0 and not stats["search_results"]:
             job.status = "failed"

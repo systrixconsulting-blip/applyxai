@@ -1,6 +1,6 @@
 """Public site content (CMS). No authentication."""
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import PlainTextResponse, Response
 from sqlalchemy.orm import Session
 
@@ -17,6 +17,24 @@ public_files = APIRouter(tags=["site"])
 @router.get("/public", summary="Public branding, banner, landing copy, legal text, and SEO")
 def public_site(db: Session = Depends(get_db)):
     return ok(ps.get_public_site(db))
+
+
+@router.get("/campus", summary="Public institute site for the request hostname")
+def campus_site(request: Request, db: Session = Depends(get_db)):
+    from backend.app.services.institute_service import public_campus
+
+    return ok(public_campus(db, request.url.hostname or ""))
+
+
+@router.get("/campus-login-brand", summary="Training-center login brand for a campus candidate email")
+def campus_login_brand_endpoint(
+    email: str = Query("", description="Candidate email with an open campus seat"),
+    db: Session = Depends(get_db),
+):
+    """Returns campus theme/logo when the email has an open seat. brand is null when unknown."""
+    from backend.app.services.institute_service import campus_login_brand_for_email
+
+    return ok({"brand": campus_login_brand_for_email(db, email)})
 
 
 @router.get("/robots.txt", summary="Robots.txt from CMS SEO settings", response_class=PlainTextResponse)
@@ -37,6 +55,27 @@ def robots_public(db: Session = Depends(get_db)):
 @public_files.get("/sitemap.xml", include_in_schema=False)
 def sitemap_public(db: Session = Depends(get_db)):
     return sitemap_xml(db)
+
+
+@router.get("/top-companies", summary="Public list of top employer logos for the trust bar")
+def top_companies(db: Session = Depends(get_db)):
+    from backend.app.models import CompanyDirectoryProfile
+    from sqlalchemy import select as sel
+
+    rows = db.execute(
+        sel(
+            CompanyDirectoryProfile.company_name,
+            CompanyDirectoryProfile.logo_url,
+            CompanyDirectoryProfile.website,
+        )
+        .where(CompanyDirectoryProfile.logo_url != "", CompanyDirectoryProfile.logo_url.isnot(None))
+        .order_by(CompanyDirectoryProfile.company_name)
+        .limit(30)
+    ).all()
+    return ok([
+        {"name": r.company_name or "", "logo_url": r.logo_url, "website": r.website or ""}
+        for r in rows if r.logo_url
+    ])
 
 
 @router.get("/agent-release", summary="Latest desktop agent version and download URL for auto-update checks")

@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.models.base import Base, JSONType, TimestampMixin, UTCDateTime, UUIDPrimaryKeyMixin, str_enum
@@ -72,6 +72,8 @@ class InstituteAssignment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     accepted_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     released_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     note: Mapped[str] = mapped_column(Text, default="")
+    # What the institute recorded about the candidate: course, batch, roll number, contact and education.
+    details: Mapped[dict] = mapped_column(JSONType, default=dict, server_default="{}")
 
     institute: Mapped[Institute] = relationship(back_populates="assignments")
     seat: Mapped[InstituteSeat | None] = relationship(back_populates="assignment")
@@ -87,3 +89,33 @@ class InstituteInvite(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     accepted_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
     assignment: Mapped[InstituteAssignment] = relationship(back_populates="invites")
+
+
+class InstituteStudentOrder(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Pending student enrollment paid by the institute (student-type advance)."""
+
+    __tablename__ = "institute_student_orders"
+
+    institute_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("institutes.id", ondelete="CASCADE"), index=True)
+    created_by_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    candidate_name: Mapped[str] = mapped_column(String(190), default="")
+    candidate_phone: Mapped[str] = mapped_column(String(32), default="")
+    candidate_email: Mapped[str] = mapped_column(String(320), index=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+    # Short-lived; cleared after fulfill.
+    draft_password: Mapped[str] = mapped_column(Text, default="")
+    details: Mapped[dict] = mapped_column(JSONType, default=dict)
+    fee_rupees: Mapped[int] = mapped_column(Integer, default=0)
+    gst_rupees: Mapped[int] = mapped_column(Integer, default=0)
+    total_rupees: Mapped[int] = mapped_column(Integer, default=0)
+    advance_cents: Mapped[int] = mapped_column(Integer, default=0)
+    currency: Mapped[str] = mapped_column(String(8), default="INR")
+    status: Mapped[str] = mapped_column(String(16), default="pending", index=True)  # pending, paid, cancelled, expired
+    provider: Mapped[str] = mapped_column(String(32), default="null")
+    provider_link_id: Mapped[str] = mapped_column(String(128), default="")
+    provider_link_url: Mapped[str] = mapped_column(String(1024), default="")
+    payment_id: Mapped[str] = mapped_column(String(255), default="")
+    assignment_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("institute_assignments.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    credentials_sent: Mapped[bool] = mapped_column(Boolean, default=False)

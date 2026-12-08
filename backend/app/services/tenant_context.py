@@ -18,6 +18,7 @@ from backend.app.core.cookies import INSTITUTE_COOKIE
 from backend.app.core.errors import AppError
 from backend.app.core.security import decode_institute_context_token
 from backend.app.models import Institute, InstituteMember, InstituteStatus, User
+from backend.app.services.domain_names import PLATFORM_ZONE
 from backend.app.services.hostname_resolver import (
     DATABASE_FAILURE,
     SERVING,
@@ -25,8 +26,8 @@ from backend.app.services.hostname_resolver import (
 )
 
 PLATFORM_HOSTS = frozenset({
-    "applyxai.com",
-    "www.applyxai.com",
+    PLATFORM_ZONE,
+    f"www.{PLATFORM_ZONE}",
     "localhost",
     "testserver",
     "127.0.0.1",

@@ -327,3 +327,18 @@ class AiIn(BaseModel):
     @classmethod
     def _strip_url(cls, value: str) -> str:
         return value.rstrip("/")
+
+    @model_validator(mode="after")
+    def _validate_base_url(self) -> "AiIn":
+        from backend.app.core.errors import AppError
+        from backend.app.services.ai_url_safety import assert_ai_base_url_safe
+
+        # Gemini chat uses Google's fixed endpoint; still normalize/store base_url for OpenAI paths.
+        if self.provider != "gemini":
+            try:
+                self.base_url = assert_ai_base_url_safe(self.base_url, provider=self.provider)
+            except AppError as exc:
+                raise ValueError(exc.message) from exc
+        else:
+            self.base_url = (self.base_url or "").rstrip("/")
+        return self

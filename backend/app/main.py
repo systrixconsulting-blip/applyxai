@@ -15,13 +15,15 @@ from fastapi.middleware.cors import CORSMiddleware
 logger = logging.getLogger("applyxai")
 
 from backend.app.api import (
-    admin, admin_catalogue, admin_domains, admin_job_sources, admin_outreach, admin_staff, agent, applications, application_executions, application_preparations, auth, automation, billing,
+    admin, admin_catalogue, admin_finance, admin_ops, admin_domains, admin_job_sources, admin_outreach, admin_portals, admin_staff, agent, applications, application_executions, application_preparations, auth, automation, billing,
     browser_executions,
+    candidate_gmail,
     catalogue,
+    connect,
     dashboard, health,
-    institute, institute_outreach, internal_outreach, jobs, live_interviews, mock_interviews, notifications, partner,
+    institute, internal_outreach, job_brief, job_logins, jobs, live_interviews, mock_interviews, notifications, orders, partner,
     plans, profile, staff,
-    profile_linkedin, questions, referrals, resumes, settings_automation, site, support,
+    profile_linkedin, questions, referrals, resumes, settings_automation, site, staff_portals, support,
 )
 from backend.app.core.config import settings
 from backend.app.core.csrf import CSRFMiddleware
@@ -50,6 +52,16 @@ async def _lifespan(_app: FastAPI):
                 logger.info("Synced platform notification and email template defaults")
     except Exception:
         logger.exception("Platform template default sync failed")
+
+    try:
+        with SessionLocal() as db:
+            from backend.app.services import job_brief_service
+
+            recovered = job_brief_service.fail_interrupted_runs(db)
+            if recovered:
+                logger.info("Failed %d interrupted job search run(s) on startup", recovered)
+    except Exception:
+        logger.exception("Interrupted search-run recovery failed")
     if settings.APP_ENV == "production":
         from backend.app.core.startup_validation import assert_production_runtime
         assert_production_runtime()
@@ -90,6 +102,10 @@ def create_app() -> FastAPI:
     app.include_router(profile.router, prefix="/api")
     app.include_router(profile_linkedin.router, prefix="/api")
     app.include_router(questions.router, prefix="/api")
+    app.include_router(job_brief.router, prefix="/api")
+    app.include_router(job_logins.router, prefix="/api")
+    app.include_router(candidate_gmail.router, prefix="/api")
+    app.include_router(staff_portals.router, prefix="/api")
     app.include_router(settings_automation.router, prefix="/api")
     app.include_router(resumes.router, prefix="/api")
     app.include_router(jobs.router, prefix="/api")
@@ -115,13 +131,17 @@ def create_app() -> FastAPI:
     app.include_router(admin_domains.router, prefix="/api")
     app.include_router(admin_job_sources.router, prefix="/api")
     app.include_router(admin_catalogue.router, prefix="/api")
+    app.include_router(admin_portals.router, prefix="/api")
+    app.include_router(admin_ops.router, prefix="/api")
     app.include_router(admin_staff.router, prefix="/api")
     app.include_router(catalogue.router, prefix="/api")
+    app.include_router(orders.router, prefix="/api")
+    app.include_router(admin_finance.router, prefix="/api")
+    app.include_router(connect.router, prefix="/api")
     app.include_router(staff.router, prefix="/api")
     app.include_router(admin_outreach.router, prefix="/api")
     app.include_router(internal_outreach.router, prefix="/api")
     app.include_router(institute.router, prefix="/api")
-    app.include_router(institute_outreach.router, prefix="/api")
     app.include_router(institute.invites, prefix="/api")
     app.include_router(partner.router, prefix="/api")
     app.include_router(referrals.router, prefix="/api")

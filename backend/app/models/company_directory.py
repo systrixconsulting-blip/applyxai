@@ -13,6 +13,11 @@ class CompanyDirectoryProfile(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     company_key: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     company_name: Mapped[str] = mapped_column(String(255), default="")
+    website: Mapped[str] = mapped_column(String(512), default="")
+    location: Mapped[str] = mapped_column(String(255), default="")
+    industry: Mapped[str] = mapped_column(String(255), default="")
+    about: Mapped[str] = mapped_column(Text, default="")
+    logo_url: Mapped[str] = mapped_column(String(512), default="")
     status: Mapped[str] = mapped_column(String(32), default="idle", index=True)
     contacts: Mapped[list] = mapped_column(JSONType, default=list)
     job_links: Mapped[list] = mapped_column(JSONType, default=list)

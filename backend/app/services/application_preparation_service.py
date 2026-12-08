@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import datetime, timezone
 
@@ -26,11 +27,16 @@ from backend.app.models import (
     UserProfile,
 )
 from backend.app.services import resume_service
+from backend.app.services.company_names import board_names, employer_or_blank
 from backend.app.services.ai_service import AiTask, ai_available, complete, last_call
 from backend.app.services.notification_service import notify
 from backend.app.services.staff_service import assert_candidate_assignment
 
 CONSENT = "I approve this application package for this job only. This does not authorize submission."
+STANDING_PREFIX = "standing-consent:"
+# An answer is settled once the candidate typed it, or the candidate already stated it in their own master profile or
+# job brief (the agent copies it in with the label "profile_prefilled"). Neither needs a second confirmation.
+CONFIRMED_ANSWER_STATUSES = frozenset({"candidate_confirmed", "profile_prefilled"})
 TERMINAL = frozenset({"cancelled", "rejected"})
 TRANSITIONS = {
     "draft": {"job_selected", "cancelled"},
@@ -108,6 +114,9 @@ def create_draft(db, user: User, job_id: uuid.UUID, idempotency_key: str, *, ins
     active = _active(db, user.id, job.id)
     if active is not None:
         return active
+    from backend.app.services import job_verification_service
+
+    job_verification_service.block_if_scam(db, job)  # a scam posting never gets a resume, whoever asks
     row = ApplicationPreparation(
         user_id=user.id, job_id=job.id, idempotency_key=idempotency_key,
         institute_id=institute.id if institute is not None else None, status="draft",
@@ -148,7 +157,7 @@ def assess(db, user: User, preparation_id: uuid.UUID) -> ApplicationPreparation:
     row.validation_status = "needs_input" if row.assessment["missing"] else "checked"
     if row.status == "eligibility_check" and row.assessment["missing"]:
         _transit(db, row, user, "validation_required", "eligibility_recorded")
-    notify(db, user.id, "application_preparation", "Eligibility assessment is ready", "Review missing information before preparation.", "/app/preparations")
+    notify(db, user.id, "application_preparation", "Eligibility assessment is ready", "Review missing information before preparation.", "/app")
     return row
 
 
@@ -252,10 +261,14 @@ def prepare(db, user: User, preparation_id: uuid.UUID) -> ApplicationPreparation
     resume = db.scalar(select(Resume).where(Resume.user_id == user.id, Resume.is_default.is_(True)))
     package, provider, live = _package(db, profile, job)
     answers = _questions(profile)
-    text = _resume_text(profile, job, resume)
+    text = _resume_text(profile, job, resume, user=user, package=package)
+    resume_label, resume_filename = _customized_resume_label(resume, job)
+    company = (job.company or "").strip()
+    title = (job.title or "").strip()
+    target = f"{title} at {company}".strip(" at") if (title or company) else ""
     generated = resume_service.save_generated_pdf(
-        db, user, filename=f"{job.title[:40]}-customized.pdf", data=resume_service.text_pdf(text.splitlines()),
-        name=f"Customized for {job.title}"[:255],
+        db, user, filename=resume_filename, data=resume_service.resume_pdf(text, target=target),
+        name=resume_label,
         metadata={
             "generated_by": "preparation",
             "source_resume_id": str(resume.id) if resume else None,
@@ -273,8 +286,11 @@ def prepare(db, user: User, preparation_id: uuid.UUID) -> ApplicationPreparation
         "customized_resume_id": str(generated.id),
         "original_preserved": True,
         "storage_path_exposed": False,
-        "customized_text": text,
-        "comparison": "The original resume file is unchanged. The customized PDF uses only stored profile facts.",
+        "customized_text": text[:8000],
+        "comparison": (
+            "The original resume file is unchanged. The customized PDF is a full copy of that resume content "
+            "(or the stored profile when the file cannot be read), labeled for this employer."
+        ),
         "provider": provider,
         "ai_live": live,
     }
@@ -302,7 +318,7 @@ def prepare(db, user: User, preparation_id: uuid.UUID) -> ApplicationPreparation
     _transit(db, row, user, target, "preparation_recorded", {"provider": provider, "ai_live": live})
     if target == "prepared":
         _transit(db, row, user, "ready_for_candidate_review", "ready_for_review")
-    notify(db, user.id, "application_preparation", "Application preparation is ready for review", "Nothing has been submitted.", "/app/preparations")
+    notify(db, user.id, "application_preparation", "Application preparation is ready for review", "Nothing has been submitted.", "/app")
     return row
 
 
@@ -311,26 +327,77 @@ def grounded_skills(claimed: list[str], stored: list[str]) -> list[str]:
     return [item for item in claimed if item.lower() in allowed]
 
 
+def _job_description_text(job) -> str:
+    """Full JD text used to tailor the resume (description + responsibilities + skills)."""
+    parts = [
+        str(getattr(job, "title", "") or "").strip(),
+        str(getattr(job, "company", "") or "").strip(),
+        str(getattr(job, "description", "") or "").strip(),
+        str(getattr(job, "responsibilities", "") or "").strip(),
+    ]
+    required = getattr(job, "required_skills", None) or []
+    preferred = getattr(job, "preferred_skills", None) or []
+    if required:
+        parts.append("Required skills: " + ", ".join(str(s) for s in required if s))
+    if preferred:
+        parts.append("Preferred skills: " + ", ".join(str(s) for s in preferred if s))
+    return "\n\n".join(p for p in parts if p)[:12000]
+
+
+def _skills_matched_to_jd(skills: list[str], jd: str) -> list[str]:
+    """Put JD-overlapping skills first without inventing new ones."""
+    if not skills:
+        return []
+    blob = (jd or "").lower()
+    if not blob:
+        return list(skills)
+    hit, rest = [], []
+    for skill in skills:
+        if skill and skill.lower() in blob:
+            hit.append(skill)
+        else:
+            rest.append(skill)
+    return hit + rest
+
+
 def _package(db, profile, job):
     skills = grounded_skills(_skills(profile.skills if profile else []), _skills(profile.skills if profile else []))
     history = profile.work_history if profile else []
     education = profile.education if profile else []
     summary = (profile.summary if profile else "") or ""
+    jd = _job_description_text(job)
+    skills = _skills_matched_to_jd(skills, jd)
     provider, live = "manual", False
     recorded_usage = None
     if profile is not None and ai_available(db, feature="applications"):
         try:
             generated = complete(
                 db, AiTask.RESUME_TAILOR, feature="applications",
-                system="Use only the supplied candidate facts. Do not add employers, skills, education, or dates.",
-                user=f"Facts: skills={skills}; summary={summary[:500]}; job={job.title}",
-                max_tokens=400,
+                system=(
+                    "Rewrite the candidate summary for this job description using only the supplied facts. "
+                    "Do not add employers, skills, education, degrees, or dates that are not in the facts. "
+                    "Emphasize overlapping skills from the JD. Keep it under 120 words, plain professional tone."
+                ),
+                user=(
+                    f"Facts: skills={skills}; summary={summary[:800]}; "
+                    f"job_title={job.title}; company={job.company};\n"
+                    f"job_description:\n{jd[:3500]}"
+                ),
+                max_tokens=450,
             )
-            grounded = bool(generated) and all(
-                part.lower() in summary.lower() or part.lower() in " ".join(skills).lower() for part in generated.split()
-            )
+            # Soft ground: most content words must come from facts or the JD — never invent freely.
+            grounded = False
+            if generated and len(generated.strip()) > 40:
+                content_words = [w for w in generated.replace(",", " ").split() if len(w) > 3]
+                ok = sum(
+                    1 for w in content_words
+                    if w.lower() in summary.lower()
+                    or w.lower() in " ".join(skills).lower()
+                    or w.lower() in jd.lower()
+                )
+                grounded = bool(content_words) and (ok / max(len(content_words), 1)) >= 0.55
             if grounded:
-                summary = generated
+                summary = generated.strip()
                 provider, live = "existing_gateway", True
             else:
                 provider, live = "manual", False
@@ -355,8 +422,9 @@ def _package(db, profile, job):
         "certifications": [],
         "projects": [],
         "achievements": [],
+        "jd_tailored": bool(jd),
         "missing": [name for name, value in (("summary", summary), ("skills", skills), ("education", education), ("employment", history)) if not value],
-        "grounding": "Statements are limited to stored profile fields. Missing sections stay empty.",
+        "grounding": "Statements are limited to stored profile fields and the job description. Missing sections stay empty.",
         "provider": provider,
         "ai_live": live,
         "usage": recorded_usage,
@@ -364,20 +432,144 @@ def _package(db, profile, job):
     }, provider, live
 
 
-def _resume_text(profile, job, resume) -> str:
-    skills = ", ".join(_skills(profile.skills if profile else [])) or "Not stored"
-    history = profile.work_history if profile else []
-    lines = [
-        f"Customized emphasis for {job.title} at {job.company}.",
-        "Original resume file is preserved and is not replaced.",
-        f"Source resume id: {resume.id if resume else 'none'}.",
-        f"Skills on file: {skills}.",
-    ]
+def _source_resume_base_name(resume) -> str:
+    """Display stem of the master resume (prefer stored name over filename)."""
+    if resume is None:
+        return "Resume"
+    raw = (resume.name or "").strip() or (resume.filename or "").strip() or "Resume"
+    if "." in raw and raw.rsplit(".", 1)[-1].lower() in {"pdf", "doc", "docx", "txt"}:
+        raw = raw.rsplit(".", 1)[0]
+    return raw[:120] or "Resume"
+
+
+def _customized_resume_label(resume, job) -> tuple[str, str]:
+    """Keep the original resume name and mark which employer it was updated for."""
+    base = _source_resume_base_name(resume)
+    company = (getattr(job, "company", None) or "").strip()
+    target = company or (getattr(job, "title", None) or "").strip() or "this role"
+    label = f"{base} updated for {target}"[:255]
+    safe = "".join(ch if ch.isalnum() or ch in " ._-" else "-" for ch in label).strip(" .-") or "resume-updated"
+    return label, f"{safe[:100]}.pdf"
+
+
+def _format_history_item(item) -> str:
+    if isinstance(item, dict):
+        parts = []
+        for key in (
+            "title", "role", "position", "company", "employer", "organization", "degree",
+            "school", "institution", "field", "dates", "start", "end", "location",
+            "description", "summary", "name",
+        ):
+            value = str(item.get(key) or "").strip()
+            if value and value not in parts:
+                parts.append(value)
+        if not parts:
+            parts = [str(value).strip() for value in item.values() if str(value).strip()]
+        return " — ".join(parts)
+    return str(item).strip()
+
+
+def _resume_body_from_source(resume: Resume | None) -> str:
+    """Prefer the stored full text of the master resume, then extract from the file."""
+    if resume is None:
+        return ""
+    content = resume.structured_content if isinstance(resume.structured_content, dict) else {}
+    for key in ("plain_text", "text"):
+        plain = str(content.get(key) or "").strip()
+        if plain:
+            return plain
+    try:
+        from backend.app.services import resume_text_service
+
+        path = resume_service.absolute_path(resume)
+        if path.is_file():
+            text = resume_text_service.extract_text(path, resume.file_type or "pdf")
+            if text and text.strip():
+                return text.strip()
+    except Exception:
+        pass
+    return ""
+
+
+def _resume_text_from_profile(user: User | None, profile, job, resume) -> str:
+    """Full resume assembled from profile fields when the source file text is unavailable."""
+    name = ""
+    email = ""
+    if user is not None:
+        name = " ".join(part for part in (user.first_name, user.last_name) if part).strip()
+        email = (user.email or "").strip()
+    phone = (profile.phone if profile else "") or ""
+    headline = (profile.headline if profile else "") or (profile.current_title if profile else "") or ""
+    summary = (profile.summary if profile else "") or ""
+    skills = _skills(profile.skills if profile else [])
+    if resume is not None and resume.master_skills:
+        for skill in _skills(resume.master_skills):
+            if skill not in skills:
+                skills.append(skill)
+    history = [line for line in (_format_history_item(item) for item in (profile.work_history if profile else [])) if line]
+    education = [line for line in (_format_history_item(item) for item in (profile.education if profile else [])) if line]
+    lines = []
+    if name:
+        lines.append(name)
+    contact = " | ".join(part for part in (phone, email) if part)
+    if contact:
+        lines.append(contact)
+    if headline:
+        lines.extend(["", headline])
+    if summary:
+        lines.extend(["", "Summary", summary])
+    if skills:
+        lines.extend(["", "Skills", ", ".join(skills)])
     if history:
-        lines.append("Employment on file: " + "; ".join(str(item)[:120] for item in history[:5]))
-    else:
-        lines.append("Employment history: not stored.")
+        lines.extend(["", "Experience", *history])
+    if education:
+        lines.extend(["", "Education", *education])
+    if profile and profile.experience_years is not None:
+        lines.extend(["", f"Experience years: {profile.experience_years}"])
+    if profile and (profile.current_company or profile.current_title):
+        lines.append(
+            f"Current: {(profile.current_title or '').strip()}"
+            + (f" at {profile.current_company}" if profile.current_company else "")
+        )
+    if not lines:
+        lines = [
+            _source_resume_base_name(resume),
+            f"Role focus: {job.title} at {job.company}".strip(" at"),
+            "No resume text or profile details were available to copy.",
+        ]
     return "\n".join(lines)
+
+
+def _resume_text(profile, job, resume, user: User | None = None, package: dict | None = None) -> str:
+    """Build a complete customized resume body from the original resume (or full profile), aligned to the JD."""
+    label, _ = _customized_resume_label(resume, job)
+    company = (job.company or "").strip()
+    title = (job.title or "").strip()
+    header = [label]
+    if title or company:
+        header.append(f"Target role: {title}" + (f" at {company}" if company else ""))
+    tailored_summary = str((package or {}).get("profile_summary") or "").strip()
+    relevant = [str(s).strip() for s in ((package or {}).get("relevant_skills") or []) if str(s).strip()]
+    if tailored_summary:
+        header.extend(["", "Professional summary", tailored_summary])
+    if relevant:
+        header.extend(["", "Skills emphasized for this role", ", ".join(relevant[:24])])
+    header.append("")
+    body = _resume_body_from_source(resume)
+    if not body:
+        body = _resume_text_from_profile(user, profile, job, resume)
+    # Prefer JD-matched skill order when the body has a Skills section we can soft-replace.
+    if relevant and body:
+        def _replace_skills(match: re.Match[str]) -> str:
+            return match.group(1) + ", ".join(relevant[:24])
+
+        body, _n = re.subn(
+            r"(?im)^((?:skills|technical skills|core skills)\s*[:\-]?\s*)(.+)$",
+            _replace_skills,
+            body,
+            count=1,
+        )
+    return "\n".join(header) + body
 
 
 def _questions(profile) -> list[dict]:
@@ -399,6 +591,9 @@ def _questions(profile) -> list[dict]:
 
 def save_answers(db, user, preparation_id, answers: list[dict]):
     row = _owner_or_404(_load(db, preparation_id), user)
+    # A candidate who had approved this package and then edits it has approved the edited version too: the edit is theirs.
+    # The agent's approval and any execution authorization still belong to the old version and are reset.
+    reapprove = row.candidate_approval_status in {"approved", "invalidated"}
     if row.candidate_approval_status == "approved" or row.agent_approval_status == "approved":
         _invalidate(db, row, user, "answers_changed")
     current = {item["key"]: dict(item) for item in (row.answers or [])}
@@ -422,7 +617,32 @@ def save_answers(db, user, preparation_id, answers: list[dict]):
     _event(db, row, user, "answers_saved", row.status, row.status, {"count": len(answers)})
     if not required_open and row.status == "validation_required":
         _transit(db, row, user, "ready_for_candidate_review", "validation_completed")
+    if reapprove and not required_open and row.status not in TERMINAL:
+        _approve_after_edit(db, row, user)
     return row
+
+
+def _approve_after_edit(db, row, user):
+    """The candidate's own edit is their approval of the new version, so they are not asked again. The package goes
+    back to the agent for review. Nothing is submitted."""
+    from backend.app.models import StaffAssignmentStatus, StaffCandidateAssignment
+
+    before = row.status
+    row.candidate_approval_status = "approved"
+    db.add(ApplicationPreparationApproval(
+        preparation_id=row.id, version=row.version, role="candidate", actor_user_id=user.id,
+        consent_text=f"{STANDING_PREFIX}candidate-edit:v{row.version}",
+    ))
+    assignment = db.scalar(select(StaffCandidateAssignment).where(
+        StaffCandidateAssignment.candidate_user_id == user.id,
+        StaffCandidateAssignment.status == StaffAssignmentStatus.ACTIVE,
+    ))
+    row.status = "agent_review_pending" if assignment is not None else "candidate_approved"
+    if assignment is not None:
+        row.staff_user_id = assignment.staff_user_id
+        notify(db, assignment.staff_user_id, "application_preparation", "A candidate updated a package",
+               "Review the updated answers. Nothing has been submitted.", "/internal/preparations")
+    _event(db, row, user, "candidate_edit_approved", before, row.status, {"version": row.version})
 
 
 def _invalidate(db, row, actor, reason):
@@ -462,18 +682,24 @@ def _expect_version(row, expected_version):
         raise AppError("OUTDATED_VERSION", "This action does not match the current application version.", 409)
 
 
-def candidate_approve(db, user, preparation_id, consent: str, expected_version: int | None = None):
+def candidate_approve(db, user, preparation_id, consent: str, expected_version: int | None = None, standing: str = ""):
+    """`standing` is a reference to the candidate's recorded standing consent (a verified job brief version).
+    It replaces the per-package statement and is stored on the approval so the basis stays auditable."""
     row = _owner_or_404(_load(db, preparation_id), user)
     _expect_version(row, expected_version)
-    if consent != CONSENT:
+    if standing:
+        recorded = f"{STANDING_PREFIX}{standing}"
+    elif consent != CONSENT:
         raise AppError("CONSENT_REQUIRED", "The exact consent statement is required.", 422)
+    else:
+        recorded = CONSENT
     if any(item["required"] and not item["answer"] for item in (row.answers or [])):
         raise AppError("VALIDATION_REQUIRED", "Required answers are missing.", 409)
     if row.status == "prepared":
         _transit(db, row, user, "ready_for_candidate_review", "ready_for_review")
     _claim(db, row, ApplicationPreparation.candidate_approval_status, {"ready_for_candidate_review"})
     approval = ApplicationPreparationApproval(
-        preparation_id=row.id, version=row.version, role="candidate", actor_user_id=user.id, consent_text=CONSENT,
+        preparation_id=row.id, version=row.version, role="candidate", actor_user_id=user.id, consent_text=recorded,
     )
     db.add(approval)
     try:
@@ -483,7 +709,113 @@ def candidate_approve(db, user, preparation_id, consent: str, expected_version: 
         raise AppError("OUTDATED_VERSION", "This version already has a candidate approval.", 409) from exc
     _transit(db, row, user, "candidate_approved", "candidate_approved", {"approval_id": str(approval.id), "version": row.version})
     row.candidate_approval_status = "approved"
-    notify(db, user.id, "application_preparation", "You approved this preparation", "This does not submit the application.", "/app/preparations")
+    notify(db, user.id, "application_preparation", "You approved this preparation", "This does not submit the application.", "/app")
+    return row
+
+
+def adopt_brief_approval(db, user, row) -> bool:
+    """The candidate sent a job brief to their agent: that is their approval for the agent to review packages for matching
+    jobs. A package that is complete and waiting for approval is approved on that basis and sent to the agent. Nothing is
+    submitted. A candidate who withdrew an approval keeps control: it is not re-applied."""
+    from backend.app.services import job_brief_service
+
+    if row.user_id != user.id or row.status != "ready_for_candidate_review":
+        return False
+    if row.candidate_approval_status in {"approved", "withdrawn"}:
+        return False
+    if any(item["required"] and not item["answer"] for item in (row.answers or [])):
+        return False
+    ref = job_brief_service.approval_ref(db, user.id)
+    if not ref:
+        return False
+    try:
+        with db.begin_nested():
+            candidate_approve(db, user, row.id, "", expected_version=row.version, standing=ref)
+            send_to_agent(db, user, row.id)
+    except AppError:
+        # No assigned agent yet, or the package changed: the candidate can still approve it by hand.
+        db.refresh(row)
+        return False
+    return True
+
+
+def _unconfirmed(row) -> list[dict]:
+    return [
+        item for item in (row.answers or [])
+        if item.get("required") and item.get("verification_status") not in CONFIRMED_ANSWER_STATUSES
+    ]
+
+
+def ask_candidate(db, agent, preparation_id):
+    """Ask the candidate, in their chat, for the required answers that are not confirmed yet. The candidate answers inside
+    the chat message and the answers are saved straight into this package."""
+    from backend.app.models import SupportMessage
+    from backend.app.services import support_service
+
+    row = _assigned(db, agent, _load(db, preparation_id))
+    if row.status in TERMINAL:
+        raise AppError("INVALID_TRANSITION", f"This package is {row.status}.", 409)
+    open_items = _unconfirmed(row)
+    if not open_items:
+        raise AppError("NOTHING_TO_ASK", "Every required answer is already confirmed.", 409)
+    job = db.get(Job, row.job_id)
+    label = f"{job.title} at {job.company}" if job is not None and job.company else (job.title if job is not None else "this job")
+    thread = support_service.ensure_thread(db, row.user_id)
+    for old in db.scalars(select(SupportMessage).where(
+        SupportMessage.thread_id == thread.id, SupportMessage.sender == "agent",
+    ).order_by(SupportMessage.created_at.desc()).limit(50)):
+        request = (old.meta or {}).get("answer_request")
+        if request and request.get("preparation_id") == str(row.id) and request.get("status") == "open":
+            old.meta = {**old.meta, "answer_request": {**request, "status": "replaced"}}
+    questions = [{"key": i["key"], "question": i["question"], "answer_type": i["answer_type"]} for i in open_items]
+    body = (
+        f"For your application to {label} I need you to confirm {len(questions)} answer"
+        f"{'' if len(questions) == 1 else 's'}. Please fill them in below:\n"
+        + "\n".join(f"- {q['question']}" for q in questions)
+    )
+    result = support_service.post_agent_message(
+        db, agent, row.user_id, body,
+        extra_meta={"answer_request": {
+            "preparation_id": str(row.id), "job": label, "questions": questions, "status": "open",
+        }},
+    )
+    _event(db, row, agent, "answers_requested", row.status, row.status, {"keys": [q["key"] for q in questions]})
+    return result["message"]
+
+
+def answer_in_chat(db, user, message_id, answers: list[dict]):
+    """The candidate answers an agent's request inside the chat. The answers are saved into the package as confirmed
+    candidate answers and the agent is told in the chat."""
+    from backend.app.models import SupportMessage
+    from backend.app.services import support_service
+
+    thread = support_service.ensure_thread(db, user.id)
+    message = db.get(SupportMessage, message_id)
+    request = (message.meta or {}).get("answer_request") if message is not None else None
+    if message is None or message.thread_id != thread.id or not request:
+        raise AppError("NOT_FOUND", "That request was not found.", 404)
+    if request.get("status") != "open":
+        raise AppError("REQUEST_CLOSED", "This request was already answered or replaced by a newer one.", 409)
+    asked = {q["key"]: q for q in request["questions"]}
+    given = {str(a.get("key") or ""): str(a.get("answer") or "").strip() for a in answers}
+    unknown = [k for k in given if k not in asked]
+    if unknown:
+        raise AppError("UNKNOWN_QUESTION", "That question was not asked.", 422)
+    blank = [asked[k]["question"] for k in asked if not given.get(k)]
+    if blank:
+        raise AppError("ANSWER_REQUIRED", "Answer every question: " + "; ".join(blank), 422)
+    row = _owner_or_404(_load(db, uuid.UUID(request["preparation_id"])), user)
+    if row.status in TERMINAL:
+        raise AppError("INVALID_TRANSITION", f"This application is {row.status}.", 409)
+    row = save_answers(db, user, row.id, [{"key": k, "answer": v} for k, v in given.items()])
+    adopt_brief_approval(db, user, row)
+    message.meta = {**message.meta, "answer_request": {
+        **request, "status": "answered", "answered_at": _now().isoformat(), "answers": given,
+    }}
+    summary = f"My answers for {request.get('job') or 'this job'}:\n" + "\n".join(
+        f"- {asked[k]['question']} {v}" for k, v in given.items()
+    )
+    support_service.post_user_message(db, user, summary)
     return row
 
 
@@ -531,6 +863,20 @@ def _assigned(db, agent, row):
     return row
 
 
+def _agent_clears_job(db, agent, row) -> None:
+    """Approving a package is the agent's call on the job too: a scam or rejected job can never be approved,
+    and a doubtful one is recorded as approved by this agent."""
+    from backend.app.services import job_verification_service as jv
+
+    job = db.get(Job, row.job_id)
+    if job is None:
+        return
+    jv.block_if_scam(db, job)
+    state = jv.view(jv.verify_job(db, job))
+    if state["status"] == "doubt":
+        jv.decide(db, agent.id, job.id, "approved", "Approved together with the package.")
+
+
 def agent_review(db, agent, preparation_id, *, decision: str, note: str = "", internal_note: str = "", expected_version: int | None = None):
     row = _assigned(db, agent, _load(db, preparation_id))
     _expect_version(row, expected_version)
@@ -539,10 +885,11 @@ def agent_review(db, agent, preparation_id, *, decision: str, note: str = "", in
         _transit(db, row, agent, "agent_changes_requested", "agent_changes", {"correction": note[:500], "version": row.version})
         if private:
             _event(db, row, agent, "internal_note", row.status, row.status, {"note": private}, internal=True)
-        notify(db, row.user_id, "application_preparation", "Your reviewer requested changes", "Open the preparation to update it.", "/app/preparations")
+        notify(db, row.user_id, "application_preparation", "Your reviewer requested changes", "Open the preparation to update it.", "/app")
     elif decision == "approve":
         if _current_approval(db, row, "candidate") is None:
             raise AppError("APPROVAL_REQUIRED", "The candidate approval is not current.", 409)
+        _agent_clears_job(db, agent, row)
         _claim(db, row, ApplicationPreparation.agent_approval_status, {"agent_review_pending"})
         approval = ApplicationPreparationApproval(
             preparation_id=row.id, version=row.version, role="agent", actor_user_id=agent.id, consent_text="",
@@ -557,7 +904,7 @@ def agent_review(db, agent, preparation_id, *, decision: str, note: str = "", in
         row.agent_approval_status = "approved"
         if note or private:
             _event(db, row, agent, "internal_note", row.status, row.status, {"note": (private or note)[:500]}, internal=True)
-        notify(db, row.user_id, "application_preparation", "Your reviewer approved the package", "The application has not been submitted.", "/app/preparations")
+        notify(db, row.user_id, "application_preparation", "Your reviewer approved the package", "The application has not been submitted.", "/app")
     elif decision == "hold":
         _transit(db, row, agent, "on_hold", "on_hold", {"version": row.version})
         if note or private:
@@ -602,8 +949,185 @@ def _with_job(db, row, *, include_internal: bool) -> dict:
     payload = public_row(row, include_internal=include_internal)
     job = db.get(Job, row.job_id)
     payload["job_title"] = job.title if job is not None else ""
-    payload["job_company"] = job.company if job is not None else ""
+    payload["job_company"] = employer_or_blank(job.company, board_names(db)) if job is not None else ""
+    if include_internal:
+        from backend.app.services import jd_capture_service, job_verification_service
+
+        payload["job_description"] = jd_capture_service.view(job)
+        payload["job_url"] = job.job_url if job is not None else ""
+        payload["job_source"] = job.platform if job is not None else ""
+        payload["verification"] = job_verification_service.views_for(db, [job]).get(job.id) if job is not None else None
     return payload
+
+
+# Where a package stands, decided once on the server so every screen agrees.
+WAITING_ON_CANDIDATE = {
+    "job_selected", "eligibility_check", "preparation_in_progress", "validation_required", "ready_for_candidate_review",
+    "candidate_changes_requested", "candidate_approved",
+}
+CLOSED_STATUSES = {"on_hold", "rejected", "cancelled"}
+RUN_ACTIVE = {
+    "awaiting_authorization", "authorized", "queued", "claimed", "browser_starting", "context_created", "preflight",
+    "navigating", "executing", "running", "resuming", "human_intervention_required",
+}
+RUN_DONE = {"submitted", "submission_pending_confirmation"}
+
+
+def stage_of(
+    row: ApplicationPreparation, *, application_status: str | None, run_status: str | None, verification: dict | None,
+    run_simulated: bool = False,
+) -> str:
+    """review | ready | applying | with_candidate | applied | simulated | blocked | closed
+
+    "simulated" is a run that ended on the built-in mock destination: nothing reached an employer, so it is never "applied"."""
+    if application_status == "applied":
+        return "applied"
+    if run_status in RUN_DONE:
+        return "simulated" if run_simulated else "applied"
+    if row.status in CLOSED_STATUSES:
+        return "closed"
+    if verification and verification.get("blocked"):
+        return "blocked"
+    if row.status == "agent_review_pending":
+        return "review"
+    if row.status == "agent_approved":
+        return "applying" if run_status in RUN_ACTIVE else "ready"
+    return "with_candidate"
+
+
+PIPELINE_STAGES = (
+    ("searched", "Searched"),
+    ("verified", "Verified"),
+    ("matched", "Matched"),
+    ("resume", "Resume build"),
+    ("applied", "Apply"),
+)
+
+
+def _stage_label(key: str, state: str) -> str:
+    """Visible step name. The apply step only reads “Applied” after a real submission."""
+    if key == "applied":
+        if state == "done":
+            return "Applied"
+        if state == "current":
+            return "Applying"
+        return "Apply"
+    if key == "resume":
+        if state == "done":
+            return "Resume ready"
+        if state == "current":
+            return "Building resume"
+        return "Resume build"
+    return dict(PIPELINE_STAGES).get(key, key.replace("_", " ").title())
+
+
+def pipeline_view(db, row: ApplicationPreparation, item: dict) -> dict:
+    """The five steps every application moves through on its own: searched, verified, matched, resume built, apply.
+
+    A step is done | current | attention | blocked | pending. The agent is only asked to act when a step says so
+    (a doubtful job, or a portal login that only they can add). The apply step is not labeled Applied until submitted."""
+    from backend.app.models import JobSiteLogin
+    from backend.app.services import job_brief_service, job_login_service
+    from backend.app.services.pipeline_service import RELEVANT_MIN_SCORE
+
+    job = db.get(Job, row.job_id)
+    verification = item.get("verification") or {}
+    score = item.get("match_score")
+    applied = item.get("stage") == "applied"
+    simulated = item.get("stage") == "simulated"
+    readiness = item.get("run_readiness") or {}
+    run_active = item.get("run_status") in RUN_ACTIVE
+    has_resume = bool((row.customized_resume or {}).get("customized_resume_id"))
+    source = (job.platform if job is not None else "").replace("-", " ").replace("_", " ")
+
+    credentials = None
+    register_url = ""
+    if job is not None:
+        waiting = job_brief_service.pending_credentials(db, row.user_id, job)
+        site_key = job_login_service.ALIASES.get(job.platform, job.platform)
+        if waiting is not None:
+            credentials = {**waiting, "blocking": True}
+            register_url = job.application_url or job.employer_website or job.job_url or ""
+        elif site_key in dict(job_login_service._approved_sites(db)) and not db.scalar(select(JobSiteLogin.id).where(
+            JobSiteLogin.user_id == row.user_id, JobSiteLogin.site_key.in_({site_key, job.platform}),
+        )):
+            credentials = {"kind": "site_login", "site": source or site_key, "site_key": site_key, "task_id": None, "blocking": False}
+            # The page where the account is created, else the site's home page, else the job itself.
+            register_url = job_login_service.SIGNUP_URLS.get(site_key) or job_login_service._home_url(site_key) or job.job_url or ""
+
+    stages = []
+    stages.append({"key": "searched", "state": "done", "detail": f"Found on {source}" if source else "Found by the job search"})
+
+    if not verification or verification.get("status") == "unchecked":
+        stages.append({"key": "verified", "state": "pending", "detail": "The job and company are checked before anything is prepared."})
+    elif verification.get("blocked"):
+        stages.append({"key": "verified", "state": "blocked", "detail": verification.get("summary") or "This job was blocked."})
+    elif verification.get("needs_approval"):
+        stages.append({"key": "verified", "state": "attention", "detail": "Doubtful. Approve or reject the job below to continue."})
+    else:
+        score_text = f" · trust {verification['score']}/100" if verification.get("score") is not None else ""
+        stages.append({"key": "verified", "state": "done", "detail": f"{verification.get('label', 'Checked')}{score_text}"})
+
+    if score is None:
+        stages.append({"key": "matched", "state": "pending", "detail": "Not scored against the candidate's brief yet."})
+    elif score >= RELEVANT_MIN_SCORE:
+        stages.append({"key": "matched", "state": "done", "detail": f"{round(score)}% match with the brief"})
+    else:
+        stages.append({"key": "matched", "state": "attention", "detail": f"Only {round(score)}% match: probably unrelated to the brief."})
+
+    if has_resume:
+        stages.append({"key": "resume", "state": "done", "detail": "Resume tailored to this job"})
+    elif row.status == "preparation_in_progress":
+        stages.append({"key": "resume", "state": "current", "detail": "Building the tailored resume now."})
+    else:
+        stages.append({"key": "resume", "state": "pending", "detail": "Built automatically once the job passes the checks."})
+
+    if applied:
+        stages.append({"key": "applied", "state": "done", "detail": "Application submitted"})
+    elif simulated:
+        stages.append({"key": "applied", "state": "attention", "detail": "Simulated run only: nothing was sent to the employer. Apply by hand, then mark it applied."})
+    elif run_active:
+        stages.append({"key": "applied", "state": "current", "detail": "Submitting now."})
+    elif credentials and credentials["blocking"]:
+        stages.append({"key": "applied", "state": "attention", "detail": f"Add the candidate's {credentials['site']} login. It applies by itself right after."})
+    elif readiness.get("manual_only"):
+        stages.append({"key": "applied", "state": "attention", "detail": "This site cannot be automated. Open the portal, apply, then mark it applied."})
+    elif row.status == "agent_approved":
+        stages.append({"key": "applied", "state": "pending", "detail": "Ready. It applies automatically."})
+    else:
+        stages.append({"key": "applied", "state": "pending", "detail": "Applies automatically once both approvals are in."})
+
+    for earlier in stages:
+        if earlier["state"] != "done":
+            if earlier["state"] == "pending":
+                earlier["state"] = "current"
+            break
+    for number, stage in enumerate(stages, 1):
+        stage["label"] = _stage_label(stage["key"], stage["state"])
+        stage["number"] = number
+    apply_url = ""
+    if job is not None:
+        apply_url = job.application_url or job.job_url or job.employer_website or ""
+    return {
+        "stages": stages,
+        "apply_url": apply_url,
+        "register_url": register_url or apply_url,
+        "credentials": credentials,
+        "manual_only": bool(readiness.get("manual_only")),
+        "submitted": bool(applied),
+    }
+
+
+def capture_job_description(db, agent, preparation_id):
+    """Read the JD from the job's link (again) and return the refreshed package."""
+    from backend.app.services import jd_capture_service
+
+    row = _assigned(db, agent, _load(db, preparation_id))
+    job = db.get(Job, row.job_id)
+    if job is None:
+        raise AppError("NOT_FOUND", "The job for this package no longer exists.", 404)
+    jd_capture_service.capture(db, job, force=True)
+    return row
 
 
 def _document_view(resume: Resume | None, *, download_prefix: str, include_internal: bool) -> dict | None:
@@ -641,6 +1165,13 @@ def _original_preview(resume: Resume | None) -> str:
 def detail(db, row: ApplicationPreparation, *, include_internal: bool) -> dict:
     payload = _with_job(db, row, include_internal=include_internal)
     resume = db.get(Resume, row.source_resume_id) if row.source_resume_id else None
+    fallback = False
+    if resume is None and include_internal:
+        # A package that is not prepared yet has no source resume: show the candidate's master (default) resume.
+        resume = db.scalar(select(Resume).where(Resume.user_id == row.user_id, Resume.is_default.is_(True)))
+        if resume is None:
+            resume = db.scalar(select(Resume).where(Resume.user_id == row.user_id).order_by(Resume.created_at.desc()))
+        fallback = resume is not None
     generated_id = (row.customized_resume or {}).get("customized_resume_id")
     generated = db.get(Resume, uuid.UUID(generated_id)) if generated_id else None
     owner_prefix = f"/api/staff/application-preparations/{row.id}/documents" if include_internal else "/api/resumes"
@@ -649,12 +1180,38 @@ def detail(db, row: ApplicationPreparation, *, include_internal: bool) -> dict:
         "name": resume.name,
         "filename": resume.filename,
         "preview": _original_preview(resume),
+        "master": bool(resume.is_default),
+        "fallback": fallback,
     }
+    if include_internal:
+        payload["candidate_resumes"] = [{
+            "id": item.id,
+            "name": item.name,
+            "filename": item.filename,
+            "is_default": bool(item.is_default),
+            "generated": bool((item.ai_metadata or {}).get("generated_by")) if isinstance(item.ai_metadata, dict) else False,
+            "created_at": item.created_at,
+            "download_path": f"/api/staff/application-preparations/{row.id}/documents/{item.id}",
+        } for item in db.scalars(select(Resume).where(Resume.user_id == row.user_id).order_by(
+            Resume.is_default.desc(), Resume.created_at.desc()))]
     payload["original_document"] = _document_view(resume, download_prefix=owner_prefix, include_internal=include_internal)
     payload["customized_document"] = _document_view(generated, download_prefix=owner_prefix, include_internal=include_internal)
     if include_internal:
         candidate = db.get(User, row.user_id)
         payload["candidate_email"] = candidate.email if candidate is not None else ""
+        from backend.app.services import application_execution_service, job_brief_service
+
+        readiness = application_execution_service.agent_readiness(db, row)
+        payload["run_readiness"] = {**readiness, "run_id": str(readiness["run_id"]) if readiness["run_id"] else None}
+        # The candidate sent a job brief but this package has no approval yet: the agent can apply the brief to it.
+        payload["brief_can_approve"] = (
+            row.candidate_approval_status in {"none", "invalidated"}
+            and row.status in {
+                "job_selected", "eligibility_check", "validation_required", "candidate_changes_requested",
+                "ready_for_candidate_review",
+            }
+            and bool(job_brief_service.approval_ref(db, row.user_id))
+        )
     approvals = db.scalars(select(ApplicationPreparationApproval).where(
         ApplicationPreparationApproval.preparation_id == row.id,
     ).order_by(ApplicationPreparationApproval.created_at)).all()
@@ -684,7 +1241,7 @@ def detail(db, row: ApplicationPreparation, *, include_internal: bool) -> dict:
     ]
     payload["unsupported"] = [
         item for item in (payload["answers"] or [])
-        if item.get("required") and item.get("verification_status") != "candidate_confirmed"
+        if item.get("required") and item.get("verification_status") not in CONFIRMED_ANSWER_STATUSES
     ]
     payload["submission_authorized"] = False
     return payload
@@ -695,7 +1252,7 @@ def list_for_candidate(db, user):
     return [_with_job(db, row, include_internal=False) for row in rows]
 
 
-def list_for_agent(db, agent):
+def list_for_agent(db, agent, *, candidate_id: uuid.UUID | None = None):
     from backend.app.models import StaffAssignmentStatus, StaffCandidateAssignment
     candidate_ids = list(db.scalars(select(StaffCandidateAssignment.candidate_user_id).where(
         StaffCandidateAssignment.staff_user_id == agent.id,
@@ -703,11 +1260,47 @@ def list_for_agent(db, agent):
     )))
     if not candidate_ids:
         return []
+    if candidate_id is not None:
+        if candidate_id not in candidate_ids:
+            return []
+        candidate_ids = [candidate_id]
     rows = db.scalars(select(ApplicationPreparation).where(
         ApplicationPreparation.user_id.in_(candidate_ids),
         ApplicationPreparation.status.notin_(("draft",)),
     ).order_by(ApplicationPreparation.updated_at.desc())).all()
-    return [_with_job(db, row, include_internal=True) for row in rows]
+    people = {u.id: u for u in db.scalars(select(User).where(User.id.in_(candidate_ids)))}
+    from backend.app.models import Application, ApplicationExecutionRequest, JobMatch
+
+    ids = [r.id for r in rows] or [uuid.uuid4()]
+    job_ids = {r.job_id for r in rows} or {uuid.uuid4()}
+    scores = {(m.user_id, m.job_id): m.score for m in db.scalars(select(JobMatch).where(
+        JobMatch.user_id.in_(candidate_ids), JobMatch.job_id.in_(job_ids)))}
+    applications = {(a.user_id, a.job_id): a.status.value for a in db.scalars(select(Application).where(
+        Application.user_id.in_(candidate_ids), Application.job_id.in_(job_ids)))}
+    runs: dict = {}
+    simulated_runs: dict = {}
+    for req in db.scalars(select(ApplicationExecutionRequest).where(
+        ApplicationExecutionRequest.preparation_id.in_(ids)).order_by(ApplicationExecutionRequest.created_at)):
+        runs[req.preparation_id] = req.status  # the latest request wins
+        simulated_runs[req.preparation_id] = bool(req.simulated_confirmation)
+    items = []
+    for row in rows:
+        item = _with_job(db, row, include_internal=True)
+        person = people.get(row.user_id)
+        item["candidate_email"] = person.email if person else ""
+        item["candidate_name"] = " ".join(p for p in (person.first_name, person.last_name) if p) if person else ""
+        item["candidate_user_id"] = row.user_id
+        item["updated_at"] = row.updated_at
+        item["created_at"] = row.created_at
+        item["match_score"] = scores.get((row.user_id, row.job_id))
+        item["application_status"] = applications.get((row.user_id, row.job_id))
+        item["run_status"] = runs.get(row.id)
+        item["stage"] = stage_of(
+            row, application_status=item["application_status"], run_status=item["run_status"], verification=item.get("verification"),
+            run_simulated=simulated_runs.get(row.id, False),
+        )
+        items.append(item)
+    return items
 
 
 def list_for_institute(db, institute: Institute):
@@ -721,12 +1314,7 @@ def get_for_candidate(db, user, preparation_id):
 
 def document_for_agent(db, agent, preparation_id, resume_id):
     row = _assigned(db, agent, _load(db, preparation_id))
-    allowed = {row.source_resume_id}
-    custom = (row.customized_resume or {}).get("customized_resume_id")
-    if custom:
-        allowed.add(uuid.UUID(str(custom)))
-    if resume_id not in allowed:
-        raise AppError("NOT_FOUND", "Document not found", 404)
+    # An assigned agent can open any resume this candidate has uploaded or had generated, and nobody else's.
     resume = db.get(Resume, resume_id)
     if resume is None or resume.user_id != row.user_id:
         raise AppError("NOT_FOUND", "Document not found", 404)
@@ -734,7 +1322,31 @@ def document_for_agent(db, agent, preparation_id, resume_id):
 
 
 def get_for_agent(db, agent, preparation_id):
-    return detail(db, _assigned(db, agent, _load(db, preparation_id)), include_internal=True)
+    from backend.app.models import Application, ApplicationExecutionRequest, JobMatch
+
+    from backend.app.services import job_verification_service
+
+    row = _assigned(db, agent, _load(db, preparation_id))
+    job = db.get(Job, row.job_id)
+    if job is not None:
+        job_verification_service.views_for(db, [job], ai_new=1)  # the AI looks at the company before the agent decides
+    item = detail(db, row, include_internal=True)
+    match = db.scalar(select(JobMatch).where(JobMatch.user_id == row.user_id, JobMatch.job_id == row.job_id))
+    application = db.scalar(select(Application).where(Application.user_id == row.user_id, Application.job_id == row.job_id))
+    run = db.scalar(
+        select(ApplicationExecutionRequest).where(ApplicationExecutionRequest.preparation_id == row.id)
+        .order_by(ApplicationExecutionRequest.created_at.desc())
+    )
+    item["match_score"] = match.score if match is not None else None
+    item["application_status"] = application.status.value if application is not None else None
+    item["run_status"] = run.status if run is not None else None
+    item["updated_at"] = row.updated_at
+    item["stage"] = stage_of(
+        row, application_status=item["application_status"], run_status=item["run_status"], verification=item.get("verification"),
+        run_simulated=bool(run is not None and run.simulated_confirmation),
+    )
+    item["pipeline"] = pipeline_view(db, row, item)
+    return item
 
 
 _PUBLIC_DETAIL_KEYS = {"version", "job_id", "count", "approval_id", "staff_user_id", "correction"}
@@ -758,6 +1370,42 @@ def events_for(db, user, preparation_id, *, internal: bool):
             "detail": detail, "created_at": event.created_at, "internal": bool(event.internal) if internal else False,
         })
     return events
+
+
+def admin_list_recent(db, params):
+    from backend.app.core.pagination import page_response, paginate
+
+    stmt = select(ApplicationPreparation).order_by(ApplicationPreparation.updated_at.desc())
+    rows, total = paginate(db, stmt, params)
+    user_ids = {row.user_id for row in rows}
+    job_ids = {row.job_id for row in rows}
+    sentinel = uuid.uuid4()
+    people = {
+        user.id: user
+        for user in db.scalars(select(User).where(User.id.in_(user_ids or [sentinel]))).all()
+    }
+    jobs = {
+        job.id: job
+        for job in db.scalars(select(Job).where(Job.id.in_(job_ids or [sentinel]))).all()
+    }
+    boards = board_names(db)
+    items = []
+    for row in rows:
+        person = people.get(row.user_id)
+        job = jobs.get(row.job_id)
+        name = " ".join(part for part in (person.first_name, person.last_name) if part) if person else ""
+        items.append({
+            "id": row.id,
+            "candidate_user_id": row.user_id,
+            "candidate_email": person.email if person else "",
+            "candidate_name": name,
+            "job_id": row.job_id,
+            "job_title": job.title if job else "",
+            "job_company": employer_or_blank(job.company, boards) if job else "",
+            "status": row.status,
+            "updated_at": row.updated_at,
+        })
+    return page_response(items, total, params)
 
 
 def admin_overview(db):

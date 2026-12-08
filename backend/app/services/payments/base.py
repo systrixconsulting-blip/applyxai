@@ -88,9 +88,10 @@ class PaymentProvider(Protocol):
         """Check the signature the provider's checkout returned. Raises PaymentError."""
 
     def create_payment_link(
-        self, *, amount_cents: int, currency: str, description: str, customer_name: str, customer_email: str, order_id: str,
+        self, *, amount_cents: int, currency: str, description: str, customer_name: str, customer_email: str,
+        order_id: str, purpose: str = "live_interview",
     ) -> RemotePaymentLink:
-        """One-time payment link. status 'paid' means the caller should issue the token now."""
+        """One-time payment link. status 'paid' means the caller should fulfill now."""
 
     def parse_webhook(self, headers: dict[str, str], body: bytes) -> WebhookEvent:
         """Verify the signature, then parse. Raises PaymentError."""

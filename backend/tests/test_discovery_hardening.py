@@ -211,10 +211,10 @@ def test_labeled_matching_does_not_treat_incomplete_data_as_confident():
 
 
 def test_revision_0044_upgrades_from_0043_without_deleting_jobs(tmp_path):
+    # Synthetic minimal schema + stamp/upgrade: keep on disposable SQLite even when
+    # TEST_POSTGRES_URL is set for the live matrix (DATETIME DDL is SQLite-specific).
     url = f"sqlite:///{(tmp_path / 'phase91.db').as_posix()}"
-    if os.environ.get("TEST_POSTGRES_URL"):
-        url = os.environ["TEST_POSTGRES_URL"]
-    engine = build_engine(url) if url.startswith("postgresql") else create_engine(url)
+    engine = create_engine(url)
     job_id = uuid.uuid4().hex
     user_id = uuid.uuid4().hex
     app_id = uuid.uuid4().hex

@@ -131,7 +131,10 @@ def test_agent_review_is_assignment_bound_and_notes_stay_internal(db, monkeypatc
     assert any(event["action"] == "internal_note" for event in agent_events)
     changed = prep.save_answers(db, user, row.id, [{"key": "notice_period", "answer": "45 days"}])
     assert changed.version == 2
-    assert changed.candidate_approval_status == "invalidated"
+    # The candidate's own edit is their approval of the new version. The agent has to review it again.
+    assert changed.candidate_approval_status == "approved"
+    assert changed.agent_approval_status == "none"
+    assert changed.status == "agent_review_pending"
     with __import__("pytest").raises(Exception):
         prep.cancel(db, user, prep.cancel(db, user, changed.id).id)
 
@@ -275,14 +278,19 @@ def test_customized_pdf_preserves_the_original_and_stays_private(db, monkeypatch
     generated_id = row.customized_resume["customized_resume_id"]
     generated = db.get(Resume, __import__("uuid").UUID(generated_id))
     assert generated.id != stored.id
+    assert generated.name.startswith("Original updated for")
+    assert "updated for" in generated.filename
     assert "storage_path" not in prep.get_for_candidate(db, user, row.id)["customized_resume"]
     pdf_text = "\n".join(page.extract_text() or "" for page in PdfReader(str(tmp_path / generated.storage_path)).pages)
+    assert "Original resume" in pdf_text
     assert "Python" in pdf_text
+    assert "Acme intern" in pdf_text
     assert "Kubernetes" not in pdf_text
+    assert "Backend Engineer" in pdf_text or "Acme" in pdf_text
+    assert generated.file_size > 500
     assert generated.ai_metadata["preparation_id"] == str(row.id)
     assert generated.ai_metadata["version"] == row.version
-    extracted = "\n".join(page.extract_text() or "" for page in PdfReader(str(tmp_path / generated.storage_path)).pages)
-    assert "Python" in extracted
+    assert "Original resume" in (row.customized_resume.get("customized_text") or "")
     payload = prep.public_row(row, include_internal=False)
     rendered = __import__("json").dumps(payload, default=str)
     assert generated.storage_path not in rendered
@@ -328,10 +336,10 @@ def test_monitoring_counts_follow_the_versioned_workflow(db, monkeypatch):
         {"key": "availability", "answer": "2026-12-21"},
     ])
     assert changed.version == 2
-    assert changed.candidate_approval_status == "invalidated"
-    assert prep.admin_overview(db)["invalidated_approvals"] == 1
-    prep.candidate_approve(db, user, row.id, prep.CONSENT, expected_version=changed.version)
-    prep.send_to_agent(db, user, row.id)
+    # No second approval is asked for: the candidate's edit approved the new version and sent it to the agent.
+    assert changed.candidate_approval_status == "approved"
+    assert changed.status == "agent_review_pending"
+    assert prep.admin_overview(db)["invalidated_approvals"] == 0
     approved = prep.agent_review(db, agent, row.id, decision="approve", expected_version=changed.version)
     overview = prep.admin_overview(db)
     assert approved.status == "agent_approved"
@@ -409,6 +417,7 @@ def test_ai_gateway_retries_records_usage_and_falls_back(db, monkeypatch):
 
     cfg = EffectiveAi(True, "openai", "https://example.test/v1", "synthetic-key", {"fast": "m", "strong": "m"}, {"applications": True})
     monkeypatch.setattr(ai_service, "_retry_pause", lambda attempt: None)
+    monkeypatch.setattr(ai_service, "assert_ai_base_url_safe", lambda url, provider="openai": url)
 
     def timeout_post(*args, **kwargs):
         raise httpx.TimeoutException("slow")
@@ -464,7 +473,9 @@ def test_ai_gateway_retries_records_usage_and_falls_back(db, monkeypatch):
     assert ai_service._openai_messages(cfg, "m", [{"role": "user", "content": "skill Python"}], 0, 20) == "Python"
     assert ai_service.last_call().prompt_tokens == 4
     assert ai_service.last_call().completion_tokens == 1
-    assert ai_service.last_call().cost_recorded is False
+    assert ai_service.last_call().cost_recorded is True
+    assert ai_service.last_call().cost_usd is not None
+    assert ai_service.last_call().cost_usd >= 0
 
     monkeypatch.setattr("backend.app.services.application_preparation_service.ai_available", lambda *args, **kwargs: True)
     monkeypatch.setattr(

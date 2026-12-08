@@ -48,6 +48,21 @@ class MockInterviewMessageOut(BaseModel):
     created_at: datetime
 
 
+class MockInterviewJobOut(BaseModel):
+    """An application with how many of its per-job mock interviews are used."""
+
+    application_id: uuid.UUID
+    job_title: str
+    company: str
+    location: str = ""
+    status: str
+    applied_at: datetime | None = None
+    used: int
+    limit: int | None = None  # None = unlimited
+    remaining: int | None = None
+    active_session_id: uuid.UUID | None = None
+
+
 class MockInterviewSessionSummary(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

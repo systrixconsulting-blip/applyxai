@@ -17,6 +17,7 @@ from backend.app.schemas.mock_interview import (
     MockInterviewCompleteOut,
     MockInterviewFeedbackJobOut,
     MockInterviewCreateIn,
+    MockInterviewJobOut,
     MockInterviewMessageOut,
     MockInterviewOpeningOut,
     MockInterviewSessionDetail,
@@ -26,7 +27,7 @@ from backend.app.schemas.mock_interview import (
     MockInterviewTurnOut,
 )
 from backend.app.services import mock_interview_service as svc
-from backend.app.services.ai_service import transcribe_audio
+from backend.app.services.ai_service import INDIAN_ENGLISH_STT_PROMPT, transcribe_audio
 from backend.app.services.mock_interview_prompts import MAX_TURNS_BEFORE_END
 
 router = APIRouter(prefix="/mock-interviews", tags=["mock-interviews"])
@@ -106,6 +107,16 @@ def _message_out(msg) -> MockInterviewMessageOut:
         meta=msg.meta,
         created_at=msg.created_at,
     )
+
+
+@router.get("/jobs", summary="Your applied jobs with mock interviews used per job")
+def list_jobs(
+    scope: str = Query("applied", pattern="^(applied|all)$"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    rows = svc.list_job_allowances(db, user, include_all=scope == "all")
+    return ok([MockInterviewJobOut(**r) for r in rows])
 
 
 @router.get("/sessions", summary="Your mock interview sessions")
@@ -301,5 +312,11 @@ async def transcribe(
 
         raise AppError("FILE_TOO_LARGE", "Audio must be 8 MB or smaller.", 413)
     name = file.filename or "audio.webm"
-    text = transcribe_audio(db, audio_bytes=data, filename=name)
+    text = transcribe_audio(
+        db,
+        audio_bytes=data,
+        filename=name,
+        language="en",
+        prompt=INDIAN_ENGLISH_STT_PROMPT,
+    )
     return ok({"text": text})

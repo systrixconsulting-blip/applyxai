@@ -131,6 +131,13 @@ class RazorpayProvider:
         return _subscription(self._call("POST", f"/subscriptions/{subscription_id}/cancel",
                                         {"cancel_at_cycle_end": 1 if at_period_end else 0}))
 
+    def refund_payment(self, payment_id: str, amount_cents: int, reason: str = "") -> str:
+        """Refund part or all of a captured payment; returns Razorpay's refund id."""
+        data = self._call("POST", f"/payments/{payment_id}/refund", {
+            "amount": int(amount_cents), "notes": {"reason": reason[:200]},
+        })
+        return str(data.get("id") or "")
+
     def fetch_payment(self, payment_id: str) -> RemotePayment:
         return _payment(self._call("GET", f"/payments/{payment_id}"))
 
@@ -173,16 +180,18 @@ class RazorpayProvider:
         return out
 
     def create_payment_link(
-        self, *, amount_cents: int, currency: str, description: str, customer_name: str, customer_email: str, order_id: str,
+        self, *, amount_cents: int, currency: str, description: str, customer_name: str, customer_email: str,
+        order_id: str, purpose: str = "live_interview",
     ) -> RemotePaymentLink:
+        purpose = (purpose or "live_interview").strip() or "live_interview"
         data = self._call("POST", "/payment_links", {
             "amount": int(amount_cents),
             "currency": currency or "INR",
-            "description": description[:255] or "Live interview",
+            "description": description[:255] or "Payment",
             "customer": {"name": (customer_name or "Candidate")[:80], "email": customer_email},
             "notify": {"sms": False, "email": False},
             "reminder_enable": False,
-            "notes": {"order_id": order_id, "purpose": "live_interview"},
+            "notes": {"order_id": order_id, "purpose": purpose},
         })
         return RemotePaymentLink(
             id=str(data.get("id") or ""),
@@ -212,7 +221,9 @@ class RazorpayProvider:
             if not isinstance(notes, dict):
                 notes = {}
             order_id = str(notes.get("order_id") or "") or None
-            if notes.get("purpose") != "live_interview":
+            purpose = str(notes.get("purpose") or "")
+            known_purpose = purpose in ("live_interview", "campus_student_advance")
+            if not known_purpose:
                 order_id = order_id if link.get("id") else None
             return WebhookEvent(
                 id=headers.get("x-razorpay-event-id") or hashlib.sha256(body).hexdigest(),
@@ -220,7 +231,7 @@ class RazorpayProvider:
                 subscription_id=str(sub["id"]) if sub.get("id") else None,
                 payment=_payment(pay) if pay.get("id") else None,
                 payment_link_id=str(link["id"]) if link.get("id") else None,
-                order_id=order_id if (link.get("id") or notes.get("purpose") == "live_interview") else None,
+                order_id=order_id if (link.get("id") or known_purpose) else None,
             )
         except (ValueError, TypeError, AttributeError, KeyError):
             raise PaymentError("INVALID_WEBHOOK", "Malformed webhook payload.", 400) from None

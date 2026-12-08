@@ -10,13 +10,19 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
+from backend.app.core.config import get_settings
 from backend.app.core.errors import AppError
-from backend.app.models import MockInterviewMessage, MockInterviewSession, User
-from backend.app.models.enums import InterviewType, MockInterviewMessageRole, MockInterviewSessionStatus
+from backend.app.models import Application, Job, MockInterviewMessage, MockInterviewSession, User
+from backend.app.models.enums import (
+    ApplicationStatus,
+    InterviewType,
+    MockInterviewMessageRole,
+    MockInterviewSessionStatus,
+)
 from backend.app.services import ai_service, application_service
 from backend.app.services.ai_service import AiTask
 from backend.app.services.mock_interview_context import build_interview_context
@@ -248,6 +254,81 @@ def _maybe_audio(db: Session, text: str) -> tuple[str, str]:
     return "", ""
 
 
+def per_job_limit() -> int:
+    """Mock interviews each applied job allows. 0 means no per-job limit."""
+    return max(int(get_settings().MOCK_INTERVIEWS_PER_JOB or 0), 0)
+
+
+def job_sessions_used(db: Session, user_id: uuid.UUID, application_id: uuid.UUID) -> int:
+    return int(
+        db.scalar(
+            select(func.count())
+            .select_from(MockInterviewSession)
+            .where(MockInterviewSession.user_id == user_id, MockInterviewSession.application_id == application_id)
+        )
+        or 0
+    )
+
+
+def list_job_allowances(db: Session, user: User, *, include_all: bool = False, limit: int = 100) -> list[dict]:
+    """Applied jobs (or every application) with how many mock interviews each has used."""
+    from backend.app.services.usage_service import user_has_unlimited_mock_interviews
+
+    stmt = (
+        select(Application, Job)
+        .join(Job, Job.id == Application.job_id)
+        .where(Application.user_id == user.id)
+        .order_by(func.coalesce(Application.applied_at, Application.created_at).desc())
+        .limit(limit)
+    )
+    if not include_all:
+        stmt = stmt.where(Application.status.in_([ApplicationStatus.APPLIED, ApplicationStatus.EXTERNAL]))
+    rows = db.execute(stmt).all()
+    app_ids = [a.id for a, _ in rows]
+
+    used: dict[uuid.UUID, int] = {}
+    active: dict[uuid.UUID, uuid.UUID] = {}
+    if app_ids:
+        used = {
+            app_id: int(n)
+            for app_id, n in db.execute(
+                select(MockInterviewSession.application_id, func.count())
+                .where(MockInterviewSession.user_id == user.id, MockInterviewSession.application_id.in_(app_ids))
+                .group_by(MockInterviewSession.application_id)
+            )
+        }
+        for app_id, sid in db.execute(
+            select(MockInterviewSession.application_id, MockInterviewSession.id)
+            .where(
+                MockInterviewSession.user_id == user.id,
+                MockInterviewSession.application_id.in_(app_ids),
+                MockInterviewSession.status == MockInterviewSessionStatus.ACTIVE,
+            )
+            .order_by(MockInterviewSession.created_at.asc())  # latest wins in the dict
+        ):
+            active[app_id] = sid
+
+    cap = 0 if user_has_unlimited_mock_interviews(db, user.id) else per_job_limit()
+    items = []
+    for app, job in rows:
+        n = used.get(app.id, 0)
+        items.append(
+            {
+                "application_id": app.id,
+                "job_title": job.title,
+                "company": job.company,
+                "location": job.location,
+                "status": app.status.value if hasattr(app.status, "value") else str(app.status),
+                "applied_at": app.applied_at,
+                "used": n,
+                "limit": cap or None,
+                "remaining": max(cap - n, 0) if cap else None,
+                "active_session_id": active.get(app.id),
+            }
+        )
+    return items
+
+
 def create_session(db: Session, user: User, *, application_id: uuid.UUID, interview_types: list[InterviewType]) -> MockInterviewSession:
     if not ai_service.ai_available(db, feature=_FEATURE):
         raise AppError("AI_DISABLED", "Mock interview AI is not enabled.", 503)
@@ -272,6 +353,14 @@ def create_session(db: Session, user: User, *, application_id: uuid.UUID, interv
                     403,
                 )
     app = application_service.get_application(db, user.id, application_id)
+    job_cap = per_job_limit()
+    if job_cap and not user_has_unlimited_mock_interviews(db, user.id):
+        if job_sessions_used(db, user.id, app.id) >= job_cap:
+            raise AppError(
+                "MOCK_JOB_LIMIT_REACHED",
+                f"You've used all {job_cap} mock interviews for this job. Practice another applied job.",
+                403,
+            )
     ctx, snapshot = build_interview_context(db, user.id, app)
     types = _types_strings([t.value if isinstance(t, InterviewType) else t for t in interview_types])
     session = MockInterviewSession(

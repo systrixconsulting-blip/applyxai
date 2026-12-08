@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from backend.app.core.config import settings
 from backend.app.core.errors import AppError
 from backend.app.core.pagination import PageParams, page_response
-from backend.app.core.plans import FREE_PLAN, PLAN_LIMITS
+from backend.app.core.plans import FREE_PLAN, OBSOLETE_PLAN_CODES, PLAN_LIMIT_KEYS, PLAN_LIMITS
 from backend.app.models import BillingEvent, Payment, Plan, Subscription, SubscriptionStatus, User
 from backend.app.services import notification_service, usage_service
 from backend.app.services.payments.base import PaymentProvider, RemotePayment, RemoteSubscription
@@ -45,35 +45,59 @@ def _iso(dt: datetime | None) -> str | None:
 
 # ----------------------------------------------------------------------------- plans
 def seed_plans(db: Session) -> int:
-    """Copy the default catalogue into an empty `plans` table. Returns rows added. The caller commits."""
+    """Upsert the default catalogue into `plans`. Returns rows added or updated. The caller commits."""
     from backend.app.models.enums import PlanKind
 
-    added = 0
+    changed = 0
     existing = {p.code: p for p in db.scalars(select(Plan)).all()}
-    if not existing:
-        for order, (code, plan) in enumerate(PLAN_LIMITS.items()):
-            kind = PlanKind.INSTITUTE if plan.get("kind") == "institute" else PlanKind.PERSONAL
-            from backend.app.core.plans import PLAN_LIMIT_KEYS
-
-            limits = {k: v for k, v in plan.items() if k in PLAN_LIMIT_KEYS}
-            db.add(Plan(code=code, name=plan["name"], kind=kind, price_cents=plan["price_cents"], currency="INR",
-                        interval="month", limits=limits, sort_order=order))
-            added += 1
-        db.flush()
-        return added
     for order, (code, plan) in enumerate(PLAN_LIMITS.items()):
-        if code in existing:
-            continue
         kind = PlanKind.INSTITUTE if plan.get("kind") == "institute" else PlanKind.PERSONAL
-        from backend.app.core.plans import PLAN_LIMIT_KEYS
-
         limits = {k: v for k, v in plan.items() if k in PLAN_LIMIT_KEYS}
-        db.add(Plan(code=code, name=plan["name"], kind=kind, price_cents=plan["price_cents"], currency="INR",
-                    interval="month", limits=limits, sort_order=order))
-        added += 1
-    if added:
+        # free stays available as a legacy entitlement; unlimited is admin-grant only.
+        active = True
+        row = existing.get(code)
+        if row is None:
+            db.add(Plan(
+                code=code, name=plan["name"], kind=kind, price_cents=plan["price_cents"], currency="INR",
+                interval="month", limits=limits, sort_order=order, is_active=active,
+            ))
+            changed += 1
+            continue
+        dirty = False
+        if row.name != plan["name"]:
+            row.name = plan["name"]
+            dirty = True
+        if row.kind != kind:
+            row.kind = kind
+            dirty = True
+        if int(row.price_cents or 0) != int(plan["price_cents"]):
+            row.price_cents = int(plan["price_cents"])
+            dirty = True
+        if dict(row.limits or {}) != limits:
+            row.limits = limits
+            dirty = True
+        if int(row.sort_order or 0) != order:
+            row.sort_order = order
+            dirty = True
+        # Do not force is_active=True on existing rows — admin may have hidden a package.
+        if dirty:
+            changed += 1
+    for code in OBSOLETE_PLAN_CODES:
+        row = existing.get(code)
+        if row is None:
+            continue
+        dirty = False
+        if row.is_active:
+            row.is_active = False
+            dirty = True
+        if int(row.sort_order or 0) < 1000:
+            row.sort_order = 1000
+            dirty = True
+        if dirty:
+            changed += 1
+    if changed:
         db.flush()
-    return added
+    return changed
 
 
 def get_plan(db: Session, code: str) -> Plan:
@@ -124,7 +148,8 @@ def sub_out(sub: Subscription | None) -> dict | None:
 
 def payment_out(p: Payment) -> dict:
     return {"id": str(p.id), "amount_cents": p.amount_cents, "currency": p.currency, "status": p.status,
-            "method": p.method, "description": p.description, "paid_at": _iso(p.paid_at or p.created_at)}
+            "method": p.method, "description": p.description, "paid_at": _iso(p.paid_at or p.created_at),
+            "refunded_cents": p.refunded_cents or 0}
 
 
 def list_user_payments(db: Session, user_id: uuid.UUID, params: PageParams, *, status: str | None = None) -> dict:
@@ -191,7 +216,11 @@ def overview(db: Session, user: User, provider: PaymentProvider) -> dict:
         "managed_by_institute": campus is not None,
         "institute_name": campus.name if campus is not None else None,
     }
-    out["checkout_available"] = eff.configured and campus is None
+    # Real providers when configured; null provider can still checkout locally with PAYMENT_DEV_INSTANT_CHECKOUT.
+    out["checkout_available"] = campus is None and (
+        eff.configured or (provider.name == "null" and settings.PAYMENT_DEV_INSTANT_CHECKOUT)
+    )
+    out["dev_instant_checkout"] = bool(provider.name == "null" and settings.PAYMENT_DEV_INSTANT_CHECKOUT)
     if provider.name == "razorpay":
         out["razorpay_mode"] = eff.razorpay_mode
         out["checkout_live"] = eff.razorpay_mode == "live"
@@ -439,8 +468,11 @@ def handle_webhook(db: Session, provider: PaymentProvider, headers: dict[str, st
         logger.info("Webhook %s (%s) matches no subscription; recorded only", event_id, event.type)
     if event.order_id:
         from backend.app.services.support_service import fulfill_order
+        from backend.app.services import institute_service
 
-        fulfill_order(db, event.order_id)
+        payment_id = event.payment.id if event.payment is not None else ""
+        if not fulfill_order(db, event.order_id):
+            institute_service.fulfill_student_order(db, event.order_id, payment_id=payment_id)
     db.add(record)
     db.flush()
     return {"duplicate": False, "matched": sub is not None}

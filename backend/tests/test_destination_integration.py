@@ -52,15 +52,19 @@ def test_unapproved_suspended_expired_and_unknown_are_denied(db, monkeypatch):
     assert capability.value.code == "DESTINATION_BLOCKED"
 
 
-def test_linkedin_and_pending_cannot_be_approved(db, monkeypatch):
+def test_linkedin_naukri_registerable_and_pending_cannot_skip_evidence(db, monkeypatch):
+    monkeypatch.setattr(settings, "DESTINATION_INTEGRATIONS_ENABLED", False)
     admin = _admin(db)
-    linkedin = destinations.register_destination(db, admin, "linkedin.com", "LinkedIn", "official_api", "LinkedIn", "none")
-    assert linkedin.permission_status == "rejected"
-    assert linkedin.capability == "blocked"
-    with pytest.raises(AppError):
-        destinations.approve_destination(db, admin, linkedin.id)
-    naukri = destinations.register_destination(db, admin, "naukri.com", "Naukri", "authorized_browser", "Naukri", "none")
-    assert naukri.permission_status == "rejected"
+    linkedin = destinations.register_destination(
+        db, admin, "linkedin.com", "LinkedIn", "authorized_browser", "LinkedIn", "https://www.linkedin.com/legal",
+    )
+    assert linkedin.permission_status == "pending_review"
+    assert linkedin.capability == "authorized_browser"
+    naukri = destinations.register_destination(
+        db, admin, "naukri.com", "Naukri", "authorized_browser", "Naukri", "https://www.naukri.com/terms",
+    )
+    assert naukri.permission_status == "pending_review"
+    assert naukri.capability == "authorized_browser"
     pending = destinations.register_destination(
         db, admin, "jobs.example.test", "Example", "official_api", "Example", "docs.example.test/terms",
     )

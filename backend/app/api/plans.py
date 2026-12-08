@@ -13,15 +13,27 @@ router = APIRouter(tags=["plans"])
 def _limits(code: str, overrides: dict | None) -> dict:
     defaults = PLAN_LIMITS.get(code, {})
     merged = {**defaults, **(overrides or {})}
-    from backend.app.core.plans import RESUMES_UNLIMITED
+    from backend.app.core.plans import (
+        APPLICATIONS_UNLIMITED, GST_PERCENT, ADVANCE_PERCENT, LIVE_INTERVIEWS_UNLIMITED,
+        MOCK_INTERVIEWS_UNLIMITED, RESUMES_UNLIMITED,
+    )
     from backend.app.services.usage_service import resume_limit_of
 
     resumes = resume_limit_of(merged)
+    apps = int(merged.get("applications_per_month") or 0)
+    mocks = int(merged.get("mock_interviews_per_month") or 0)
+    live = int(merged.get("live_interviews") or LIVE_INTERVIEWS_UNLIMITED)
     return {
-        "applications_per_month": merged.get("applications_per_month", 0),
-        "mock_interviews_per_month": merged.get("mock_interviews_per_month", 0),
+        "applications_per_month": apps,
+        "applications_unlimited": apps >= APPLICATIONS_UNLIMITED,
+        "mock_interviews_per_month": mocks,
+        "mock_interviews_unlimited": mocks >= MOCK_INTERVIEWS_UNLIMITED,
         "resumes": resumes,
         "resumes_unlimited": resumes >= RESUMES_UNLIMITED,
+        "live_interviews": live,
+        "live_interviews_unlimited": live >= LIVE_INTERVIEWS_UNLIMITED,
+        "gst_percent": int(merged.get("gst_percent") or GST_PERCENT),
+        "advance_percent": int(merged.get("advance_percent") or ADVANCE_PERCENT),
     }
 
 

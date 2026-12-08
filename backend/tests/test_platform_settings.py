@@ -206,7 +206,7 @@ def test_smtp_encrypt_round_trip(db, monkeypatch):
 
 
 def test_notification_email_when_enabled(db, outbox, monkeypatch):
-    monkeypatch.setattr("backend.app.services.notification_service.get_email_sender", lambda _db: outbox)
+    monkeypatch.setattr("backend.app.services.notification_service.get_email_sender", lambda _db, _institute=None: outbox)
     monkeypatch.setattr("backend.app.services.notification_service.smtp_configured", lambda _db: True)
     user = User(email="notify@example.com", password_hash="x", is_verified=True, is_active=True)
     db.add(user)

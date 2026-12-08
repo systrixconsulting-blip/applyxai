@@ -113,7 +113,7 @@ def plan_of(client):
     return client.get("/api/usage").json()["data"]["plan"]
 
 
-def buy(client, fake, plan="starter"):
+def buy(client, fake, plan="it_fresher"):
     """Checkout in the browser, pay at Razorpay, confirm on our server."""
     started = post(client, "/checkout", {"plan": plan})
     assert started.status_code == 200, started.text
@@ -140,39 +140,45 @@ def webhook(app, event, sub_id=None, payment=None, *, event_id=None, secret=WEBH
 # ----------------------------------------------------------------------------- plans
 def test_sync_plans_creates_paid_plans_once(db, razorpay):
     plans = {p.code: p for p in db.query(Plan).all()}
-    public_codes = {"free", "starter", "pro", "premium", "campus", "campus_pro"}
-    assert set(plans) - INTERNAL_PLAN_CODES == public_codes
+    sold_codes = {
+        "non_it_fresher", "non_it_experienced", "it_fresher", "it_below_5", "it_above_5",
+        "campus_non_it_fresher", "campus_non_it_experienced", "campus_it_fresher", "campus_it_below_5",
+        "campus_it_above_5",
+    }
+    assert set(plans) - INTERNAL_PLAN_CODES == sold_codes
     assert plans["unlimited"].provider_plan_id == ""
-    assert plans["free"].provider_plan_id == "" and plans["pro"].provider_plan_id.startswith("plan_")
-    created = razorpay.plans[plans["pro"].provider_plan_id]
-    assert created["period"] == "monthly" and created["item"]["amount"] == plans["pro"].price_cents
-    campus = razorpay.plans[plans["campus"].provider_plan_id]
-    assert campus["item"]["amount"] == plans["campus"].price_cents * plans["campus"].limits["seats"]
+    assert plans["free"].provider_plan_id == ""
+    assert plans["it_fresher"].provider_plan_id.startswith("plan_")
+    created = razorpay.plans[plans["it_fresher"].provider_plan_id]
+    assert created["period"] == "monthly" and created["item"]["amount"] == plans["it_fresher"].price_cents
+    campus = razorpay.plans[plans["campus_it_fresher"].provider_plan_id]
+    assert campus["item"]["amount"] == plans["campus_it_fresher"].price_cents * plans["campus_it_fresher"].limits["seats"]
     assert billing_service.sync_provider_plans(db, razorpay.provider) == []
 
 
 # ----------------------------------------------------------------------------- razorpay checkout
 def test_checkout_then_verified_payment_activates_the_plan(app, alice, razorpay, db):
-    started = post(alice, "/checkout", {"plan": "starter"})
+    started = post(alice, "/checkout", {"plan": "it_fresher"})
     assert started.status_code == 200
     data = started.json()["data"]
     assert data["checkout"]["key"] == KEY_ID and data["checkout"]["prefill"]["email"] == "alice@example.com"
     assert data["subscription"]["status"] == "pending" and data["replaces"] is None
     assert plan_of(alice) == "free"
-    assert alice.get("/api/billing").json()["data"]["pending"]["plan"]["code"] == "starter"
+    assert alice.get("/api/billing").json()["data"]["pending"]["plan"]["code"] == "it_fresher"
 
     sub_id = data["checkout"]["subscription_id"]
     pay_id = razorpay.charge(sub_id)
     confirmed = post(alice, "/confirm", {"payment_id": pay_id, "subscription_id": sub_id,
                                          "signature": checkout_signature(pay_id, sub_id)})
     assert confirmed.status_code == 200 and confirmed.json()["data"]["subscription"]["status"] == "active"
-    assert plan_of(alice) == "starter"
-    assert alice.get("/api/usage").json()["data"]["applications"]["limit"] == 100
+    assert plan_of(alice) == "it_fresher"
+    from backend.app.core.plans import APPLICATIONS_UNLIMITED
+    assert alice.get("/api/usage").json()["data"]["applications"]["limit"] == APPLICATIONS_UNLIMITED
 
     overview = alice.get("/api/billing").json()["data"]
     assert overview["provider"] == "razorpay" and overview["pending"] is None
     assert overview["subscription"]["current_period_end"] is not None
-    assert overview["payments"][0]["amount_cents"] == db.query(Plan).filter_by(code="starter").one().price_cents
+    assert overview["payments"][0]["amount_cents"] == db.query(Plan).filter_by(code="it_fresher").one().price_cents
     assert overview["payments"][0]["status"] == "captured"
     notes = [n["type"] for n in alice.get("/api/notifications").json()["data"]["items"]]
     assert "plan_active" in notes
@@ -183,7 +189,7 @@ def test_checkout_then_verified_payment_activates_the_plan(app, alice, razorpay,
 
 
 def test_a_forged_or_unpaid_confirmation_grants_nothing(alice, razorpay):
-    sub_id = post(alice, "/checkout", {"plan": "pro"}).json()["data"]["checkout"]["subscription_id"]
+    sub_id = post(alice, "/checkout", {"plan": "non_it_fresher"}).json()["data"]["checkout"]["subscription_id"]
     forged = post(alice, "/confirm", {"payment_id": "pay_x", "subscription_id": sub_id, "signature": "0" * 64})
     assert forged.status_code == 400 and forged.json()["error"]["code"] == "INVALID_PAYMENT_SIGNATURE"
     assert plan_of(alice) == "free"
@@ -197,24 +203,24 @@ def test_a_forged_or_unpaid_confirmation_grants_nothing(alice, razorpay):
 
 
 def test_checkout_rules(alice, razorpay):
-    assert post(alice, "/checkout", {"plan": "free"}).json()["error"]["code"] == "FREE_PLAN"
+    assert post(alice, "/checkout", {"plan": "free"}).json()["error"]["code"] in {"FREE_PLAN", "PLAN_NOT_AVAILABLE"}
     assert post(alice, "/checkout", {"plan": "gold"}).status_code == 404
-    buy(alice, razorpay, "starter")
-    again = post(alice, "/checkout", {"plan": "starter"})
+    buy(alice, razorpay, "it_fresher")
+    again = post(alice, "/checkout", {"plan": "it_fresher"})
     assert again.status_code == 409 and again.json()["error"]["code"] == "ALREADY_SUBSCRIBED"
 
 
 def test_switching_plans_replaces_the_old_subscription_at_once(alice, razorpay, db):
-    old_sub, _, _ = buy(alice, razorpay, "starter")
-    started = post(alice, "/checkout", {"plan": "pro"}).json()["data"]
-    assert started["replaces"]["plan"]["code"] == "starter"
-    assert plan_of(alice) == "starter"                       # nothing changes until the new payment is verified
+    old_sub, _, _ = buy(alice, razorpay, "it_fresher")
+    started = post(alice, "/checkout", {"plan": "non_it_fresher"}).json()["data"]
+    assert started["replaces"]["plan"]["code"] == "it_fresher"
+    assert plan_of(alice) == "it_fresher"                       # nothing changes until the new payment is verified
 
     new_sub = started["checkout"]["subscription_id"]
     pay_id = razorpay.charge(new_sub)
     post(alice, "/confirm", {"payment_id": pay_id, "subscription_id": new_sub,
                              "signature": checkout_signature(pay_id, new_sub)})
-    assert plan_of(alice) == "pro"
+    assert plan_of(alice) == "non_it_fresher"
     assert razorpay.cancel_calls() == [(f"/subscriptions/{old_sub}/cancel", {"cancel_at_cycle_end": 0})]
     old = db.query(Subscription).filter_by(provider_subscription_id=old_sub).one()
     db.refresh(old)
@@ -227,7 +233,7 @@ def test_cancel_keeps_the_plan_until_the_period_ends(app, alice, razorpay):
     cancelled = post(alice, "/cancel").json()["data"]["subscription"]
     assert cancelled["cancel_at_period_end"] is True and cancelled["status"] == "active"
     assert razorpay.cancel_calls() == [(f"/subscriptions/{sub_id}/cancel", {"cancel_at_cycle_end": 1})]
-    assert plan_of(alice) == "starter"
+    assert plan_of(alice) == "it_fresher"
     post(alice, "/cancel")
     assert len(razorpay.cancel_calls()) == 1                 # cancelling twice is harmless
 
@@ -240,7 +246,7 @@ def test_cancel_keeps_the_plan_until_the_period_ends(app, alice, razorpay):
 
 # ----------------------------------------------------------------------------- webhooks
 def test_webhooks_need_a_valid_signature(app, alice, razorpay, db):
-    sub_id = post(alice, "/checkout", {"plan": "starter"}).json()["data"]["checkout"]["subscription_id"]
+    sub_id = post(alice, "/checkout", {"plan": "it_fresher"}).json()["data"]["checkout"]["subscription_id"]
     razorpay.charge(sub_id)
     bad = webhook(app, "subscription.activated", sub_id, secret="wrong")
     assert bad.status_code == 400 and bad.json()["error"]["code"] == "INVALID_SIGNATURE"
@@ -248,12 +254,12 @@ def test_webhooks_need_a_valid_signature(app, alice, razorpay, db):
 
 
 def test_a_webhook_activates_a_paid_checkout_the_browser_never_confirmed(app, alice, razorpay, db):
-    sub_id = post(alice, "/checkout", {"plan": "starter"}).json()["data"]["checkout"]["subscription_id"]
+    sub_id = post(alice, "/checkout", {"plan": "it_fresher"}).json()["data"]["checkout"]["subscription_id"]
     pay_id = razorpay.charge(sub_id)
     payment = razorpay.payments[pay_id]
     first = webhook(app, "subscription.charged", sub_id, payment, event_id="evt_1")
     assert first.status_code == 200 and first.json()["data"] == {"duplicate": False, "matched": True}
-    assert plan_of(alice) == "starter"
+    assert plan_of(alice) == "it_fresher"
     again = webhook(app, "subscription.charged", sub_id, payment, event_id="evt_1")
     assert again.json()["data"] == {"duplicate": True}
     assert db.query(Payment).count() == 1 and db.query(BillingEvent).count() == 1
@@ -276,7 +282,7 @@ def test_a_failed_renewal_drops_to_free_and_tells_the_user(app, alice, razorpay)
     assert "payment_failed" in [n["type"] for n in alice.get("/api/notifications").json()["data"]["items"]]
     razorpay.subs[sub_id]["status"] = "active"               # the retry succeeds
     webhook(app, "subscription.charged", sub_id)
-    assert plan_of(alice) == "starter"
+    assert plan_of(alice) == "it_fresher"
 
 
 def test_unknown_subscriptions_are_recorded_and_ignored(app, razorpay, db):
@@ -286,7 +292,7 @@ def test_unknown_subscriptions_are_recorded_and_ignored(app, razorpay, db):
 
 
 def test_when_razorpay_is_unreachable_the_webhook_fails_so_it_is_retried(app, alice, razorpay, db):
-    sub_id = post(alice, "/checkout", {"plan": "starter"}).json()["data"]["checkout"]["subscription_id"]
+    sub_id = post(alice, "/checkout", {"plan": "it_fresher"}).json()["data"]["checkout"]["subscription_id"]
     razorpay.charge(sub_id)
     razorpay.down = True
     failed = webhook(app, "subscription.charged", sub_id, event_id="evt_retry")
@@ -294,7 +300,7 @@ def test_when_razorpay_is_unreachable_the_webhook_fails_so_it_is_retried(app, al
     assert db.query(BillingEvent).count() == 0               # not marked as processed
     razorpay.down = False
     assert webhook(app, "subscription.charged", sub_id, event_id="evt_retry").json()["data"]["matched"] is True
-    assert plan_of(alice) == "starter"
+    assert plan_of(alice) == "it_fresher"
 
 
 # ----------------------------------------------------------------------------- isolation
@@ -306,36 +312,41 @@ def test_users_cannot_confirm_or_see_each_others_billing(app, make_user, alice, 
     assert stolen.status_code == 404
     data = bob.get("/api/billing").json()["data"]
     assert data["subscription"] is None and data["payments"] == []
-    assert plan_of(bob) == "free" and plan_of(alice) == "starter"
+    assert plan_of(bob) == "free" and plan_of(alice) == "it_fresher"
 
 
 def test_billing_needs_a_login_and_csrf(app, alice, razorpay):
     assert TestClient(app).get("/api/billing").status_code == 401
-    no_csrf = alice.post("/api/billing/checkout", json={"plan": "starter"})
+    no_csrf = alice.post("/api/billing/checkout", json={"plan": "it_fresher"})
     assert no_csrf.status_code == 403
 
 
 # ----------------------------------------------------------------------------- null provider
 def test_null_checkout_is_blocked_without_dev_instant_flag(app, alice, null_provider):
-    resp = post(alice, "/checkout", {"plan": "starter"})
+    resp = post(alice, "/checkout", {"plan": "it_fresher"})
     assert resp.status_code == 503
     assert resp.json()["error"]["code"] == "CHECKOUT_DISABLED"
 
 
 def test_null_provider_grants_plans_instantly_for_development(app, alice, null_provider, monkeypatch):
     monkeypatch.setattr("backend.app.services.billing_service.settings.PAYMENT_DEV_INSTANT_CHECKOUT", True)
-    started = post(alice, "/checkout", {"plan": "pro"}).json()["data"]
+    started = post(alice, "/checkout", {"plan": "non_it_fresher"}).json()["data"]
     assert started["checkout"] is None and started["subscription"]["status"] == "active"
-    assert plan_of(alice) == "pro"
-    post(alice, "/checkout", {"plan": "starter"})
-    assert plan_of(alice) == "starter"
+    assert plan_of(alice) == "non_it_fresher"
+    post(alice, "/checkout", {"plan": "it_fresher"})
+    assert plan_of(alice) == "it_fresher"
     assert post(alice, "/cancel").json()["data"]["subscription"]["cancel_at_period_end"] is True
     assert alice.get("/api/billing").json()["data"]["provider"] == "null"
     assert TestClient(app).post("/api/billing/webhook/razorpay", content=b"{}").status_code == 404
 
 
 def test_plans_endpoint_reads_the_seeded_table(api, razorpay, db):
-    db.query(Plan).filter_by(code="pro").one().price_cents = 123400
+    db.query(Plan).filter_by(code="it_fresher").one().price_cents = 123400
     db.commit()
     plans = {p["code"]: p for p in api.get("/api/plans").json()["data"]["plans"]}
-    assert plans["pro"]["price_cents"] == 123400 and list(plans) == ["free", "starter", "pro", "premium"]
+    assert plans["it_fresher"]["price_cents"] == 123400
+    assert list(plans) == [
+        "non_it_fresher", "non_it_experienced", "it_fresher", "it_below_5", "it_above_5",
+    ]
+    assert all(plans[c]["price_cents"] for c in ("non_it_fresher", "it_above_5"))
+    assert not any(c.startswith("campus") for c in plans)    # institute packages are not sold to candidates

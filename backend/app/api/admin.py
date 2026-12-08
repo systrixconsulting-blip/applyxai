@@ -39,7 +39,7 @@ from backend.app.services import gst_service
 from backend.app.services import ai_service
 from backend.app.services import firecrawl_client
 from backend.app.services.ai_service import AiTask
-from backend.app.services import admin_service, auth_service, live_interview_service, platform_settings_service as ps, support_service
+from backend.app.services import admin_jobs_service, admin_service, auth_service, live_interview_service, platform_settings_service as ps, support_service
 from backend.app.services.email_service import Email, EmailSender, branded, sample_email, verification_email
 from backend.app.services import billing_service
 from backend.app.services.payments import PaymentProvider, get_payment_provider, resolve_payment_provider
@@ -65,8 +65,10 @@ def operations_diagnostics():
 def users(q: str | None = Query(None, max_length=200),
           status: Literal["active", "disabled", "admin", "unverified"] | None = None,
           plan: str | None = Query(None, max_length=32),
+          kind: Literal["team", "candidates"] | None = Query(
+              None, description="team = admins and internal staff; candidates = everyone else"),
           params: PageParams = Depends(page_params), db: Session = Depends(get_db)):
-    return ok(admin_service.list_users(db, params, q=q, status=status, plan=plan))
+    return ok(admin_service.list_users(db, params, q=q, status=status, plan=plan, kind=kind))
 
 
 @router.post("/users", summary="Create a user account")
@@ -155,15 +157,100 @@ def applications(status: ApplicationStatus | None = None, q: str | None = Query(
     return ok(admin_service.list_applications(db, params, status=status.value if status else None, q=q))
 
 
+@router.get("/jobs", summary="Every job in the catalogue, whoever it was found for")
+def jobs(
+    q: str | None = Query(None, max_length=200),
+    source: str | None = Query(None, max_length=64),
+    verdict: str | None = Query(None, max_length=16, description="genuine | doubt | blocked"),
+    listing: str = Query("listed", description="listed | closed | all"),
+    sort: str = Query("newest", description="newest | oldest | company | title"),
+    params: PageParams = Depends(page_params),
+    db: Session = Depends(get_db),
+):
+    return ok(admin_jobs_service.list_jobs(db, params, q=q, source=source or None, verdict=verdict or None, listing=listing, sort=sort))
+
+
+@router.get("/jobs/{job_id}", summary="One catalogue job in full, with its check and the AI's view of the company")
+def job_detail(job_id: uuid.UUID, db: Session = Depends(get_db)):
+    return ok(admin_jobs_service.job_detail(db, job_id))
+
+
+@router.post("/jobs/{job_id}/verify", summary="Read the posting again and re-run the check, asking the AI again")
+def job_verify(job_id: uuid.UUID, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    result = admin_jobs_service.verify_job(db, job_id)
+    admin_service._audit(db, admin, "job.verify", None, target_label=str(job_id))
+    db.commit()
+    return ok(result)
+
+
 @router.get("/companies", summary="Companies users searched for or that searches returned")
 def companies(
     q: str | None = Query(None, max_length=200),
     sort: str | None = Query(None, max_length=32, description="e.g. -last_seen, company, -jobs"),
-    company_filter: str | None = Query(None, max_length=16, alias="filter", description="applied | search | jobs"),
+    company_filter: str | None = Query(None, max_length=16, alias="filter", description="applied | search | jobs | ai_genuine | ai_doubt | ai_scam | ai_unchecked"),
     params: PageParams = Depends(page_params),
     db: Session = Depends(get_db),
 ):
     return ok(admin_service.list_companies(db, params, q=q, sort=sort, filter=company_filter))
+
+
+@router.post("/companies/import", summary="Sync companies from Jobs catalogue and career-page job sources")
+def import_companies(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    result = admin_service.import_companies_from_jobs(db, include_job_sources=True)
+    flat = {k: v for k, v in result.items() if k not in {"from_jobs", "from_sources", "message"} and not isinstance(v, (dict, list))}
+    admin_service._audit(db, admin, "company.import", None, target_label="jobs+sources", **flat)
+    db.commit()
+    return ok(result)
+
+
+@router.post("/companies/import-logos", summary="Fill employer logos from website domains for every company")
+def import_company_logos(
+    force: bool = Query(False, description="Replace logos that are already set"),
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    result = admin_service.import_company_logos(db, force=force)
+    admin_service._audit(
+        db, admin, "company.import_logos", None,
+        target_label=f"filled={result.get('filled', 0)}",
+        **{k: v for k, v in result.items() if k != "message"},
+    )
+    db.commit()
+    return ok(result)
+
+
+@router.post("/companies/ai-check", summary="Run AI legitimacy checks on companies that still need them")
+def run_company_ai_checks(
+    name: str | None = Query(None, max_length=255, description="When set, check only this company (works without a catalogue job)"),
+    q: str | None = Query(None, max_length=200),
+    company_filter: str | None = Query(None, max_length=16, alias="filter"),
+    limit: int = Query(24, ge=1, le=48),
+    force: bool = Query(False, description="Re-check companies that already have a fresh AI review"),
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+    limiter: RateLimiter = Depends(get_rate_limiter),
+):
+    limiter.hit("10/hour", "admin-company-ai-check", str(admin.id))
+    if name and name.strip():
+        result = admin_service.run_company_ai_check_one(db, name.strip(), force=force)
+        admin_service._audit(
+            db, admin, "company.ai_check", None,
+            target_label=name.strip()[:200],
+            reviewed=result.get("reviewed", 0),
+            jobs_updated=result.get("jobs_updated", 0),
+        )
+        db.commit()
+        return ok(result)
+    result = admin_service.run_company_ai_checks(
+        db, limit=limit, force=force, q=q, filter=company_filter,
+    )
+    admin_service._audit(
+        db, admin, "company.ai_check", None,
+        target_label=f"reviewed={result.get('reviewed', 0)}",
+        **{k: v for k, v in result.items() if k != "message"},
+    )
+    db.commit()
+    return ok(result)
 
 
 @router.get("/companies/detail", summary="One company's jobs, applications, and contacts")
@@ -172,10 +259,39 @@ def company_detail(name: str = Query(min_length=1, max_length=255), db: Session 
 
 
 @router.post("/companies/enrich", summary="Search the web for HR contacts and job links (Firecrawl)")
-def enrich_company(name: str = Query(min_length=1, max_length=255), db: Session = Depends(get_db),
+def enrich_company(name: str = Query(min_length=1, max_length=255), admin: User = Depends(require_admin), db: Session = Depends(get_db),
                    limiter: RateLimiter = Depends(get_rate_limiter)):
     limiter.hit("20/hour", "admin-company-enrich", name.strip().lower())
-    return ok(admin_service.enrich_company_directory(db, name))
+    result = admin_service.enrich_company_directory(db, name)
+    admin_service._audit(db, admin, "company.enrich", None, target_label=name.strip()[:200])
+    db.commit()
+    return ok(result)
+
+
+@router.post("/companies/enrich-bulk", summary="Queue HR profiling for every company in the current filter")
+def enrich_companies_bulk(
+    q: str | None = Query(None, max_length=200),
+    company_filter: str | None = Query(None, max_length=16, alias="filter"),
+    limit: int | None = Query(
+        None, ge=1, le=5000,
+        description="Optional cap. Omit to queue every matching company that still needs profiling.",
+    ),
+    force: bool = Query(False, description="Re-profile companies that are already ready"),
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+    limiter: RateLimiter = Depends(get_rate_limiter),
+):
+    limiter.hit("4/hour", "admin-company-enrich-bulk", str(admin.id))
+    result = admin_service.enrich_companies_bulk(
+        db, q=q, filter=company_filter, limit=limit, force=force,
+    )
+    admin_service._audit(
+        db, admin, "company.enrich_bulk", None,
+        target_label=f"queued={result.get('queued', 0)}",
+        **{k: v for k, v in result.items() if k not in {"message", "companies"}},
+    )
+    db.commit()
+    return ok(result)
 
 
 @router.get("/logs", summary="Automation log lines across all runs")
@@ -343,6 +459,7 @@ def admin_support_reply(thread_id: uuid.UUID, body: SupportMessageIn, admin: Use
                         db: Session = Depends(get_db), limiter: RateLimiter = Depends(get_rate_limiter)):
     limiter.hit("60/hour", "admin-support", str(admin.id))
     result = support_service.post_admin_message(db, thread_id, body.body)
+    admin_service._audit(db, admin, "support.reply", None, target_label=str(thread_id))
     db.commit()
     return ok(result)
 
@@ -401,8 +518,8 @@ def post_settings_payments_test(admin: User = Depends(require_admin), db: Sessio
                                 limiter: RateLimiter = Depends(get_rate_limiter)):
     limiter.hit("20/hour", "admin-payments-test", str(admin.id))
     provider = resolve_payment_provider(db)
-    if provider.name != "razorpay":
-        raise AppError("PAYMENTS_NOT_CONFIGURED", "Set Razorpay as the provider and save Key ID + secret first.", 503)
+    if provider.name not in ("razorpay", "stripe"):
+        raise AppError("PAYMENTS_NOT_CONFIGURED", "Set Razorpay or Stripe as the provider and save Key ID + secret first.", 503)
     try:
         result = provider.verify_credentials()
     except PaymentError as exc:

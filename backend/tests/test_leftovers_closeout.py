@@ -108,8 +108,13 @@ def test_stripe_checkout_session_webhook_parses_subscription():
 
 
 @pytest.fixture
-def leftover_alice(app, make_user):
-    return make_ready(make_user("leftover-alice@example.com", client=TestClient(app)))
+def leftover_alice(app, make_user, db):
+    from backend.tests.conftest import grant_metered_plan
+
+    client = make_ready(make_user("leftover-alice@example.com", client=TestClient(app)))
+    grant_metered_plan(db, "leftover-alice@example.com", applications=10, resumes=100)
+    db.commit()
+    return client
 
 
 @pytest.fixture

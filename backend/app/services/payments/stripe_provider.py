@@ -66,6 +66,11 @@ class StripeProvider:
     def _get(self, path: str) -> dict:
         return self._form(path, method="GET")
 
+    def verify_credentials(self) -> dict:
+        self._get("/balance")
+        mode = "test" if (self.secret_key or "").startswith("sk_test_") else "live"
+        return {"ok": True, "mode": mode, "provider": "stripe"}
+
     def create_plan(self, plan: Plan) -> str:
         from backend.app.services.billing_service import charge_cents
 
@@ -216,9 +221,11 @@ class StripeProvider:
         return CheckoutConfirmation(subscription_id=sub_id, payment_id=pay_id)
 
     def create_payment_link(
-        self, *, amount_cents: int, currency: str, description: str, customer_name: str, customer_email: str, order_id: str,
+        self, *, amount_cents: int, currency: str, description: str, customer_name: str, customer_email: str,
+        order_id: str, purpose: str = "live_interview",
     ) -> RemotePaymentLink:
-        label = description or "Live interview"
+        purpose = (purpose or "live_interview").strip() or "live_interview"
+        label = description or "Payment"
         if customer_name:
             label = f"{label} - {customer_name}"
         price = self._form("/prices", {
@@ -230,9 +237,9 @@ class StripeProvider:
             "line_items[0][price]": str(price.get("id") or ""),
             "line_items[0][quantity]": "1",
             "metadata[order_id]": order_id,
-            "metadata[purpose]": "live_interview",
+            "metadata[purpose]": purpose,
             "payment_intent_data[metadata][order_id]": order_id,
-            "payment_intent_data[metadata][purpose]": "live_interview",
+            "payment_intent_data[metadata][purpose]": purpose,
             "payment_intent_data[receipt_email]": customer_email,
             "after_completion[type]": "hosted_confirmation",
         })

@@ -41,8 +41,13 @@ def pair(app, client, name="Work laptop"):
 
 
 @pytest.fixture
-def alice(app, make_user):
-    return make_ready(make_user("alice@example.com", client=TestClient(app)))
+def alice(app, make_user, db):
+    from backend.tests.conftest import grant_metered_plan
+
+    client = make_ready(make_user("alice@example.com", client=TestClient(app)))
+    grant_metered_plan(db, "alice@example.com", applications=10, resumes=100)
+    db.commit()
+    return client
 
 
 @pytest.fixture
@@ -403,6 +408,8 @@ def test_celery_schedules_the_housekeeping_tasks():
         "applyxai.close_stale_live_interviews",
         "applyxai.outreach_automation_tick",
         "applyxai.recover_browser_executions",
+        "applyxai.expire_job_signup_otps",
         "applyxai.discover_jobs",
+        "applyxai.scheduled_brief_searches",
     }
     assert scheduled <= set(celery_app.tasks)

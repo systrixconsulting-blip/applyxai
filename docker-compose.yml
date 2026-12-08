@@ -14,11 +14,36 @@ services:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    networks:
+      - internal
 
   redis:
     image: redis:7-alpine
     ports:
       - "6379:6379"
+    networks:
+      - internal
+
+  browser-pool:
+    image: ghcr.io/browserless/chromium:latest
+    container_name: applyxai-browser-pool
+    restart: unless-stopped
+    environment:
+      CHROME_FLAGS: "--no-sandbox --disable-gpu --disable-dev-shm-usage"
+      CONCURRENT_SESSIONS: "25"
+    expose:
+      - "9222"
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:9222/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 4000M
+    networks:
+      - internal
 
   api:
     build:
@@ -35,13 +60,20 @@ services:
       JWT_SECRET: dev-jwt-secret-at-least-32-chars-long
       FRONTEND_URL: http://localhost:5173
       CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
+      PLAYWRIGHT_RUNTIME_ENABLED: "true"
+      BROWSER_WORKERS_ENABLED: "true"
+      BROWSER_CDP_ENDPOINT: "http://browser-pool:3000"
+      BROWSER_POOL_MAX_CONTEXTS: "25"
     ports:
       - "8000:8000"
     depends_on:
       - postgres
       - redis
+      - browser-pool
     volumes:
       - ./storage:/app/storage
+    networks:
+      - internal
 
   worker:
     build:
@@ -55,11 +87,21 @@ services:
       REDIS_URL: redis://redis:6379/0
       SECRET_KEY: dev-secret-key-at-least-32-chars-long
       JWT_SECRET: dev-jwt-secret-at-least-32-chars-long
+      PLAYWRIGHT_RUNTIME_ENABLED: "true"
+      BROWSER_WORKERS_ENABLED: "true"
+      BROWSER_CDP_ENDPOINT: "http://browser-pool:3000"
     depends_on:
       - postgres
       - redis
+      - browser-pool
     volumes:
       - ./storage:/app/storage
+    networks:
+      - internal
 
 volumes:
   pgdata:
+
+networks:
+  internal:
+    driver: bridge

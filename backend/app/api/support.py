@@ -1,6 +1,9 @@
 """Candidate support chat with the admin team."""
 
+import uuid
+
 from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.app.api.deps import get_current_user
@@ -19,7 +22,11 @@ router = APIRouter(prefix="/support", tags=["support"])
 def my_thread(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     thread = support_service.ensure_thread(db, user.id)
     db.commit()
-    return ok({"thread": support_service.thread_out(db, thread, user), "messages": support_service.messages_for(db, thread)})
+    return ok({
+        "thread": support_service.thread_out(db, thread, user),
+        "messages": support_service.messages_for(db, thread),
+        "agents": support_service.agent_names(db, user.id),
+    })
 
 
 @router.post("/messages", summary="Send a support message")
@@ -31,7 +38,28 @@ def post_message(body: SupportMessageIn, user: User = Depends(get_current_user),
     return ok(result)
 
 
-@router.post("/live-interview-request", summary="Ask for a live interview token and receive a payment link")
+class AnswerIn(BaseModel):
+    key: str = Field(min_length=1, max_length=64)
+    answer: str = Field(max_length=2000)
+
+
+class AnswerRequestIn(BaseModel):
+    answers: list[AnswerIn] = Field(min_length=1, max_length=20)
+
+
+@router.post("/answer-requests/{message_id}", summary="Answer the questions your agent asked in the chat")
+def answer_request(message_id: uuid.UUID, body: AnswerRequestIn, user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db), limiter: RateLimiter = Depends(get_rate_limiter)):
+    from backend.app.services import application_preparation_service as preparations
+
+    limiter.hit("60/hour", "support-answer-request", str(user.id))
+    preparations.answer_in_chat(db, user, message_id, [a.model_dump() for a in body.answers])
+    db.commit()
+    thread = support_service.ensure_thread(db, user.id)
+    return ok({"messages": support_service.messages_for(db, thread)})
+
+
+@router.post("/live-interview-request", summary="Start a live interview (included in plan — no purchase)")
 def request_token(user: User = Depends(get_current_user), db: Session = Depends(get_db),
                   provider: PaymentProvider = Depends(get_payment_provider),
                   limiter: RateLimiter = Depends(get_rate_limiter)):

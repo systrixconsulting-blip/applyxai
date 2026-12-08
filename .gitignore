@@ -24,6 +24,7 @@ apikeys.py
 .env.*
 !.env.example
 !.env.dev.example
+!.env.production.example
 deploy/staging.env
 deploy/secrets/*
 !deploy/secrets/README.md
@@ -65,5 +66,9 @@ frontend/test-results/
 playwright-report/
 /backend.log
 /backend.err.log
+/backend-uvicorn.log
+/backend-uvicorn.err.log
 /frontend/vite.log
 /frontend/vite.err.log
+/frontend/vite-*.log
+/frontend/e2e/.auth/

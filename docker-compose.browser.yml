@@ -1,0 +1,30 @@
+# Central browser pool (shared pool, 1 browser -> N contexts).
+# Internal only — CDP 9222 is never published to the host.
+# Start: docker compose -f docker-compose.browser.yml up -d
+# Healthy: docker compose -f docker-compose.browser.yml ps
+
+services:
+  browser-pool:
+    image: ghcr.io/browserless/chromium:latest
+    container_name: applyxai-browser-pool
+    restart: unless-stopped
+    environment:
+      CHROME_FLAGS: "--no-sandbox --disable-gpu --disable-dev-shm-usage"
+      CONCURRENT_SESSIONS: "25"
+    expose:
+      - "9222"
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:9222/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - internal
+    deploy:
+      resources:
+        limits:
+          memory: 4000M
+
+networks:
+  internal:
+    driver: bridge

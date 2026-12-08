@@ -79,9 +79,17 @@ celery_app.conf.update(
             "task": "applyxai.recover_browser_executions",
             "schedule": 60.0,
         },
+        "expire-job-signup-otps": {
+            "task": "applyxai.expire_job_signup_otps",
+            "schedule": 120.0,
+        },
         "discover-jobs": {
             "task": "applyxai.discover_jobs",
             "schedule": 3600.0,
+        },
+        "scheduled-brief-searches": {
+            "task": "applyxai.scheduled_brief_searches",
+            "schedule": 900.0,
         },
     },
 )
@@ -194,6 +202,15 @@ def recover_browser_executions() -> int:
     return recovered
 
 
+@celery_app.task(name="applyxai.expire_job_signup_otps")
+def expire_job_signup_otps() -> int:
+    """Time out waiting email/SMS OTP signup jobs and alert Internal Agents."""
+    from backend.app.services import job_signup_service
+
+    with SessionLocal() as db:
+        return job_signup_service.expire_stale(db)
+
+
 @celery_app.task(name="applyxai.discover_jobs")
 def discover_jobs() -> int:
     """Scheduled catalogue refresh. Returns immediately while discovery is disabled."""
@@ -207,6 +224,19 @@ def discover_jobs() -> int:
     return started
 
 
+@celery_app.task(name="applyxai.scheduled_brief_searches")
+def scheduled_brief_searches() -> dict:
+    """Recurring search for verified job briefs. Does nothing when BRIEF_SEARCH_INTERVAL_HOURS is 0."""
+    from backend.app.services import job_brief_service
+
+    with SessionLocal() as db:
+        summary = job_brief_service.run_scheduled_searches(db)
+        db.commit()
+    if summary["started"] or summary["failed"]:
+        logger.info("scheduled brief searches %s", summary)
+    return summary
+
+
 @celery_app.task(name="applyxai.run_company_directory_enrichment")
 def run_company_directory_enrichment(company_key: str) -> str:
     from backend.app.services import company_directory_service
@@ -215,6 +245,13 @@ def run_company_directory_enrichment(company_key: str) -> str:
         company_directory_service.enrich_profile(db, company_key)
         db.commit()
     return company_key
+
+
+@celery_app.task(name="applyxai.run_company_ai_check")
+def run_company_ai_check(company_name: str, force: bool = False) -> str:
+    from backend.app.services import company_ai_service
+
+    return company_ai_service.run_scheduled_ai_check(company_name, force=bool(force))
 
 
 @celery_app.task(name="applyxai.run_bulk_lead_import_enrichment")

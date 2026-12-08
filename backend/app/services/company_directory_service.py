@@ -7,6 +7,7 @@ from __future__ import annotations
 import logging
 import re
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -22,9 +23,12 @@ logger = logging.getLogger("applyxai.company_directory")
 
 _STATUS_IDLE, _STATUS_RUNNING, _STATUS_READY, _STATUS_FAILED = "idle", "running", "ready", "failed"
 ENRICH_COOLDOWN = timedelta(days=7)
-_MAX_QUERIES = 3
+_MAX_QUERIES = 4
 _MAX_HITS = 5
 _MAX_SCRAPES = 10
+_CELERY_OK: bool | None = None
+_CELERY_LOCK = threading.Lock()
+_LOCAL_ENRICH_POOL = ThreadPoolExecutor(max_workers=3, thread_name_prefix="company-enrich")
 
 _JOB_URL = re.compile(
     r"https?://(?:[\w.-]+\.)?(?:linkedin\.com/jobs/view/[\w-]+|naukri\.com/[\w/-]*job[\w/-]*|"
@@ -49,7 +53,67 @@ def get_profile(db: Session, name: str) -> CompanyDirectoryProfile | None:
     return db.scalar(select(CompanyDirectoryProfile).where(CompanyDirectoryProfile.company_key == key))
 
 
-def get_or_create_profile(db: Session, name: str) -> CompanyDirectoryProfile:
+def record_details(
+    db: Session,
+    name: str,
+    *,
+    website: str = "",
+    location: str = "",
+    industry: str = "",
+    about: str = "",
+    schedule_followups: bool = True,
+) -> CompanyDirectoryProfile | None:
+    """Store what we know about a company (from the AI review or enrichment). Only fills blanks, never overwrites."""
+    if not str(name or "").strip():
+        return None
+    profile = get_or_create_profile(db, name, schedule_followups=schedule_followups)
+    changed = False
+    for field, value in (("website", website), ("location", location), ("industry", industry), ("about", about)):
+        cleaned = str(value or "").strip()
+        if cleaned and not str(getattr(profile, field) or "").strip():
+            limit = 512 if field in {"website"} else 2000
+            setattr(profile, field, cleaned[:limit])
+            changed = True
+    if changed or not str(profile.logo_url or "").strip():
+        from backend.app.services import company_logo_service
+
+        if company_logo_service.ensure_logo(profile):
+            changed = True
+    if changed:
+        db.flush()
+    return profile
+
+
+# Hosts that are job boards or social sites, never the company's own website.
+_NOT_OWN_SITE = (
+    "linkedin.com", "naukri.com", "indeed.com", "glassdoor", "shine.com", "found.com", "wellfound",
+    "instahyre.com", "unstop.com", "timesjobs", "freshersworld", "internshala", "facebook.com", "twitter.com",
+    "x.com", "youtube.com", "instagram.com", "github.com", "cutshort", "placementindia", "hirastra",
+    "jobiba", "jora", "applyxai.test", "ziprecruiter.com", "monster.com", "careerbuilder.com", "simplyhired",
+    "zippia.com", "livecareer.com", "careerjet", "jooble", "adzuna", "talent.com", "jobsora",
+    "workopolis", "snagajob", "eluta", "resume-builder", "applyxai.test",
+    # Company-data aggregators and applicant-tracking hosts: they describe the company, they are not its website.
+    "zoominfo.com", "rocketreach", "leadiq.com", "crunchbase.com", "vaia", "growjo", "theorg.com",
+    "apollo.io", "lusha.com", "signalhire.com", "dnb.com", "myworkdayjobs.com", "greenhouse.io",
+    "lever.co", "ashbyhq.com", "workable.com", "smartrecruiters.com", "icims.com", "breezy.hr",
+    "ultipro.com", "successfactors", "taleo", "oraclecloud.com", "jazzhr.com", "pinpoint.com",
+)
+
+
+def own_site_from_url(url: str) -> str:
+    """The company's own website (https://domain) when this URL is one, else ""."""
+    from urllib.parse import urlparse
+
+    parsed = urlparse(str(url or "").strip())
+    host = (parsed.hostname or "").lower().removeprefix("www.")
+    labels = set(host.split("."))
+    excluded = any(host == bad or host.endswith("." + bad) or bad in labels for bad in _NOT_OWN_SITE)
+    if not host or "." not in host or excluded:
+        return ""
+    return f"https://{host}"
+
+
+def get_or_create_profile(db: Session, name: str, *, schedule_followups: bool = True) -> CompanyDirectoryProfile:
     key = company_key(name)
     display = str(name or "").strip()[:255]
     row = get_profile(db, name)
@@ -60,6 +124,19 @@ def get_or_create_profile(db: Session, name: str) -> CompanyDirectoryProfile:
     row = CompanyDirectoryProfile(company_key=key, company_name=display, status=_STATUS_IDLE)
     db.add(row)
     db.flush()
+    # Every new company must get an AI legitimacy check and HR web profiling once listed.
+    # Bulk importers pass schedule_followups=False and queue those themselves in batches.
+    if schedule_followups:
+        try:
+            from backend.app.services import company_ai_service
+
+            company_ai_service.schedule_ai_check(display)
+        except Exception:
+            logger.exception("Failed to queue AI check for new company %s", display)
+        try:
+            schedule_enrichment(display)
+        except Exception:
+            logger.exception("Failed to queue HR profiling for new company %s", display)
     return row
 
 
@@ -70,6 +147,52 @@ def _firecrawl_ready(db: Session) -> bool:
         return bool(get_effective_firecrawl_api_key(db))
     except Exception:
         return False
+
+
+def _celery_enqueue_available() -> bool:
+    """Probe Celery once; avoid multi-second connection refusals on every bulk item."""
+    global _CELERY_OK
+    with _CELERY_LOCK:
+        if _CELERY_OK is not None:
+            return _CELERY_OK
+        try:
+            from backend.app.worker import configured_broker_url
+
+            if not configured_broker_url():
+                _CELERY_OK = False
+                return False
+            import redis
+            from backend.app.core.config import get_settings
+
+            settings = get_settings()
+            url = (settings.REDIS_URL or configured_broker_url()).strip()
+            if not url:
+                _CELERY_OK = False
+                return False
+            redis.Redis.from_url(url, socket_connect_timeout=0.5, socket_timeout=0.5).ping()
+            _CELERY_OK = True
+        except Exception:
+            _CELERY_OK = False
+        return _CELERY_OK
+
+
+def _enqueue_enrichment_key(key: str) -> None:
+    """Hand one company key to Celery, or a bounded local pool when the broker is down."""
+    if _celery_enqueue_available():
+        try:
+            from backend.app.worker import run_company_directory_enrichment
+
+            run_company_directory_enrichment.delay(key)
+            return
+        except Exception:
+            with _CELERY_LOCK:
+                global _CELERY_OK
+                _CELERY_OK = False
+    try:
+        _LOCAL_ENRICH_POOL.submit(_run_enrichment_sync, key)
+    except RuntimeError:
+        # Pool shutting down — run inline so short scripts still finish.
+        _run_enrichment_sync(key)
 
 
 def schedule_enrichment(company_name: str, *, force: bool = False) -> None:
@@ -97,19 +220,59 @@ def schedule_enrichment(company_name: str, *, force: bool = False) -> None:
             db.commit()
             key = profile.company_key
 
-        try:
-            from backend.app.worker import run_company_directory_enrichment
-
-            run_company_directory_enrichment.delay(key)
-        except Exception:
-            threading.Thread(
-                target=_run_enrichment_sync,
-                args=(key,),
-                name=f"company-enrich-{key[:24]}",
-                daemon=True,
-            ).start()
+        _enqueue_enrichment_key(key)
 
     threading.Thread(target=_dispatch, name="company-enrich-schedule", daemon=True).start()
+
+
+def schedule_enrichment_bulk(db: Session, names: list[str], *, force: bool = False) -> dict:
+    """Queue many companies for HR profiling in one pass. Returns queued / skipped counts and names."""
+    from backend.app.core.sqlite_retry import commit_with_retry
+
+    queued: list[str] = []
+    skipped_ready = 0
+    skipped_running = 0
+    if not _firecrawl_ready(db):
+        return {"queued": [], "skipped_ready": 0, "skipped_running": 0}
+
+    keys: list[str] = []
+    seen: set[str] = set()
+    pending_keys: list[str] = []
+    batch_size = 25
+    for raw in names:
+        name = " ".join(str(raw or "").split())
+        if len(name) < 2:
+            continue
+        key = company_key(name)
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        profile = get_or_create_profile(db, name)
+        if profile.status == _STATUS_RUNNING:
+            skipped_running += 1
+            continue
+        if not force:
+            if profile.status == _STATUS_READY and profile.last_enriched_at:
+                skipped_ready += 1
+                continue
+            if profile.last_enriched_at and _now() - profile.last_enriched_at < ENRICH_COOLDOWN:
+                skipped_ready += 1
+                continue
+        profile.status = _STATUS_RUNNING
+        profile.error_message = ""
+        queued.append(profile.company_name or name)
+        keys.append(profile.company_key)
+        pending_keys.append(profile.company_key)
+        if len(pending_keys) >= batch_size:
+            commit_with_retry(db, attempts=20, base_delay=0.15)
+            for item in pending_keys:
+                _enqueue_enrichment_key(item)
+            pending_keys.clear()
+    if pending_keys:
+        commit_with_retry(db, attempts=20, base_delay=0.15)
+        for item in pending_keys:
+            _enqueue_enrichment_key(item)
+    return {"queued": queued, "skipped_ready": skipped_ready, "skipped_running": skipped_running}
 
 
 def _run_enrichment_sync(company_key_value: str) -> None:
@@ -137,6 +300,7 @@ def _search_queries(company: str) -> list[str]:
         f'"{quoted}" recruiter email OR hiring contact',
         f'"{quoted}" HR talent acquisition contact phone',
         f'"{quoted}" careers jobs apply site:linkedin.com OR site:naukri.com',
+        f'"{quoted}" about headquarters location website',
     ][: _MAX_QUERIES]
 
 
@@ -229,6 +393,8 @@ def enrich_profile(db: Session, key_or_name: str) -> CompanyDirectoryProfile:
     job_links: dict[str, dict] = {}
     source_pages: list[dict] = []
     scrape_budget = _MAX_SCRAPES
+    website = ""
+    about = ""
 
     for query in _search_queries(company):
         try:
@@ -244,6 +410,12 @@ def enrich_profile(db: Session, key_or_name: str) -> CompanyDirectoryProfile:
             seen_urls.add(url)
             title = _hit_title(hit)
             snippet = _hit_snippet(hit)
+            # Only trust a "website" when the page actually talks about this company (a job board's
+            # results page for "Barri" is not Barri's website).
+            if not website and company.strip().lower() in (title or snippet or "").lower():
+                website = own_site_from_url(url)
+            if not about and snippet and company.strip().lower() in snippet.lower():
+                about = " ".join(snippet.split())[:600]
             contacts.extend(_contacts_from_page(snippet, page_url=url, page_title=title))
             for link in _extract_job_links(snippet, url):
                 job_links[link["url"]] = link
@@ -255,10 +427,20 @@ def enrich_profile(db: Session, key_or_name: str) -> CompanyDirectoryProfile:
             meta = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
             page_title = str(meta.get("title") or title)[:300]
             source_pages.append({"url": url[:1024], "title": page_title})
+            if not website:
+                website = own_site_from_url(url)
+            description = str(meta.get("description") or "").strip()
+            if description and own_site_from_url(url):
+                about = " ".join(description.split())[:600]
             contacts.extend(_contacts_from_page(markdown, page_url=url, page_title=page_title))
             for link in _extract_job_links(markdown, url):
                 job_links[link["url"]] = link
 
+    if website:
+        record_details(db, company, website=website)
+    if about:
+        record_details(db, company, about=about)
+    profile = get_profile(db, company) or profile
     profile.contacts = _merge_directory_contacts(contacts)
     profile.job_links = sorted(job_links.values(), key=lambda row: row["url"])[:50]
     profile.source_pages = source_pages[:30]

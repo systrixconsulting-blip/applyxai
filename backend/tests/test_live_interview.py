@@ -50,15 +50,18 @@ def test_request_issues_token_on_null_provider(alice, db):
     _enable(db)
     resp = alice.post("/api/support/live-interview-request", headers=csrf_headers(alice))
     assert resp.status_code == 200, resp.text
-    messages = resp.json()["data"]["messages"]
+    payload = resp.json()["data"]
+    messages = payload["messages"]
     token_msgs = [m for m in messages if m["kind"] == "token"]
     assert len(token_msgs) == 1
     code = token_msgs[0]["meta"]["token"]
     assert len(code) == 8 and code.isdigit()
-    assert code in token_msgs[0]["body"]
+    assert token_msgs[0]["meta"].get("included") is True
+    assert "included in your plan" in token_msgs[0]["body"].lower()
+    assert payload.get("included") is True or payload.get("token") == code
 
 
-def test_admin_price_change_is_saved_and_used_for_the_next_payment_link(admin, alice, db):
+def test_admin_price_change_is_saved_and_included_token_still_issues(admin, alice, db):
     from backend.app.models import LiveInterviewOrder, PlatformSettings
     _enable(db)
     resp = admin.put("/api/admin/settings/live-interview", headers=csrf_headers(admin),
@@ -69,21 +72,19 @@ def test_admin_price_change_is_saved_and_used_for_the_next_payment_link(admin, a
     stored = db.get(PlatformSettings, "default") or db.scalars(select(PlatformSettings)).one()
     assert stored.live_interview["price_cents"] == 79900 and stored.live_interview["display_name"] == "Live coach"
 
-    calls = []
-
     class LinkProvider:
         name = "razorpay"
 
         def create_payment_link(self, **kw):
-            calls.append(kw)
-            return RemotePaymentLink(id="plink_1", url="https://rzp.io/l/x", status="created")
+            raise AssertionError("live interview is included; payment link must not be created")
 
     out = request_live_interview(db, alice.user, LinkProvider())
     db.commit()
-    assert calls[0]["amount_cents"] == 79900 and calls[0]["description"] == "Live coach"
-    assert db.scalars(select(LiveInterviewOrder)).one().amount_cents == 79900
-    link_msg = next(m for m in out["messages"] if m["kind"] == "payment_link")
-    assert "799" in link_msg["body"] and link_msg["meta"]["amount_cents"] == 79900
+    order = db.scalars(select(LiveInterviewOrder)).one()
+    assert order.amount_cents == 0 and order.provider == "included" and order.status == "paid"
+    token_msg = next(m for m in out["messages"] if m["kind"] == "token")
+    assert token_msg["meta"]["included"] is True
+    assert out.get("included") is True
 
 
 def test_new_token_supersedes_other_active_sessions(alice, db):
@@ -327,24 +328,21 @@ def test_deferred_clip_then_streamed_answer_is_saved_after_the_question(alice, d
     assert caught.value.code == "NO_QUESTION"
 
 
-def test_payment_link_issues_the_token_after_fulfillment(alice, db):
+def test_included_live_interview_issues_token_without_payment(alice, db):
     _enable(db)
 
     class FakeProvider:
         name = "razorpay"
 
         def create_payment_link(self, **kwargs):
-            self.order_id = kwargs["order_id"]
-            return RemotePaymentLink(id="plink_1", url="https://pay.example/1", status="created")
+            raise AssertionError("live interview is included; payment link must not be created")
 
-    provider = FakeProvider()
-    request_live_interview(db, alice.user, provider)
+    out = request_live_interview(db, alice.user, FakeProvider())
     db.commit()
-    assert fulfill_order(db, provider.order_id) is True
-    db.commit()
+    assert out.get("included") is True
     messages = alice.get("/api/support/thread").json()["data"]["messages"]
     token = next(message for message in messages if message["kind"] == "token")
-    assert token["meta"]["token_status"] == "unused"
+    assert token["meta"].get("included") is True
     assert len(token["meta"]["token"]) == 8
 
 

@@ -55,5 +55,9 @@ class Job(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     verification_status: Mapped[str] = mapped_column(String(32), default="unverified", server_default="unverified")
     company_key: Mapped[str] = mapped_column(String(255), default="", server_default="", index=True)
     title_key: Mapped[str] = mapped_column(String(255), default="", server_default="", index=True)
+    jd_status: Mapped[str] = mapped_column(String(16), default="", server_default="")
+    jd_source: Mapped[str] = mapped_column(String(16), default="", server_default="")
+    jd_error: Mapped[str] = mapped_column(String(255), default="", server_default="")
+    jd_captured_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
     __table_args__ = (UniqueConstraint("platform", "external_id"),)

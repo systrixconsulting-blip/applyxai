@@ -287,7 +287,13 @@ def test_generate_proposal(mock_gen, admin, db):
     )
     db.commit()
 
-    mock_gen.return_value = ("Subject", "Body", "<p>Body</p>", "WA text")
+    mock_gen.return_value = (
+        "Subject",
+        "Body",
+        "<p>Body</p>",
+        "WA text",
+        {"ai_personalized": True, "ai_error": None, "source": "platform_ai"},
+    )
 
     resp = admin.post(
         f"/api/admin/outreach/leads/{lead.id}/generate-proposal",
@@ -625,3 +631,48 @@ def test_admin_lead_chat_cloud_text_records_outbound(mock_configured, mock_send,
     assert msg["direction"] == "outbound"
     assert "Cloud hello" in msg["body"]
     mock_send.assert_called_once()
+
+
+def test_cancel_queued_scrape_job(admin, db):
+    from backend.app.models.outreach import InstituteScrapeJob
+
+    job = InstituteScrapeJob(query="coaching", location="Pune", sources=["google"], max_results=5, status="queued")
+    db.add(job)
+    db.commit()
+    resp = post(admin, f"/scrape-jobs/{job.id}/cancel", {})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["data"]["status"] == "cancelled"
+    db.refresh(job)
+    assert job.status == "cancelled"
+    again = post(admin, f"/scrape-jobs/{job.id}/cancel", {})
+    assert again.status_code == 409
+
+
+def test_delete_lead_refuses_converted(admin, db):
+    from backend.app.models.outreach import InstituteLead
+
+    lead = InstituteLead(display_name="Keep", status="converted", dedupe_key="keep-1", source_url="https://a.test")
+    other = InstituteLead(display_name="Drop", status="discovered", dedupe_key="drop-1", source_url="https://b.test")
+    db.add_all([lead, other])
+    db.commit()
+    blocked = admin.delete(f"/api/admin/outreach/leads/{lead.id}", headers=csrf_headers(admin))
+    assert blocked.status_code == 409
+    ok = admin.delete(f"/api/admin/outreach/leads/{other.id}", headers=csrf_headers(admin))
+    assert ok.status_code == 200, ok.text
+    other_id = other.id
+    db.expire_all()
+    assert db.scalar(select(InstituteLead).where(InstituteLead.id == other_id)) is None
+
+
+def test_outreach_csv_exports(admin, db):
+    from backend.app.models.outreach import InstituteLead, InstituteOutreachMessage
+
+    lead = InstituteLead(display_name="CSV U", status="sent", dedupe_key="csv-1", source_url="https://c.test")
+    db.add(lead)
+    db.flush()
+    db.add(InstituteOutreachMessage(lead_id=lead.id, channel="email", subject="Hello", status="sent", body="Hi"))
+    db.commit()
+    leads = admin.get("/api/admin/export/outreach/leads", headers=csrf_headers(admin))
+    assert leads.status_code == 200 and "CSV U" in leads.text
+    sends = admin.get("/api/admin/export/outreach/sends", headers=csrf_headers(admin))
+    assert sends.status_code == 200 and "Hello" in sends.text

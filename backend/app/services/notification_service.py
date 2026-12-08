@@ -8,7 +8,7 @@ from backend.app.core.errors import AppError
 from backend.app.models import Notification, User, UserProfile
 from backend.app.services import platform_settings_service as ps
 from backend.app.services import template_service as ts
-from backend.app.services.email_service import get_email_sender, notification_email, smtp_configured
+from backend.app.services.email_service import get_email_sender, institute_smtp, notification_email, smtp_configured
 
 
 def _user_email_enabled(db: Session, user_id: uuid.UUID, event_type: str) -> bool:
@@ -28,6 +28,7 @@ def notify_event(
     variables: dict[str, str] | None = None,
     title: str | None = None,
     body: str | None = None,
+    institute: object | None = None,
 ) -> Notification:
     """Create in-app notification; optional email from templates and platform/user prefs."""
     if link and (not link.startswith("/") or link.startswith("//") or "\\" in link):
@@ -58,7 +59,9 @@ def notify_event(
     db.add(note)
     db.flush()
 
-    if ps.notification_email_enabled(db, type) and smtp_configured(db) and _user_email_enabled(db, user_id, type):
+    campus_mail = institute_smtp(institute)
+    mail_ready = (campus_mail is not None and campus_mail.configured) or smtp_configured(db)
+    if ps.notification_email_enabled(db, type) and mail_ready and _user_email_enabled(db, user_id, type):
         user = db.get(User, user_id)
         if user and user.is_verified and user.is_active:
             email_vars = {**vars_merged, "title": resolved_title, "body": resolved_body}
@@ -68,7 +71,7 @@ def notify_event(
             if not email_body:
                 email_body = f"{resolved_title}\n\n{resolved_body}".strip()
             try:
-                get_email_sender(db).send(
+                get_email_sender(db, institute).send(
                     notification_email(user.email, subj, email_body, link, db, html=email_html)
                 )
             except Exception:

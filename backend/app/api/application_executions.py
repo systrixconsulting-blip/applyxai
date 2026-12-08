@@ -6,15 +6,20 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from backend.app.api.deps import get_current_user, require_admin, require_platform_host, require_staff_member
+from backend.app.api.deps import (
+    get_current_user, require_admin, require_platform_host, require_staff_member, require_staff_permission,
+)
 from backend.app.core.database import get_db
 from backend.app.core.errors import ok
+from backend.app.core.pagination import PageParams, page_params
 from backend.app.models import StaffMember, User
 from backend.app.services import application_execution_service as executions
 
 router = APIRouter(prefix="/application-executions", tags=["application-executions"])
 staff_router = APIRouter(
-    prefix="/staff/application-executions", tags=["staff"], dependencies=[Depends(require_platform_host)],
+    prefix="/staff/application-executions",
+    tags=["staff"],
+    dependencies=[Depends(require_platform_host), Depends(require_staff_permission("candidates.assigned.read"))],
 )
 admin_router = APIRouter(
     prefix="/admin/application-executions",
@@ -120,6 +125,26 @@ def resolve(request_id: uuid.UUID, body: ResolutionIn, user: User = Depends(get_
     return ok(executions.public_request(db, row, include_answers=True))
 
 
+class RunIn(BaseModel):
+    preparation_id: uuid.UUID
+
+
+@staff_router.post("/run")
+def staff_run(body: RunIn, ctx: tuple[User, StaffMember] = Depends(require_staff_member), db: Session = Depends(get_db)):
+    staff, _member = ctx
+    row = executions.run_for_candidate(db, staff, body.preparation_id)
+    db.commit()
+    return ok(executions.public_request(db, row, include_answers=False))
+
+
+@staff_router.post("/manual-applied")
+def staff_manual_applied(body: RunIn, ctx: tuple[User, StaffMember] = Depends(require_staff_member), db: Session = Depends(get_db)):
+    staff, _member = ctx
+    app_row = executions.mark_applied_manually(db, staff, body.preparation_id)
+    db.commit()
+    return ok({"application_id": str(app_row.id), "status": app_row.status.value})
+
+
 @staff_router.get("")
 def staff_list(ctx: tuple[User, StaffMember] = Depends(require_staff_member), db: Session = Depends(get_db)):
     staff, _member = ctx
@@ -143,6 +168,9 @@ def staff_cancel(request_id: uuid.UUID, ctx: tuple[User, StaffMember] = Depends(
 @admin_router.post("/{request_id}/cancel")
 def admin_cancel(request_id: uuid.UUID, user: User = Depends(require_admin), db: Session = Depends(get_db)):
     row = executions.cancel_assigned(db, user, request_id)
+    from backend.app.services.admin_service import _audit
+
+    _audit(db, user, "execution.cancel", None, target_label=str(request_id))
     db.commit()
     return ok(executions.public_request(db, row, include_answers=False))
 

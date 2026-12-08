@@ -7,6 +7,7 @@ the payment provider holds (cards, UPI IDs).
 import logging
 import uuid
 from datetime import datetime, time, timedelta, timezone
+from time import monotonic
 
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
@@ -18,9 +19,9 @@ from backend.app.core.plans import FREE_PLAN, PLAN_LIMITS
 from backend.app.core.security import hash_password
 from backend.app.models import (
     AdminAction, AgentDevice, Application, ApplicationPreferences, ApplicationStatus, AuthToken, AutomationJob,
-    AutomationLog, AutomationStatus, Job, TokenPurpose,
+    AutomationLog, AutomationStatus, CompanyAiReview, CompanyDirectoryProfile, Job, TokenPurpose,
     LiveInterviewOrder, LiveInterviewSession, LiveInterviewToken, MockInterviewFeedbackJob, MockInterviewSession,
-    Payment, Plan, Resume, SearchConfig, Subscription, SubscriptionStatus, User, UserProfile, UsageCounter,
+    Payment, Plan, Resume, SearchConfig, StaffMember, Subscription, SubscriptionStatus, User, UserProfile, UsageCounter,
 )
 from backend.app.models.enums import ACTIVE_AUTOMATION_STATUSES, MockInterviewSessionStatus, PlanKind
 from backend.app.services.mock_interview_feedback_jobs import JOB_FAILED
@@ -35,6 +36,7 @@ logger = logging.getLogger("applyxai.admin")
 ADMIN_PROVIDER = "admin"
 MAX_GRANT_MONTHS = 24
 MIN_PAID_PRICE = 100          # Razorpay's minimum charge is 1.00 in the currency's main unit
+_LAST_COMPANY_AI_AUTO = 0.0
 
 
 def _now() -> datetime:
@@ -95,7 +97,7 @@ def analytics(db: Session, now: datetime | None = None) -> dict:
                                       .group_by(Plan.currency)):
         mrr[currency] = int(total or 0)
     revenue: dict[str, int] = {}
-    for currency, total in db.execute(select(Payment.currency, func.sum(Payment.amount_cents))
+    for currency, total in db.execute(select(Payment.currency, func.sum(Payment.amount_cents - Payment.refunded_cents))
                                       .where(Payment.status == "captured",
                                              Payment.created_at >= now - timedelta(days=30))
                                       .group_by(Payment.currency)):
@@ -124,7 +126,7 @@ def analytics(db: Session, now: datetime | None = None) -> dict:
         for i in range(dashboard_service.CHART_DAYS)
     }
     for paid_at, amount in db.execute(
-        select(Payment.paid_at, Payment.amount_cents).where(
+        select(Payment.paid_at, Payment.amount_cents - Payment.refunded_cents).where(
             Payment.status.in_(("captured", "paid", "succeeded")),
             Payment.paid_at >= chart_start,
         )
@@ -223,19 +225,35 @@ def analytics(db: Session, now: datetime | None = None) -> dict:
 
 
 # ----------------------------------------------------------------------------- users
-def _user_row(db: Session, user: User, applications: int) -> dict:
+def _user_row(db: Session, user: User, applications: int, staff_role: str | None = None) -> dict:
     limits = usage_service.plan_limits(db, user.id)
     return {
         "id": str(user.id), "email": user.email, "first_name": user.first_name, "last_name": user.last_name,
         "is_active": user.is_active, "is_verified": user.is_verified, "is_admin": user.is_admin,
         "created_at": _iso(user.created_at), "last_login_at": _iso(user.last_login_at),
         "plan": limits["plan"], "plan_name": limits["name"], "applications_this_month": applications,
+        "staff_role": staff_role,
     }
 
 
 def list_users(db: Session, params: PageParams, *, q: str | None = None, status: str | None = None,
-               plan: str | None = None) -> dict:
+               plan: str | None = None, kind: str | None = None) -> dict:
+    """kind="team" lists admins and internal staff; kind="candidates" lists everyone else; None lists all."""
     stmt = select(User).order_by(User.created_at.desc(), User.id)
+    if kind in ("team", "candidates"):
+        from backend.app.models import InstituteMember, Partner
+
+        team = or_(User.is_admin.is_(True), User.id.in_(select(StaffMember.user_id)))
+        if kind == "team":
+            stmt = stmt.where(team)
+        else:
+            # Candidates only: institute staff and partner accounts have their own panels.
+            other_roles = or_(
+                team,
+                User.id.in_(select(InstituteMember.user_id)),
+                User.id.in_(select(Partner.user_id)),
+            )
+            stmt = stmt.where(~other_roles)
     if q and q.strip():
         term = _like(q)
         stmt = stmt.where(or_(func.lower(User.email).like(term, escape="\\"),
@@ -258,11 +276,14 @@ def list_users(db: Session, params: PageParams, *, q: str | None = None, status:
     period = usage_service.current_period()
     used = dict(db.execute(select(UsageCounter.user_id, UsageCounter.applications)
                            .where(UsageCounter.period == period, UsageCounter.user_id.in_([u.id for u in users]))).all())
-    return page_response([_user_row(db, u, used.get(u.id, 0)) for u in users], total, params)
+    roles = {uid: role.value for uid, role in db.execute(
+        select(StaffMember.user_id, StaffMember.role).where(StaffMember.user_id.in_([u.id for u in users])))}
+    return page_response([_user_row(db, u, used.get(u.id, 0), roles.get(u.id)) for u in users], total, params)
 
 
 def user_detail(db: Session, user_id: uuid.UUID) -> dict:
     user = _get_user(db, user_id)
+    staff_role = db.scalar(select(StaffMember.role).where(StaffMember.user_id == user.id))
     usage = usage_service.usage_summary(db, user.id)
     subs = db.scalars(select(Subscription).where(Subscription.user_id == user.id)
                       .order_by(Subscription.created_at.desc()).limit(20)).all()
@@ -278,7 +299,7 @@ def user_detail(db: Session, user_id: uuid.UUID) -> dict:
         by_status[status.value] = n
     resumes = db.scalar(select(func.count()).select_from(Resume).where(Resume.user_id == user.id))
     return {
-        "user": _user_row(db, user, usage["applications"]["used"]),
+        "user": _user_row(db, user, usage["applications"]["used"], staff_role.value if staff_role else None),
         "usage": usage,
         "subscription": billing_service.sub_out(billing_service.current_subscription(db, user.id)),
         "subscriptions": [billing_service.sub_out(s) for s in subs],
@@ -734,26 +755,33 @@ def list_companies(
     sort: str | None = None,
     filter: str | None = None,
 ) -> dict:
-    """Every company a user targeted in search, or that a search turned up on a job."""
-    company_key = func.lower(func.trim(Job.company))
-    rows = db.execute(
+    """Every company in the directory, plus employers from jobs/search filters."""
+    from backend.app.services import (
+        company_ai_service, company_directory_service, company_logo_service, company_names,
+    )
+    from backend.app.services.job_discovery import company_key as _ai_key
+
+    company_key_expr = func.lower(func.trim(Job.company))
+    boards = company_names.board_names(db)
+
+    # Job activity is a small set compared with the directory — aggregate once.
+    job_stats: dict[str, dict] = {}
+    for key, name, jobs, applied, last_seen in db.execute(
         select(
-            company_key,
+            company_key_expr,
             func.max(Job.company),
             func.count(func.distinct(Job.id)),
             func.coalesce(func.sum(case((Application.status == ApplicationStatus.APPLIED, 1), else_=0)), 0),
-            func.max(Application.updated_at),
+            func.max(func.coalesce(Application.updated_at, Job.discovered_at)),
         )
         .select_from(Job)
-        .join(Application, Application.job_id == Job.id)
+        .outerjoin(Application, Application.job_id == Job.id)
         .where(func.trim(Job.company) != "")
-        .group_by(company_key)
-    ).all()
-    by_key: dict[str, dict] = {}
-    for key, name, jobs, applied, last_seen in rows:
-        if not key:
+        .group_by(company_key_expr)
+    ):
+        if not key or not company_names.is_employer(name, boards):
             continue
-        by_key[key] = {
+        job_stats[key] = {
             "company": (name or "").strip(),
             "jobs": int(jobs or 0),
             "applied": int(applied or 0),
@@ -763,14 +791,14 @@ def list_companies(
         }
 
     for key, user_id, email in db.execute(
-        select(company_key, User.id, User.email)
+        select(company_key_expr, User.id, User.email)
         .select_from(Job)
         .join(Application, Application.job_id == Job.id)
         .join(User, User.id == Application.user_id)
         .where(func.trim(Job.company) != "")
         .distinct()
     ):
-        entry = by_key.get(key)
+        entry = job_stats.get(key)
         if entry is not None:
             entry["people"][str(user_id)] = email
 
@@ -785,7 +813,7 @@ def list_companies(
             if not name:
                 continue
             key = name.lower()
-            entry = by_key.get(key)
+            entry = job_stats.get(key)
             if entry is None:
                 entry = {
                     "company": name,
@@ -795,20 +823,89 @@ def list_companies(
                     "people": {},
                     "filter_users": set(),
                 }
-                by_key[key] = entry
+                job_stats[key] = entry
             entry["filter_users"].add(str(user_id))
             entry["people"][str(user_id)] = email
             if updated_at and (entry["last_seen"] is None or updated_at > entry["last_seen"]):
                 entry["last_seen"] = updated_at
 
-    needle = (q or "").strip().lower()
-    items = []
-    for entry in by_key.values():
-        emails = sorted(set(entry["people"].values()))
-        if needle and needle not in entry["company"].lower() and not any(needle in email.lower() for email in emails):
+    reviews = {
+        r.company_key: r for r in db.scalars(select(CompanyAiReview)) if company_ai_service.is_fresh(r)
+    }
+
+    # Single pass over the directory (primary catalogue after job-source sync).
+    by_key: dict[str, dict] = {}
+    directory: dict[str, CompanyDirectoryProfile] = {}
+    for profile in db.scalars(select(CompanyDirectoryProfile)):
+        dir_key = profile.company_key
+        if not dir_key:
             continue
+        directory[dir_key] = profile
+        ai_name = _ai_key(profile.company_name).strip()
+        if ai_name:
+            directory[ai_name] = profile
+        # Directory rows are curated employers — skip the expensive is_employer scan.
+        stats = job_stats.pop(dir_key, None)
+        if stats is None and ai_name:
+            stats = job_stats.pop(ai_name, None)
+        if stats is None:
+            stats = {
+                "company": (profile.company_name or "").strip(),
+                "jobs": 0,
+                "applied": 0,
+                "last_seen": profile.created_at,
+                "people": {},
+                "filter_users": set(),
+            }
+        else:
+            stats["company"] = (profile.company_name or stats["company"] or "").strip()
+            if profile.created_at and (
+                stats["last_seen"] is None or profile.created_at > stats["last_seen"]
+            ):
+                # Prefer activity timestamps already on stats; keep created_at only when empty.
+                pass
+        by_key[dir_key] = stats
+
+    # Employers that appear on jobs/search filters but are not yet in the directory.
+    for key, stats in job_stats.items():
+        if key not in by_key and company_names.is_employer(stats["company"], boards):
+            by_key[key] = stats
+
+    needle = (q or "").strip().lower()
+    scope = (filter or "").strip().lower()
+    items: list[dict] = []
+    for key, entry in by_key.items():
+        emails = sorted(set(entry["people"].values()))
+        company = entry["company"]
+        if needle and needle not in company.lower() and not any(needle in email.lower() for email in emails):
+            continue
+        ai_key = _ai_key(company).strip()
+        review = reviews.get(ai_key) if ai_key else reviews.get(key)
+        if scope == "applied" and not entry["applied"]:
+            continue
+        if scope == "search" and not entry["filter_users"]:
+            continue
+        if scope == "jobs" and not entry["jobs"]:
+            continue
+        if scope in {"ai_genuine", "ai_doubt", "ai_scam"}:
+            if review is None or review.verdict != scope[3:]:
+                continue
+        elif scope == "ai_unchecked" and review is not None:
+            continue
+        profile = directory.get(key) or (directory.get(ai_key) if ai_key else None)
+        domains = (review.official_domains or []) if review is not None else []
         items.append({
-            "company": entry["company"],
+            "ai": None if review is None else {
+                "verdict": review.verdict, "confidence": review.confidence, "company_type": review.company_type,
+                "summary": review.summary,
+            },
+            "website": (profile.website if profile else "") or (f"https://{domains[0]}" if domains else ""),
+            "location": (profile.location if profile else "") or "",
+            "logo_url": (
+                (profile.logo_url if profile else "")
+                or (company_logo_service.logo_url_for_domain(domains[0]) if domains else "")
+            ),
+            "company": company,
             "users": len(entry["people"]),
             "user_emails": emails[:8],
             "jobs": entry["jobs"],
@@ -817,17 +914,21 @@ def list_companies(
             "last_seen": _iso(entry["last_seen"]),
         })
 
-    scope = (filter or "").strip().lower()
-    if scope == "applied":
-        items = [row for row in items if row["applied"] > 0]
-    elif scope == "search":
-        items = [row for row in items if row["search_filters"] > 0]
-    elif scope == "jobs":
-        items = [row for row in items if row["jobs"] > 0]
-
     _sort_company_items(items, sort)
+    # Queue AI checks after building the page so listing stays fast.
     start = (params.page - 1) * params.page_size
-    return page_response(items[start:start + params.page_size], len(items), params)
+    page_items = items[start:start + params.page_size]
+    unchecked_names = [row["company"] for row in page_items if row["ai"] is None][:40]
+    if unchecked_names:
+        try:
+            global _LAST_COMPANY_AI_AUTO
+            now = monotonic()
+            if now - _LAST_COMPANY_AI_AUTO >= 45:
+                _LAST_COMPANY_AI_AUTO = now
+                company_ai_service.schedule_ai_checks(unchecked_names)
+        except Exception:
+            logger.exception("Auto-queue of company AI checks failed")
+    return page_response(page_items, len(items), params)
 
 
 def company_detail(db: Session, name: str) -> dict:
@@ -941,6 +1042,45 @@ def company_detail(db: Session, name: str) -> dict:
             bucket["applied"] += 1
         else:
             bucket["discovered"] += 1
+
+    # Jobs a search turned up for this company, even when nobody has applied to them.
+    for job in db.scalars(
+        select(Job)
+        .where(func.lower(func.trim(Job.company)) == key)
+        .order_by(Job.discovered_at.desc())
+        .limit(500)
+    ):
+        if str(job.id) in jobs:
+            continue
+        display = (job.company or display).strip() or display
+        touch(job.discovered_at)
+        if job.location.strip():
+            locations.add(job.location.strip())
+        jobs[str(job.id)] = {
+            "id": str(job.id),
+            "title": job.title,
+            "location": job.location,
+            "job_url": job.job_url,
+            "platform": job.platform or "linkedin",
+            "discovered_at": job.discovered_at,
+            "applied": 0,
+            "discovered": 0,
+            "users": set(),
+            "last_seen": job.discovered_at,
+        }
+        for row in merge_contacts(
+            list(job.published_contacts or []),
+            extract_published_contacts(job.description or ""),
+        ):
+            ident = contact_key(row)
+            if not ident:
+                continue
+            entry = published.get(ident)
+            if entry is None:
+                entry = {**row, "jobs": []}
+                published[ident] = entry
+            if not any(item["title"] == job.title for item in entry["jobs"]):
+                entry["jobs"].append({"title": job.title, "job_url": job.job_url})
 
     for user_id, companies, updated_at in db.execute(
         select(SearchConfig.user_id, SearchConfig.companies, SearchConfig.updated_at)
@@ -1072,6 +1212,49 @@ def company_detail(db: Session, name: str) -> dict:
     web_only = sum(1 for c in contact_items if c.get("origin") == "web")
     both_origins = sum(1 for c in contact_items if c.get("origin") == "both")
 
+    from backend.app.models.portal import CompanyTrust, EmployerPortal
+    from backend.app.services import company_ai_service, company_logo_service, portal_service
+    from backend.app.services.job_discovery import company_key as trust_key
+
+    ai_key = company_ai_service.company_key(display)
+    ai_row = company_ai_service.fresh_reviews(db, [ai_key]).get(ai_key) if ai_key else None
+    ai_view = company_ai_service.view(ai_row)
+    logo_url = (profile.logo_url if profile else "") or ""
+    if not logo_url and profile and profile.website:
+        logo_url = company_logo_service.logo_url_for_website(profile.website)
+    if not logo_url and ai_view and (ai_view.get("official_domains") or []):
+        logo_url = company_logo_service.logo_url_for_domain(ai_view["official_domains"][0])
+
+    directory_location = (profile.location if profile else "") or ""
+    ckey = trust_key(display).strip()
+    trust_row = db.scalar(select(CompanyTrust).where(CompanyTrust.company_key == ckey)) if ckey else None
+    trust_view = None
+    if trust_row is not None:
+        trust_view = {
+            "id": str(trust_row.id),
+            "company_key": trust_row.company_key,
+            "company_name": trust_row.company_name,
+            "company_domain": trust_row.company_domain,
+            "verdict": trust_row.verdict,
+            "trust_score": trust_row.trust_score,
+            "red_flags": trust_row.red_flags or [],
+            "positive_signals": trust_row.positive_signals or [],
+            "summary": trust_row.summary or "",
+            "checked_at": _iso(trust_row.checked_at),
+            "expires_at": _iso(trust_row.expires_at),
+        }
+    portal_rows = (
+        db.scalars(
+            select(EmployerPortal)
+            .where(EmployerPortal.company_key == ckey)
+            .order_by(EmployerPortal.created_at.desc())
+            .limit(50)
+        ).all()
+        if ckey
+        else []
+    )
+    portals_view = [portal_service.public_portal(row) for row in portal_rows]
+
     return {
         "company": display,
         "users": len(applicants),
@@ -1079,6 +1262,7 @@ def company_detail(db: Session, name: str) -> dict:
         "applied": applied,
         "search_filters": len(filter_users),
         "locations": sorted(locations),
+        "location": directory_location,
         "last_seen": _iso(last_seen),
         "applicant_emails": applicant_emails,
         "search_filter_emails": search_filter_emails,
@@ -1096,6 +1280,347 @@ def company_detail(db: Session, name: str) -> dict:
         "profiling": company_directory_service.profiling_snapshot(profile),
         "source_pages": list(profile.source_pages or []) if profile else [],
         "external_job_links": external_links,
+        "website": (profile.website if profile else "") or "",
+        "industry": (profile.industry if profile else "") or "",
+        "about": (profile.about if profile else "") or "",
+        "logo_url": logo_url,
+        "ai": ai_view,
+        "trust": trust_view,
+        "portals": portals_view,
+    }
+
+
+def run_company_ai_checks(
+    db: Session,
+    *,
+    limit: int = 12,
+    force: bool = False,
+    q: str | None = None,
+    filter: str | None = None,
+) -> dict:
+    """Ask the AI about unchecked companies (or re-check when force=True).
+
+    Uses a catalogue job when available; otherwise reviews the directory profile.
+    Remaining unchecked names are queued in the background so every company gets checked.
+    """
+    from backend.app.services import company_ai_service, job_verification_service
+    from backend.app.services.job_discovery import company_key as ai_company_key
+
+    limit = max(1, min(int(limit or 12), 48))
+    if not company_ai_service.ready(db):
+        raise AppError("AI_DISABLED", "Platform AI is not enabled for company checks.", 503)
+
+    scope = (filter or "").strip().lower() or ("" if force else "ai_unchecked")
+    listed = list_companies(
+        db,
+        PageParams(page=1, page_size=max(limit * 20, 200)),
+        q=q,
+        sort="-jobs",
+        filter=scope or None,
+    )
+    names: list[str] = []
+    for row in listed["items"]:
+        if force or row.get("ai") is None:
+            names.append(row["company"])
+        if len(names) >= max(limit * 10, 100):
+            break
+
+    reviewed = 0
+    jobs_updated = 0
+    now_names: list[str] = []
+    deferred: list[str] = []
+    for i, name in enumerate(names):
+        if i < limit:
+            now_names.append(name)
+        else:
+            deferred.append(name)
+
+    for name in now_names:
+        key = ai_company_key(name).strip()
+        if not key:
+            continue
+        job = db.scalar(
+            select(Job)
+            .where(Job.canonical_job_id.is_(None), func.lower(func.trim(Job.company)) == name.strip().lower())
+            .order_by(Job.discovered_at.desc())
+            .limit(1)
+        )
+        try:
+            if job is not None and company_ai_service.reviewable(job):
+                _reviews, fresh = company_ai_service.review_companies(db, [job], max_new=1, force=force)
+                if fresh:
+                    reviewed += len(fresh)
+                    jobs_updated += job_verification_service.apply_company_reviews(db, fresh)
+            else:
+                had = bool(company_ai_service.fresh_reviews(db, [key]).get(key)) and not force
+                row = company_ai_service.review_directory_company(db, name, force=force)
+                if row is not None and not had:
+                    reviewed += 1
+        except AppError as exc:
+            if exc.code == "AI_DISABLED":
+                raise
+            logger.info("AI check skipped for %s: %s", name, exc.code)
+        except Exception:
+            logger.exception("AI check failed for %s", name)
+
+    queued = company_ai_service.schedule_ai_checks(deferred, force=force) if deferred else 0
+    # Also drain the rest of the unchecked directory when the admin runs a full pass.
+    if not q and scope in ("", "ai_unchecked"):
+        queued += company_ai_service.schedule_unchecked_directory(db, limit=2000)
+
+    db.commit()
+    pending = max(0, int(listed["total"]) - reviewed) if scope == "ai_unchecked" else 0
+    parts = []
+    if reviewed:
+        parts.append(
+            f"Checked {reviewed} compan{'y' if reviewed == 1 else 'ies'}"
+            + (f"; updated {jobs_updated} related job verification(s)" if jobs_updated else "")
+        )
+    if queued:
+        parts.append(f"queued {queued} more in the background")
+    return {
+        "reviewed": reviewed,
+        "jobs_updated": jobs_updated,
+        "candidates": len(now_names),
+        "queued": queued,
+        "pending": pending,
+        "message": "; ".join(parts) + "." if parts else "Nothing new to check right now.",
+    }
+
+
+def run_company_ai_check_one(db: Session, name: str, *, force: bool = False) -> dict:
+    """Run an AI legitimacy check for one company. Uses a catalogue job when available, else the directory profile."""
+    from backend.app.services import company_ai_service, job_verification_service
+    from backend.app.services.job_discovery import company_key as ai_company_key
+
+    display = " ".join(str(name or "").split())
+    if not display:
+        raise AppError("VALIDATION_ERROR", "A company name is required.", 422)
+    if not company_ai_service.ready(db):
+        raise AppError("AI_DISABLED", "Platform AI is not enabled for company checks.", 503)
+
+    key = ai_company_key(display).strip()
+    had_fresh = bool(key and company_ai_service.fresh_reviews(db, [key]).get(key)) and not force
+    job = db.scalar(
+        select(Job)
+        .where(Job.canonical_job_id.is_(None), func.lower(func.trim(Job.company)) == display.lower())
+        .order_by(Job.discovered_at.desc())
+        .limit(1)
+    )
+    reviewed = 0
+    jobs_updated = 0
+    if job is not None and company_ai_service.reviewable(job):
+        _reviews, fresh = company_ai_service.review_companies(db, [job], max_new=1, force=force)
+        reviewed = len(fresh)
+        jobs_updated = job_verification_service.apply_company_reviews(db, fresh) if fresh else 0
+        row = _reviews.get(key) if key else None
+    else:
+        row = company_ai_service.review_directory_company(db, display, force=force)
+        reviewed = 0 if had_fresh else (1 if row is not None else 0)
+
+    detail = company_detail(db, display)
+    return {
+        "reviewed": reviewed,
+        "jobs_updated": jobs_updated,
+        "company": display,
+        "ai": company_ai_service.view(row) if row is not None else detail.get("ai"),
+        "message": (
+            f"Checked {display}."
+            if reviewed
+            else f"{display} already has a fresh AI review."
+        ),
+        "detail": detail,
+    }
+
+
+def _company_name_from_job_source(name: str) -> str:
+    """Job-source career rows are stored as '<Company> careers' — strip that suffix for the directory."""
+    text = " ".join(str(name or "").split())
+    if text.lower().endswith(" careers"):
+        return text[: -len(" careers")].strip()
+    return text
+
+
+def import_company_logos(db: Session, *, force: bool = False) -> dict:
+    """Fill logo_url for every directory company that has a website or AI domain."""
+    from backend.app.services import company_logo_service
+
+    return company_logo_service.import_logos(db, force=force)
+
+
+def import_companies_from_job_sources(db: Session) -> dict:
+    """Add every employer career page from Job sources (co-* keys) into the company directory."""
+    from backend.app.core.sqlite_retry import commit_with_retry
+    from backend.app.models import JobSource
+    from backend.app.services import company_directory_service, company_names
+
+    boards = company_names.board_names(db)
+    known = {p.company_key for p in db.scalars(select(CompanyDirectoryProfile))}
+    created = 0
+    updated = 0
+    skipped = 0
+    with_website = 0
+    new_names: list[str] = []
+    pending = 0
+    batch_size = 50
+
+    for source in db.scalars(select(JobSource).where(JobSource.key.like("co-%")).order_by(JobSource.name)):
+        name = _company_name_from_job_source(source.name or "")
+        if not company_names.is_employer(name, boards):
+            skipped += 1
+            continue
+        key = company_directory_service.company_key(name)
+        if not key:
+            skipped += 1
+            continue
+        settings = dict(source.settings or {})
+        website_raw = (
+            str(settings.get("corporate_website") or "").strip()
+            or str(source.authorized_url or "").strip()
+        )
+        website = company_directory_service.own_site_from_url(website_raw) or (
+            website_raw[:512] if website_raw.startswith(("http://", "https://")) else ""
+        )
+        location = str(settings.get("target_cities") or "").strip()[:255]
+        industry = str(settings.get("industry") or "").strip()[:255]
+        about = f"Imported from job source {source.key}"
+        existed = key in known
+        profile = company_directory_service.record_details(
+            db,
+            name,
+            website=website,
+            location=location,
+            industry=industry,
+            about=about,
+            schedule_followups=False,
+        )
+        if profile is None:
+            skipped += 1
+            continue
+        career = str(source.authorized_url or website_raw or "").strip()
+        if career.startswith(("http://", "https://")):
+            links = list(profile.job_links or [])
+            if not any(str(item.get("url") or "") == career for item in links if isinstance(item, dict)):
+                links.append({"url": career[:1024], "title": "Careers"})
+                profile.job_links = links[:50]
+            pages = list(profile.source_pages or [])
+            if not any(str(item.get("url") or "") == career for item in pages if isinstance(item, dict)):
+                pages.append({"url": career[:1024], "title": "Careers"})
+                profile.source_pages = pages[:30]
+        known.add(key)
+        if existed:
+            updated += 1
+        else:
+            created += 1
+            new_names.append(profile.company_name or name)
+        if website:
+            with_website += 1
+        pending += 1
+        if pending >= batch_size:
+            commit_with_retry(db, attempts=20, base_delay=0.1)
+            pending = 0
+    if pending:
+        commit_with_retry(db, attempts=20, base_delay=0.1)
+
+    from backend.app.services import company_ai_service
+
+    ai_queued = company_ai_service.schedule_ai_checks(new_names) if new_names else 0
+    enrich = company_directory_service.schedule_enrichment_bulk(db, new_names, force=False) if new_names else {
+        "queued": [], "skipped_ready": 0, "skipped_running": 0,
+    }
+    return {
+        "found": created + updated,
+        "created": created,
+        "updated": updated,
+        "already_listed": updated,
+        "skipped": skipped,
+        "with_website": with_website,
+        "ai_queued": ai_queued,
+        "enrich_queued": len(enrich.get("queued") or []),
+        "source": "job_sources",
+    }
+
+
+def import_companies_from_jobs(db: Session, *, include_job_sources: bool = True) -> dict:
+    """Sync the company directory from catalogue jobs and (by default) career-page job sources."""
+    from collections import Counter
+
+    from backend.app.services import company_directory_service, company_names
+
+    boards = company_names.board_names(db)
+    known = {p.company_key for p in db.scalars(select(CompanyDirectoryProfile))}
+    grouped: dict[str, dict] = {}
+    for company, location, website in db.execute(
+        select(Job.company, Job.location, Job.employer_website).where(
+            Job.canonical_job_id.is_(None), func.trim(Job.company) != ""
+        )
+    ):
+        name = " ".join(str(company or "").split())
+        if not company_names.is_employer(name, boards):
+            continue
+        entry = grouped.setdefault(
+            company_directory_service.company_key(name),
+            {"name": name, "locations": Counter(), "websites": Counter()},
+        )
+        if str(location or "").strip():
+            entry["locations"][str(location).strip()] += 1
+        site = company_directory_service.own_site_from_url(website)
+        if site:
+            entry["websites"][site] += 1
+
+    created = 0
+    with_website = 0
+    new_from_jobs: list[str] = []
+    for key, entry in grouped.items():
+        location = entry["locations"].most_common(1)[0][0] if entry["locations"] else ""
+        website = entry["websites"].most_common(1)[0][0] if entry["websites"] else ""
+        existed = key in known
+        company_directory_service.record_details(
+            db, entry["name"], website=website, location=location, schedule_followups=not include_job_sources,
+        )
+        if not existed:
+            created += 1
+            new_from_jobs.append(entry["name"])
+            known.add(key)
+        with_website += 1 if website else 0
+    db.commit()
+
+    sources_out = {
+        "found": 0, "created": 0, "updated": 0, "already_listed": 0, "skipped": 0,
+        "with_website": 0, "ai_queued": 0, "enrich_queued": 0,
+    }
+    if include_job_sources:
+        sources_out = import_companies_from_job_sources(db)
+
+    from backend.app.services import company_ai_service
+
+    ai_queued = sources_out.get("ai_queued", 0)
+    if new_from_jobs and not include_job_sources:
+        ai_queued = company_ai_service.schedule_ai_checks(new_from_jobs)
+    elif new_from_jobs:
+        ai_queued += company_ai_service.schedule_ai_checks(new_from_jobs)
+
+    from backend.app.services import company_logo_service
+
+    logos = company_logo_service.import_logos(db, force=False)
+    total_created = created + int(sources_out.get("created") or 0)
+    total_found = len(grouped) + int(sources_out.get("found") or 0)
+    return {
+        "found": total_found,
+        "created": total_created,
+        "already_listed": (len(grouped) - created) + int(sources_out.get("already_listed") or 0),
+        "with_website": with_website + int(sources_out.get("with_website") or 0),
+        "logos_filled": logos.get("filled", 0),
+        "ai_queued": ai_queued,
+        "enrich_queued": int(sources_out.get("enrich_queued") or 0),
+        "from_jobs": {"found": len(grouped), "created": created},
+        "from_sources": sources_out,
+        "message": (
+            f"Synced {total_created} new companies "
+            f"({created} from jobs, {sources_out.get('created', 0)} from job sources). "
+            f"{(len(grouped) - created) + int(sources_out.get('already_listed') or 0)} already listed. "
+            f"Logos filled: {logos.get('filled', 0)}."
+        ),
     }
 
 
@@ -1106,6 +1631,142 @@ def enrich_company_directory(db: Session, name: str) -> dict:
     db.commit()
     company_directory_service.schedule_enrichment(name, force=True)
     return company_detail(db, name)
+
+
+def _enrich_companies_bulk_work(
+    db: Session,
+    *,
+    q: str | None = None,
+    filter: str | None = None,
+    limit: int | None = None,
+    force: bool = False,
+) -> dict:
+    """Scan the company list and enqueue Firecrawl HR profiling (may take a while)."""
+    from backend.app.services import company_directory_service
+
+    cap = None if limit is None or int(limit) <= 0 else max(1, min(int(limit), 5000))
+    names: list[str] = []
+    total = 0
+    page = 1
+    page_size = 100
+    while True:
+        listed = list_companies(
+            db,
+            PageParams(page=page, page_size=page_size),
+            q=q,
+            sort="-jobs",
+            filter=filter,
+        )
+        total = int(listed.get("total") or 0)
+        for row in listed["items"]:
+            name = (row.get("company") or "").strip()
+            if len(name) >= 2:
+                names.append(name)
+                if cap is not None and len(names) >= cap:
+                    break
+        if cap is not None and len(names) >= cap:
+            break
+        if page * page_size >= total or not listed["items"]:
+            break
+        page += 1
+
+    result = company_directory_service.schedule_enrichment_bulk(db, names, force=force)
+    queued = result["queued"]
+    skipped_ready = result["skipped_ready"]
+    skipped_running = result["skipped_running"]
+    db.flush()
+    return {
+        "queued": len(queued),
+        "skipped_ready": skipped_ready,
+        "skipped_running": skipped_running,
+        "candidates": total,
+        "scanned": len(names),
+        "companies": queued[:40],
+        "background": False,
+        "message": (
+            f"Queued HR profiling for all {len(queued)} compan{'y' if len(queued) == 1 else 'ies'}"
+            f" that still need it ({skipped_ready} already profiled, {skipped_running} already running)."
+            if queued
+            else (
+                "Nothing to profile — every matching company is already profiled, running, or on cooldown."
+                if names
+                else "No companies matched this filter."
+            )
+        ),
+    }
+
+
+def enrich_companies_bulk(
+    db: Session,
+    *,
+    q: str | None = None,
+    filter: str | None = None,
+    limit: int | None = None,
+    force: bool = False,
+    background: bool = True,
+) -> dict:
+    """Start HR web profiling for every company matching the list filter (Firecrawl).
+
+    By default the scan + Firecrawl work runs in a background thread so the admin UI
+    returns immediately. Pass background=False to run inline (tests).
+    """
+    import threading
+
+    from backend.app.services.platform_settings_service import get_effective_firecrawl_api_key
+
+    if not get_effective_firecrawl_api_key(db):
+        raise AppError(
+            "FIRECRAWL_DISABLED",
+            "Add a Firecrawl API key under Admin → Settings → Integrations before running HR profiling.",
+            503,
+        )
+
+    if not background:
+        return _enrich_companies_bulk_work(db, q=q, filter=filter, limit=limit, force=force)
+
+    preview = list_companies(
+        db,
+        PageParams(page=1, page_size=1),
+        q=q,
+        sort="-jobs",
+        filter=filter,
+    )
+    total = int(preview.get("total") or 0)
+
+    def _run() -> None:
+        from backend.app.core.database import SessionLocal
+
+        with SessionLocal() as session:
+            try:
+                out = _enrich_companies_bulk_work(
+                    session, q=q, filter=filter, limit=limit, force=force,
+                )
+                session.commit()
+                logger.info(
+                    "Background HR profiling finished: queued=%s scanned=%s",
+                    out.get("queued"), out.get("scanned"),
+                )
+            except Exception:
+                session.rollback()
+                logger.exception("Background HR profiling failed")
+
+    threading.Thread(target=_run, name="company-enrich-bulk", daemon=True).start()
+    return {
+        "queued": total,
+        "skipped_ready": 0,
+        "skipped_running": 0,
+        "candidates": total,
+        "scanned": 0,
+        "companies": [],
+        "background": True,
+        "message": (
+            f"HR profiling started in the background for {total:,} "
+            f"compan{'y' if total == 1 else 'ies'} in this filter. "
+            "Firecrawl runs off the request — refresh the list to see contacts as they fill in."
+            if total
+            else "No companies matched this filter."
+        ),
+    }
 
 
 def list_logs(db: Session, params: PageParams, *, levels: list[str] | None = None, q: str | None = None) -> dict:
@@ -1280,18 +1941,32 @@ def _plan_admin_out(db: Session, plan: Plan, now: datetime) -> dict:
     defaults = PLAN_LIMITS.get(plan.code, {})
     limits = {**defaults, **(plan.limits or {})}
     kind = _plan_kind(plan)
-    from backend.app.core.plans import RESUMES_UNLIMITED
+    from backend.app.core.plans import (
+        ADVANCE_PERCENT, APPLICATIONS_UNLIMITED, GST_PERCENT, LIVE_INTERVIEWS_UNLIMITED,
+        MOCK_INTERVIEWS_UNLIMITED, RESUMES_UNLIMITED,
+    )
     from backend.app.services.usage_service import resume_limit_of
 
     resumes = resume_limit_of(limits)
+    apps = int(limits.get("applications_per_month") or 0)
+    mocks = int(limits.get("mock_interviews_per_month") or 0)
+    live = int(limits.get("live_interviews") or LIVE_INTERVIEWS_UNLIMITED)
     out_limits = {
-        "applications_per_month": limits.get("applications_per_month", 0),
-        "mock_interviews_per_month": limits.get("mock_interviews_per_month", 0),
+        "applications_per_month": apps,
+        "applications_unlimited": apps >= APPLICATIONS_UNLIMITED,
+        "mock_interviews_per_month": mocks,
+        "mock_interviews_unlimited": mocks >= MOCK_INTERVIEWS_UNLIMITED,
         "resumes": resumes,
         "resumes_unlimited": resumes >= RESUMES_UNLIMITED,
+        "live_interviews": live,
+        "live_interviews_unlimited": live >= LIVE_INTERVIEWS_UNLIMITED,
+        "gst_percent": int(limits.get("gst_percent") or GST_PERCENT),
+        "advance_percent": int(limits.get("advance_percent") or ADVANCE_PERCENT),
     }
     if kind == PlanKind.INSTITUTE.value:
-        out_limits["seats"] = int(limits.get("seats") or 0)
+        out_limits["seats"] = int(limits.get("seats") or 1)
+        out_limits["white_label"] = bool(limits.get("white_label"))
+        out_limits["white_label_setup_cents"] = int(limits.get("white_label_setup_cents") or 0)
     subscribers = db.scalar(select(func.count()).select_from(Subscription)
                             .where(Subscription.plan_id == plan.id, *_entitled_filter(now)))
     return {**billing_service.plan_out(plan), "kind": kind, "is_active": plan.is_active, "sort_order": plan.sort_order,
@@ -1328,16 +2003,27 @@ def create_plan(db: Session, admin: User, provider: PaymentProvider, *, code: st
     _validate_plan_pricing(code, price_cents, is_active=is_active)
     plan_kind = PlanKind.INSTITUTE if kind == PlanKind.INSTITUTE.value else PlanKind.PERSONAL
 
+    from backend.app.core.plans import (
+        ADVANCE_PERCENT, APPLICATIONS_UNLIMITED, GST_PERCENT, LIVE_INTERVIEWS_UNLIMITED,
+        MOCK_INTERVIEWS_UNLIMITED, RESUMES_UNLIMITED,
+    )
+
+    resumes = resumes_per_month if resumes_per_month is not None else RESUMES_UNLIMITED
     limits = {
-        "applications_per_month": applications_per_month,
-        "mock_interviews_per_month": mock_interviews_per_month,
-        "resumes": resumes_per_month if resumes_per_month is not None else PLAN_LIMITS[FREE_PLAN]["resumes"],
+        "applications_per_month": applications_per_month if applications_per_month > 0 else APPLICATIONS_UNLIMITED,
+        "mock_interviews_per_month": mock_interviews_per_month if mock_interviews_per_month > 0 else MOCK_INTERVIEWS_UNLIMITED,
+        "resumes": resumes if resumes > 0 else RESUMES_UNLIMITED,
+        "live_interviews": LIVE_INTERVIEWS_UNLIMITED,
+        "gst_percent": GST_PERCENT,
+        "advance_percent": ADVANCE_PERCENT,
     }
     if plan_kind == PlanKind.INSTITUTE:
         seat_count = int(seats if seats is not None else 1)
         if seat_count < 1:
             raise AppError("VALIDATION_ERROR", "Institute plans need at least one seat.", 422)
         limits["seats"] = seat_count
+        limits["white_label"] = True
+        limits["white_label_setup_cents"] = 0
     plan = Plan(
         code=code,
         name=name.strip(),
@@ -1392,14 +2078,24 @@ def update_plan(db: Session, admin: User, provider: PaymentProvider, code: str, 
     price_changed = price_cents != plan.price_cents
     plan.name, plan.price_cents, plan.is_active, plan.sort_order = name.strip(), price_cents, is_active, sort_order
 
+    from backend.app.core.plans import (
+        ADVANCE_PERCENT, GST_PERCENT, LIVE_INTERVIEWS_UNLIMITED,
+    )
+
+    prev = dict(plan.limits or {})
     next_limits = {
         "applications_per_month": applications_per_month,
         "mock_interviews_per_month": mock_interviews_per_month,
         "resumes": resumes_per_month if resumes_per_month is not None else before["limits"]["resumes"],
+        "live_interviews": int(prev.get("live_interviews") or LIVE_INTERVIEWS_UNLIMITED),
+        "gst_percent": int(prev.get("gst_percent") or GST_PERCENT),
+        "advance_percent": int(prev.get("advance_percent") or ADVANCE_PERCENT),
     }
     if _plan_kind(plan) == PlanKind.INSTITUTE.value:
-        existing = (plan.limits or {}).get("seats") or PLAN_LIMITS.get(code, {}).get("seats") or 1
+        existing = prev.get("seats") or PLAN_LIMITS.get(code, {}).get("seats") or 1
         next_limits["seats"] = int(seats if seats is not None else existing)
+        next_limits["white_label"] = bool(prev.get("white_label", True))
+        next_limits["white_label_setup_cents"] = int(prev.get("white_label_setup_cents") or 0)
     plan.limits = next_limits
     if price_changed and code != FREE_PLAN and provider.name != "null":
         # Razorpay plans can't change price: new subscribers get a new plan; existing ones keep theirs.

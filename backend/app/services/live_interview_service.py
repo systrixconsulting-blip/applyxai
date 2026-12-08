@@ -13,7 +13,13 @@ from sqlalchemy.orm import Session
 from backend.app.core.errors import AppError
 from backend.app.models import Application, Job, LiveInterviewSession, LiveInterviewToken, User, UserProfile
 from backend.app.models.enums import ApplicationStatus
-from backend.app.services.ai_service import AiTask, complete, stream_complete, transcribe_audio
+from backend.app.services.ai_service import (
+    AiTask,
+    INDIAN_ENGLISH_STT_PROMPT,
+    complete,
+    stream_complete,
+    transcribe_audio,
+)
 from backend.app.services.platform_settings_service import get_effective_ai
 
 
@@ -313,9 +319,39 @@ def _reopen_empty_session(
     return session_out(session, token_code=token.code)
 
 
-def start_session(db: Session, user: User, *, code: str, application_id: uuid.UUID | None) -> dict:
+def _included_token(db: Session, user: User) -> LiveInterviewToken:
+    """Issue a free live-interview token included with the candidate's plan (no purchase)."""
+    from backend.app.models import LiveInterviewOrder
+    from backend.app.services import support_service
+
+    unused = db.scalar(
+        select(LiveInterviewToken)
+        .where(LiveInterviewToken.user_id == user.id, LiveInterviewToken.status == "unused")
+        .order_by(LiveInterviewToken.created_at.desc())
+    )
+    if unused is not None:
+        return unused
+    thread = support_service.ensure_thread(db, user.id)
+    order = LiveInterviewOrder(
+        user_id=user.id,
+        thread_id=thread.id,
+        amount_cents=0,
+        currency="INR",
+        provider="included",
+        status="paid",
+    )
+    db.add(order)
+    db.flush()
+    return support_service.issue_token(db, order)
+
+
+def start_session(db: Session, user: User, *, code: str = "", application_id: uuid.UUID | None = None) -> dict:
     close_stale_active_sessions(db, user_id=user.id)
-    token = _token_for_user(db, user.id, code)
+    digits = "".join(ch for ch in str(code or "") if ch.isdigit())
+    if len(digits) == 8:
+        token = _token_for_user(db, user.id, digits)
+    else:
+        token = _included_token(db, user)
     existing = _session_for_token(db, token)
     if existing is not None and existing.status == "active":
         _supersede_other_active_sessions(db, user, keep_session_id=existing.id)
@@ -466,6 +502,10 @@ _HALLUCINATIONS = (
     "complete disclaimer at",
     "covid-19 safety guidelines",
     "please post them in the comments",
+    # Echoes of INDIAN_ENGLISH_STT_PROMPT on silent / noisy clips
+    "my notice period is two months and my current ctc",
+    "i prefer hybrid or wfh roles",
+    "i completed btech and an internship",
 )
 _FILLER = {"thank you", "thank you.", "thanks.", "thanks", "you", "bye.", "bye", "okay.", "okay"}
 
@@ -500,6 +540,7 @@ def add_clip(
         filename=filename or "clip.wav",
         feature=_feature(db),
         language="en",
+        prompt=INDIAN_ENGLISH_STT_PROMPT,
     ).strip()
     text = _english_transcript(text)
     added: list[dict] = []

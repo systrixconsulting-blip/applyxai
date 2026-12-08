@@ -10,6 +10,11 @@ from backend.app.core.database import SessionLocal
 
 def configuration_health() -> dict:
     """Booleans and names only. No secrets, URLs with passwords, or ciphertext."""
+    live_submit = bool(
+        settings.DESTINATION_INTEGRATIONS_ENABLED
+        and settings.PLAYWRIGHT_RUNTIME_ENABLED
+        and (settings.ALLOW_LIVE_EXTERNAL_ACTIONS or settings.APP_ENV != "production")
+    )
     return {
         "env": settings.APP_ENV,
         "database_postgresql": not settings.is_sqlite,
@@ -27,7 +32,11 @@ def configuration_health() -> dict:
         "playwright_runtime_enabled": settings.PLAYWRIGHT_RUNTIME_ENABLED,
         "playwright_screenshots_enabled": settings.PLAYWRIGHT_SCREENSHOTS_ENABLED,
         "destination_integrations_enabled": settings.DESTINATION_INTEGRATIONS_ENABLED,
-        "live_submission_enabled": False,
+        "job_signup_automation_enabled": settings.JOB_SIGNUP_AUTOMATION_ENABLED,
+        "allow_live_external_actions": settings.ALLOW_LIVE_EXTERNAL_ACTIONS,
+        "monetization_checkout_v2": settings.ENABLE_MONETIZATION_CHECKOUT_V2,
+        "payment_dev_instant_checkout": settings.PAYMENT_DEV_INSTANT_CHECKOUT,
+        "live_submission_enabled": live_submit,
     }
 
 
@@ -40,9 +49,18 @@ def assert_production_runtime() -> None:
             db.execute(text("SELECT 1"))
     except Exception:
         problems.append("database is unreachable")
-    if not configuration_health()["redis_configured"]:
+    health = configuration_health()
+    if not health["redis_configured"]:
         problems.append("redis is not configured")
-    if not configuration_health()["encryption_ready"]:
+    if not health["encryption_ready"]:
         problems.append("encryption key is missing")
+    if health["payment_dev_instant_checkout"]:
+        problems.append("PAYMENT_DEV_INSTANT_CHECKOUT is enabled")
+    if (
+        health["destination_integrations_enabled"]
+        or health["playwright_runtime_enabled"]
+        or health["job_signup_automation_enabled"]
+    ) and not health["allow_live_external_actions"]:
+        problems.append("live apply/signup flags are on without ALLOW_LIVE_EXTERNAL_ACTIONS")
     if problems:
         raise RuntimeError("Production startup refused: " + "; ".join(problems))

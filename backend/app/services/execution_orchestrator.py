@@ -1,7 +1,7 @@
 """One execution path for mock and Playwright adapters.
 
 Adapters return evidence. This module applies the Phase 11 state machine.
-A browser result cannot set status to submitted.
+Mock runs end on simulated confirmation. Live authorized-browser runs may set status to submitted.
 """
 
 from __future__ import annotations
@@ -36,24 +36,30 @@ class AdapterResult:
     intervention_type: str = ""
     runtime_name: str = "mock"
     browser_version: str = ""
+    confirmation_ref: str = ""
+    synthetic: bool = True
+    detail: str = ""
 
 
 def describe_destination(destination: ApplicationDestination) -> dict:
-    executable = bool(
+    live = execution.destination_is_live_browser(destination)
+    executable = live or bool(
         destination.mock_only
         and destination.host == MOCK_HOST
         and destination.capability == "authorized_browser"
+        and destination.permission_status == "approved"
+        and destination.enabled
     )
     return {
         "host": destination.host,
         "capability": destination.capability,
         "mock_only": destination.mock_only,
-        "automation_allowed": False,
+        "automation_allowed": bool(destination.automation_allowed) if live else False,
         "login_required": False,
         "resume_upload": executable,
-        "human_intervention": destination.capability == "human_assisted",
+        "human_intervention": destination.capability == "human_assisted" or bool(destination.human_intervention),
         "executable": executable,
-        "external_contact": False,
+        "external_contact": live,
     }
 
 
@@ -90,10 +96,30 @@ def resume(db: Session, user: User, row: ApplicationExecutionRequest) -> Applica
         return row
     execution._transit(db, row, user.id, "resuming", "intervention_resolved")
     execution._transit(db, row, user.id, "executing", "execution_resumed")
-    return _finish(db, row, row.lease_owner or "orchestrator", AdapterResult(outcome="simulated", milestone="resumed", runtime_name=row.mode or "mock"))
+    destination = db.get(ApplicationDestination, row.destination_id)
+    if execution.destination_is_live_browser(destination) or (row.mode == "playwright" and destination and not destination.mock_only):
+        from backend.app.services import browser_apply_service
+
+        result = browser_apply_service.apply(db, row)
+        evidence = AdapterResult(
+            outcome={"submitted": "submitted", "paused": "paused", "failure": "failure"}.get(result.outcome, "uncertain"),
+            intervention_type=result.intervention_type,
+            runtime_name=result.runtime_name,
+            browser_version=result.browser_version,
+            confirmation_ref=result.confirmation_ref,
+            synthetic=False,
+            detail=result.detail,
+        )
+        if evidence.outcome == "paused":
+            return _pause(db, row, evidence)
+        return _finish(db, row, row.lease_owner or "orchestrator", evidence)
+    return _finish(
+        db, row, row.lease_owner or "orchestrator",
+        AdapterResult(outcome="simulated", milestone="resumed", runtime_name=row.mode or "mock"),
+    )
 
 
-def complete_playwright(db: Session, worker_name: str, request_id, base_url: str, scenario: str) -> ApplicationExecutionRequest:
+def complete_playwright(db: Session, worker_name: str, request_id, base_url: str = "", scenario: str = "success") -> ApplicationExecutionRequest:
     if not settings.PLAYWRIGHT_RUNTIME_ENABLED:
         raise AppError("RUNTIME_DISABLED", "The Playwright runtime is disabled.", 409)
     row = db.get(ApplicationExecutionRequest, request_id)
@@ -101,6 +127,28 @@ def complete_playwright(db: Session, worker_name: str, request_id, base_url: str
         raise AppError("LEASE_LOST", "This worker no longer owns the execution.", 409)
     if row.lease_expires_at is None or row.lease_expires_at <= utcnow():
         raise AppError("LEASE_LOST", "The execution lease has expired.", 409)
+    destination = db.get(ApplicationDestination, row.destination_id)
+    if destination is not None and not destination.mock_only and destination.host != MOCK_HOST:
+        from backend.app.services import browser_apply_service
+
+        if row.status == "claimed":
+            _step(db, row, "browser_starting", "browser_starting", worker_name)
+            _step(db, row, "context_created", "context_created", worker_name)
+            _step(db, row, "navigating", "navigating", worker_name)
+            _step(db, row, "executing", "executing", worker_name)
+        result = browser_apply_service.apply(db, row)
+        evidence = AdapterResult(
+            outcome={"submitted": "submitted", "paused": "paused", "failure": "failure"}.get(result.outcome, "uncertain"),
+            intervention_type=result.intervention_type,
+            runtime_name=result.runtime_name,
+            browser_version=result.browser_version,
+            confirmation_ref=result.confirmation_ref,
+            synthetic=False,
+            detail=result.detail,
+        )
+        if evidence.outcome == "paused":
+            return _pause(db, row, evidence)
+        return _finish(db, row, worker_name, evidence)
     evidence = _playwright_evidence(db, row, worker_name, base_url, scenario)
     return _advance_from_claimed(db, row, worker_name, evidence)
 
@@ -177,15 +225,16 @@ def _advance_from_claimed(db, row, owner: str, evidence: AdapterResult) -> Appli
 
 def _pause(db, row, evidence: AdapterResult) -> ApplicationExecutionRequest:
     attempt = _latest(db, row.id)
+    reason = "challenge" if not evidence.synthetic else "synthetic_challenge"
     if row.status != "human_intervention_required":
-        execution._transit(db, row, None, "human_intervention_required", "synthetic_challenge", attempt.id if attempt else None)
+        execution._transit(db, row, None, "human_intervention_required", reason, attempt.id if attempt else None)
     db.add(ApplicationExecutionIntervention(
         request_id=row.id,
         attempt_id=attempt.id if attempt else None,
         intervention_type=evidence.intervention_type or "captcha",
         status="open",
         requested_at=utcnow(),
-        detail={"stores_otp": False, "synthetic": True},
+        detail={"stores_otp": False, "synthetic": bool(evidence.synthetic), "note": (evidence.detail or "")[:200]},
     ))
     if attempt is not None:
         attempt.status = "human_intervention_required"
@@ -197,7 +246,11 @@ def _finish(db, row, owner: str, evidence: AdapterResult) -> ApplicationExecutio
     db.flush()
     attempt = _latest(db, row.id)
     if evidence.outcome == "failure":
-        execution._transit(db, row, None, "submission_failed", "mock_provider_failure", attempt.id if attempt else None)
+        execution._transit(
+            db, row, None, "submission_failed",
+            "provider_failure" if not evidence.synthetic else "mock_provider_failure",
+            attempt.id if attempt else None,
+        )
         _release(row)
         if attempt is not None:
             attempt.status = "failed"
@@ -212,6 +265,57 @@ def _finish(db, row, owner: str, evidence: AdapterResult) -> ApplicationExecutio
             attempt.result = "uncertain"
             attempt.finished_at = utcnow()
         return row
+    if evidence.outcome == "submitted":
+        reference = (evidence.confirmation_ref or f"browser:{row.id.hex[:12]}")[:255]
+        result = db.execute(
+            update(ApplicationExecutionRequest)
+            .where(
+                ApplicationExecutionRequest.id == row.id,
+                ApplicationExecutionRequest.lease_owner == owner,
+                ApplicationExecutionRequest.lease_expires_at > utcnow(),
+                ApplicationExecutionRequest.status == "executing",
+                ApplicationExecutionRequest.cancel_requested.is_(False),
+                ApplicationExecutionRequest.simulated_confirmation.is_(False),
+            )
+            .values(
+                simulated_confirmation=False,
+                confirmation_ref=reference,
+                status="submitted",
+            )
+        )
+        if result.rowcount != 1:
+            db.expire(row)
+            fresh = db.get(ApplicationExecutionRequest, row.id)
+            if fresh is not None and fresh.status == "submitted":
+                return fresh
+            if fresh is not None and fresh.status == "executing":
+                fresh.outcome_uncertain = True
+                execution._transit(
+                    db, fresh, None, "outcome_uncertain", "lease_lost_before_confirmation",
+                    attempt.id if attempt else None, actor_type="worker", worker_name=owner,
+                )
+            raise AppError("LEASE_LOST", "The lease was lost before confirmation.", 409)
+        db.expire(row)
+        fresh = db.get(ApplicationExecutionRequest, row.id)
+        execution._event(
+            db, fresh, None, "submitted", "browser_submission_confirmed",
+            attempt.id if attempt else None, previous_status="executing", actor_type="worker", worker_name=owner,
+        )
+        fresh.outcome_uncertain = False
+        _release(fresh)
+        if attempt is not None:
+            attempt.status = "completed"
+            attempt.result = "submitted"
+            attempt.finished_at = utcnow()
+        db.add(ApplicationExecutionEvidence(
+            request_id=fresh.id,
+            attempt_id=attempt.id if attempt else None,
+            kind="submission_confirmation",
+            reference=reference,
+        ))
+        execution.mark_application_submitted(db, fresh, confirmation_ref=reference)
+        db.flush()
+        return fresh
     reference = f"simulated:{row.id.hex[:12]}"
     result = db.execute(
         update(ApplicationExecutionRequest)

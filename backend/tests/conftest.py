@@ -4,8 +4,15 @@ it they're skipped, so the classic engine suite still runs on a plain engine ins
 """
 
 import importlib.util
+import os
 
 import pytest
+
+# Tests assume the shipped domain defaults, whatever a developer's .env says. Real environment
+# variables outrank .env, so pin them before any backend module reads its settings.
+os.environ["PLATFORM_ZONE"] = "applyxai.com"
+os.environ["AUTO_INSTITUTE_SUBDOMAIN"] = "false"
+os.environ["ALLOW_DEV_LOCALHOST_DOMAINS"] = "false"
 
 if importlib.util.find_spec("fastapi") is None or importlib.util.find_spec("sqlalchemy") is None:
     collect_ignore_glob = ["test_*.py"]
@@ -61,6 +68,7 @@ else:
             monkeypatch.setattr(holder, "REQUIRE_EMAIL_VERIFICATION", True)
             monkeypatch.setattr(holder, "SMTP_HOST", "")
             monkeypatch.setattr(holder, "MOCK_INTERVIEW_FEEDBACK_INLINE", True)
+            monkeypatch.setattr(holder, "BRIEF_AUTO_SEARCH_ON_VERIFY", False)  # no live board search after a test verifies a brief
 
     def _settings_objects():
         from backend.app.core import config as config_module
@@ -119,6 +127,120 @@ else:
         return {CSRF_HEADER: client.cookies.get(CSRF_COOKIE, "")}
 
     PASSWORD = "correct horse battery"
+
+    def grant_catalogue_plan(db, user_or_email, code: str = "unlimited", months: int = 12):
+        """Attach an active personal subscription from the seeded catalogue (caller may commit)."""
+        from datetime import datetime, timedelta, timezone
+
+        from sqlalchemy import select
+
+        from backend.app.models import Plan, Subscription, SubscriptionStatus, User
+        from backend.app.services import billing_service
+
+        billing_service.seed_plans(db)
+        if isinstance(user_or_email, str):
+            user = db.scalar(select(User).where(User.email == user_or_email))
+        else:
+            user = user_or_email
+        assert user is not None
+        plan = billing_service.get_plan(db, code)
+        now = datetime.now(timezone.utc)
+        for old in db.scalars(
+            select(Subscription).where(
+                Subscription.user_id == user.id,
+                Subscription.institute_id.is_(None),
+                Subscription.status.in_(billing_service.ENTITLED),
+            )
+        ).all():
+            old.status = SubscriptionStatus.CANCELLED
+            old.current_period_end = now
+        db.add(
+            Subscription(
+                user_id=user.id,
+                plan_id=plan.id,
+                plan=plan,
+                status=SubscriptionStatus.ACTIVE,
+                provider="test",
+                current_period_start=now,
+                current_period_end=now + timedelta(days=30 * months),
+            )
+        )
+        db.flush()
+        return plan
+
+    def grant_metered_plan(
+        db,
+        user_or_email,
+        *,
+        applications: int = 10,
+        resumes: int = 100,
+        mock_interviews: int = 10,
+        live_interviews: int = 10,
+        code: str = "test_metered",
+    ):
+        """Disposable personal plan with explicit monthly quotas for limit-boundary tests."""
+        from datetime import datetime, timedelta, timezone
+
+        from sqlalchemy import select
+
+        from backend.app.models import Plan, PlanKind, Subscription, SubscriptionStatus, User
+        from backend.app.services import billing_service
+
+        if isinstance(user_or_email, str):
+            user = db.scalar(select(User).where(User.email == user_or_email))
+        else:
+            user = user_or_email
+        assert user is not None
+        plan = db.scalar(select(Plan).where(Plan.code == code))
+        limits = {
+            "applications_per_month": applications,
+            "resumes": resumes,
+            "mock_interviews_per_month": mock_interviews,
+            "live_interviews": live_interviews,
+            "gst_percent": 18,
+            "advance_percent": 10,
+        }
+        if plan is None:
+            plan = Plan(
+                code=code,
+                name="Test Metered",
+                kind=PlanKind.PERSONAL,
+                price_cents=0,
+                currency="INR",
+                interval="month",
+                limits=limits,
+                is_active=True,
+                sort_order=900,
+            )
+            db.add(plan)
+            db.flush()
+        else:
+            plan.limits = limits
+            plan.is_active = True
+            db.flush()
+        now = datetime.now(timezone.utc)
+        for old in db.scalars(
+            select(Subscription).where(
+                Subscription.user_id == user.id,
+                Subscription.institute_id.is_(None),
+                Subscription.status.in_(billing_service.ENTITLED),
+            )
+        ).all():
+            old.status = SubscriptionStatus.CANCELLED
+            old.current_period_end = now
+        db.add(
+            Subscription(
+                user_id=user.id,
+                plan_id=plan.id,
+                plan=plan,
+                status=SubscriptionStatus.ACTIVE,
+                provider="test",
+                current_period_start=now,
+                current_period_end=now + timedelta(days=30),
+            )
+        )
+        db.flush()
+        return plan
 
     @pytest.fixture
     def make_user(api, outbox):

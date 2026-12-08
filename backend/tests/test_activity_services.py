@@ -123,11 +123,11 @@ def test_period_bounds(period, start, end):
 
 def test_usage_summary_and_limit(db, users):
     alice, _ = users
-    usage_service.increment(db, alice.id, applications=10)
+    usage_service.increment(db, alice.id, applications=1)
     db.commit()
     summary = usage_service.usage_summary(db, alice.id)
     assert summary["plan"] == "free"
-    assert summary["applications"] == {"used": 10, "limit": 10, "remaining": 0}
+    assert summary["applications"] == {"used": 1, "limit": 0, "remaining": 0}
     assert summary["limit_reached"] is True
     assert usage_service.remaining_applications(db, alice.id) == 0
 

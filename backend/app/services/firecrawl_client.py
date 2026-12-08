@@ -28,6 +28,7 @@ class FirecrawlSearchOutcome:
     error_code: str = ""
     error_message: str = ""
     malformed: bool = False
+    http_status: int = 0
 
 
 @dataclass

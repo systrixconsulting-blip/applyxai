@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import ForeignKey, Index, Integer, Text
+from sqlalchemy import ForeignKey, Index, Integer, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.models.base import Base, JSONType, TimestampMixin, UUIDPrimaryKeyMixin, str_enum
@@ -43,5 +43,10 @@ class MockInterviewMessage(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     __table_args__ = (
         Index("ix_mock_interview_messages_session_created", "session_id", "created_at"),
-        Index("uq_mock_interview_messages_session_client_turn", "session_id", "client_turn_id", unique=True),
+        # Partial: only rows with a client turn id must be unique (matches migration 0026).
+        Index(
+            "uq_mock_interview_messages_session_client_turn", "session_id", "client_turn_id", unique=True,
+            sqlite_where=text("client_turn_id IS NOT NULL"),
+            postgresql_where=text("client_turn_id IS NOT NULL"),
+        ),
     )

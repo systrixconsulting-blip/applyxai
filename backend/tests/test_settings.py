@@ -6,16 +6,20 @@ from backend.app.core.config import Settings
 STRONG = "x" * 40
 
 
-def test_development_defaults_need_no_environment():
+def test_development_defaults_need_no_environment(monkeypatch):
+    # Isolate from shell/CI APP_ENV pollution (e.g. APP_ENV=test left by a prior pytest run).
+    monkeypatch.delenv("APP_ENV", raising=False)
     s = Settings(_env_file=None)
     assert s.APP_ENV == "development"
     assert s.is_sqlite
     assert "http://localhost:5173" in s.cors_origins
 
 
-def test_env_example_works_as_a_dev_env_file():
+def test_env_example_works_as_a_dev_env_file(monkeypatch):
     '''Copying .env.example to .env unchanged must give a working development setup.'''
     from backend.app.core.config import PROJECT_ROOT
+
+    monkeypatch.delenv("APP_ENV", raising=False)
     s = Settings(_env_file=PROJECT_ROOT / ".env.example")
     assert s.APP_ENV == "development"
     assert s.DATABASE_URL.startswith("sqlite:///") and s.DATABASE_URL.endswith("storage/applyxai.db")
@@ -41,7 +45,7 @@ PRODUCTION_OK = dict(
 
 
 @pytest.mark.parametrize("override, expected", [
-    ({"PAYMENT_PROVIDER": "null"}, "PAYMENT_PROVIDER"),
+    ({"ENABLE_MONETIZATION_CHECKOUT_V2": True, "ALLOW_LIVE_EXTERNAL_ACTIONS": True, "PAYMENT_PROVIDER": "null"}, "PAYMENT_PROVIDER"),
     ({"PAYMENT_WEBHOOK_SECRET": ""}, "PAYMENT_WEBHOOK_SECRET"),
     ({"COOKIE_SECURE": False}, "COOKIE_SECURE"),
     ({"RATE_LIMIT_STORAGE_URL": "memory://"}, "RATE_LIMIT_STORAGE_URL"),
@@ -56,6 +60,24 @@ def test_valid_production_configuration():
     s = Settings(**PRODUCTION_OK, CORS_ORIGINS="https://app.applyxai.com , https://applyxai.com")
     assert s.cors_origins == ["https://app.applyxai.com", "https://applyxai.com"]
     assert s.cookie_secure is True
+
+
+def test_production_allows_null_payments_when_monetization_off():
+    """Form F deferred: boot production with checkout/catalogue flags off and PAYMENT_PROVIDER=null."""
+    s = Settings(
+        **{
+            **PRODUCTION_OK,
+            "PAYMENT_PROVIDER": "null",
+            "PAYMENT_KEY_ID": "",
+            "PAYMENT_SECRET": "",
+            "PAYMENT_WEBHOOK_SECRET": "",
+            "ENABLE_MONETIZATION_CATALOGUE": False,
+            "ENABLE_MONETIZATION_CHECKOUT_V2": False,
+            "CORS_ORIGINS": "https://app.applyxai.com",
+        }
+    )
+    assert s.PAYMENT_PROVIDER == "null"
+    assert s.ENABLE_MONETIZATION_CHECKOUT_V2 is False
 
 
 def test_cookies_are_not_secure_in_development():

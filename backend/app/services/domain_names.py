@@ -13,10 +13,12 @@ from __future__ import annotations
 
 import ipaddress
 
+from backend.app.core.config import settings
 from backend.app.core.errors import AppError
 from backend.app.models.enums import DomainType
 
-PLATFORM_ZONE = "applyxai.com"
+# applyxai.com in production. Local development sets PLATFORM_ZONE=applyxai.test.
+PLATFORM_ZONE = settings.PLATFORM_ZONE
 
 # First labels the platform keeps for itself. A customer cannot register them.
 RESERVED_LABELS = frozenset({

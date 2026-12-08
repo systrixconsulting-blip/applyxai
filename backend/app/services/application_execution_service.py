@@ -41,7 +41,7 @@ TRANSITIONS = {
     "context_created": {"navigating", "cancelled", "worker_lost"},
     "navigating": {"executing", "outcome_uncertain", "cancelled", "worker_lost"},
     "executing": {
-        "human_intervention_required", "submission_pending_confirmation", "submission_failed",
+        "human_intervention_required", "submission_pending_confirmation", "submitted", "submission_failed",
         "outcome_uncertain", "cancelled",
     },
     "resuming": {"executing", "cancelled", "outcome_uncertain"},
@@ -94,6 +94,34 @@ def _transit(db, row, actor_id, status, reason, attempt_id=None, *, actor_type="
         previous_status=previous, actor_type=actor_type, worker_name=worker_name,
     )
     row.status = status
+    if status in FAILURE_ALERTS:
+        _alert_failure(db, row, status)
+
+
+FAILURE_ALERTS = {
+    "submission_failed": "The application could not be submitted.",
+    "outcome_uncertain": "We cannot tell whether the application went through. Check the employer's portal before trying again.",
+    "worker_lost": "The run stopped unexpectedly and can be queued again.",
+}
+
+
+def _alert_failure(db, row, status: str) -> None:
+    """Tell the assigned agent and the candidate when a run ends badly, so it is never silent."""
+    from backend.app.services.notification_service import notify
+
+    try:
+        with db.begin_nested():
+            preparation = db.get(ApplicationPreparation, row.preparation_id)
+            job = db.get(Job, row.job_id) if row.job_id else None
+            title = (job.title if job is not None else "") or "an application"
+            message = f"{title}: {FAILURE_ALERTS[status]}"
+            if preparation is not None and preparation.staff_user_id:
+                notify(db, preparation.staff_user_id, "application_run_failed", "An application run needs attention", message,
+                       f"/internal/executions?id={row.id}")
+            notify(db, row.candidate_user_id, "application_run_failed", "An application run needs attention", message,
+                   "/app/applications")
+    except Exception:  # an alert must never break the state change itself
+        pass
 
 
 def _load_preparation(db, preparation_id, user: User) -> ApplicationPreparation:
@@ -131,6 +159,9 @@ def _preflight(db, user: User, row: ApplicationPreparation, authorization, resum
     job = db.get(Job, row.job_id)
     if job is None or job.canonical_job_id is not None or job.verification_status == "needs_review":
         raise AppError("JOB_UNAVAILABLE", "The job is not available.", 409)
+    from backend.app.services import job_verification_service
+
+    job_verification_service.block_if_scam(db, job)  # a scam or agent-rejected job is never sent, whatever was approved
     if row.status != "agent_approved" or row.candidate_approval_status != "approved" or row.agent_approval_status != "approved":
         raise AppError("APPROVAL_REQUIRED", "Candidate and Internal Agent approval must both be current.", 409)
     if _approval(db, row, "candidate") is None or _approval(db, row, "agent") is None:
@@ -141,7 +172,30 @@ def _preflight(db, user: User, row: ApplicationPreparation, authorization, resum
     allowed = str((row.customized_resume or {}).get("customized_resume_id") or "")
     if resume is None or resume.user_id != user.id or str(resume.id) != allowed:
         raise AppError("RESUME_REJECTED", "That resume is not approved for this application.", 409)
-    destination, _url = _destination_for_url(db, job.job_url)
+    job_url = (job.job_url or "").strip()
+    apply_url = (job.application_url or job.job_url or "").strip()
+    if apply_url.lower().startswith("mailto:"):
+        raise AppError("DESTINATION_REJECTED", "This job uses email apply, not a web destination.", 422)
+    # Permission is always tied to the employer listing host. application_url may point at a
+    # disposable loopback fixture outside production for Playwright integration tests.
+    permission_url = job_url if job_url.lower().startswith("https://") else apply_url
+    destination, _url = _destination_for_url(db, permission_url)
+    nav_host = (urlsplit(apply_url).hostname or "").lower().rstrip(".")
+    if nav_host and nav_host != destination.host and not nav_host.endswith("." + destination.host):
+        from backend.app.core.config import settings
+
+        loopback = nav_host in {"127.0.0.1", "localhost", "::1"}
+        if not (
+            loopback
+            and settings.APP_ENV != "production"
+            and settings.DESTINATION_INTEGRATIONS_ENABLED
+            and settings.PLAYWRIGHT_RUNTIME_ENABLED
+        ):
+            raise AppError(
+                "DESTINATION_BLOCKED",
+                "Apply URL host does not match the approved destination.",
+                409,
+            )
     if authorization is not None:
         if authorization.status != "authorized" or authorization.revoked_at is not None:
             raise AppError("AUTHORIZATION_INVALID", "Submission authorization is not active.", 409)
@@ -160,6 +214,181 @@ def _preflight(db, user: User, row: ApplicationPreparation, authorization, resum
     if confirmed is not None:
         raise AppError("ALREADY_SUBMITTED", "This application already has a confirmed submission.", 409)
     return job, destination, resume
+
+
+def agent_readiness(db, row: ApplicationPreparation) -> dict:
+    """Is this package ready for the assigned agent to run? Both approvals must be current, then the same checks that
+    guard every run are applied (answers, resume, job, destination)."""
+    if row.status != "agent_approved" or row.candidate_approval_status != "approved" or row.agent_approval_status != "approved":
+        return {"ready": False, "reason": "Waiting for both the candidate's approval and yours.", "run_id": None}
+    active = db.scalar(select(ApplicationExecutionRequest).where(
+        ApplicationExecutionRequest.preparation_id == row.id,
+        ApplicationExecutionRequest.status.in_(tuple(ACTIVE_REQUESTS)),
+    ))
+    if active is not None:
+        return {"ready": False, "reason": "A run is already in progress for this application.", "run_id": active.id}
+    simulated = db.scalar(select(ApplicationExecutionRequest).where(
+        ApplicationExecutionRequest.preparation_id == row.id,
+        ApplicationExecutionRequest.simulated_confirmation.is_(True),
+        ApplicationExecutionRequest.status.in_(("submission_pending_confirmation", "submitted")),
+    ))
+    if simulated is not None:
+        job = db.get(Job, row.job_id)
+        return {
+            "ready": False,
+            "manual_only": True,
+            "job_url": job.job_url if job is not None else "",
+            "reason": "The last run was simulated: nothing was sent to the employer. Apply by hand, then mark it applied.",
+            "run_id": simulated.id,
+        }
+    from backend.app.services import job_brief_service
+
+    if not job_brief_service.approval_ref(db, row.user_id):
+        return {
+            "ready": False,
+            "reason": "The candidate has not sent a current job brief, so they have not allowed your agent to run applications.",
+            "run_id": None,
+        }
+    candidate = db.get(User, row.user_id)
+    resume_id = (row.customized_resume or {}).get("customized_resume_id")
+    if candidate is None or not resume_id:
+        return {"ready": False, "reason": "The customized resume is missing. Prepare the package again.", "run_id": None}
+    try:
+        job, destination, _resume = _preflight(db, candidate, row, None, uuid.UUID(str(resume_id)))
+    except AppError as exc:
+        if exc.code in MANUAL_ONLY_CODES:
+            job = db.get(Job, row.job_id)
+            return {
+                "ready": False,
+                "manual_only": True,
+                "job_url": job.job_url if job is not None else "",
+                "reason": "This job's site (for example LinkedIn or Naukri) cannot be applied to automatically. "
+                          "Open the job, apply by hand, then mark it applied.",
+                "run_id": None,
+            }
+        return {"ready": False, "reason": exc.message, "run_id": None}
+    from backend.app.core.config import settings
+    from backend.app.services.destination_adapters import MOCK_HOST
+
+    live = destination_is_live_browser(destination)
+    if destination.host != MOCK_HOST and not destination.mock_only and not live:
+        if not settings.DESTINATION_INTEGRATIONS_ENABLED or not settings.PLAYWRIGHT_RUNTIME_ENABLED:
+            return {
+                "ready": False,
+                "reason": "Automated apply is off for this destination. Enable destination integrations and the Playwright worker, or apply by hand.",
+                "run_id": None,
+                "manual_only": True,
+                "job_url": job.job_url if job is not None else "",
+            }
+        return {
+            "ready": False,
+            "reason": "This destination is not approved for automated apply yet.",
+            "run_id": None,
+            "manual_only": True,
+            "job_url": job.job_url if job is not None else "",
+        }
+    reason = (
+        "Both approvals are current. The Playwright worker will open the employer apply page."
+        if live else
+        "Both approvals are current and every check passed."
+    )
+    return {"ready": True, "reason": reason, "run_id": None, "live": live}
+
+
+MANUAL_ONLY_CODES = {"DESTINATION_BLOCKED", "DESTINATION_REJECTED"}
+
+
+def destination_is_live_browser(destination: ApplicationDestination | None) -> bool:
+    """True when Playwright should submit to a real approved host (not the local mock)."""
+    from backend.app.core.config import settings
+    from backend.app.services.destination_adapters import BLOCKED_HOSTS, MOCK_HOST
+
+    if destination is None:
+        return False
+    if destination.host in BLOCKED_HOSTS or destination.host == MOCK_HOST or destination.mock_only:
+        return False
+    if destination.integration_method != "authorized_browser" or destination.capability != "authorized_browser":
+        return False
+    if destination.permission_status != "approved" or not destination.enabled or not destination.automation_allowed:
+        return False
+    if not (settings.DESTINATION_INTEGRATIONS_ENABLED and settings.PLAYWRIGHT_RUNTIME_ENABLED):
+        return False
+    if settings.APP_ENV == "production" and not settings.ALLOW_LIVE_EXTERNAL_ACTIONS:
+        return False
+    return True
+
+
+def mark_application_submitted(db, request: ApplicationExecutionRequest, *, confirmation_ref: str) -> None:
+    """Record the catalogue Application as applied after a real confirmed submission."""
+    from backend.app.models import Application, ApplicationStatus
+
+    application = db.scalar(select(Application).where(
+        Application.user_id == request.candidate_user_id, Application.job_id == request.job_id,
+    ))
+    if application is None:
+        application = Application(user_id=request.candidate_user_id, job_id=request.job_id)
+        db.add(application)
+    application.status = ApplicationStatus.APPLIED
+    application.applied_at = utcnow()
+    application.failure_reason = ""
+    application.external_application_id = (confirmation_ref or f"execution:{request.id}")[:255]
+    if request.resume_id:
+        application.resume_id = request.resume_id
+    db.flush()
+
+
+def mark_applied_manually(db, agent: User, preparation_id):
+    """The assigned agent applied by hand on a site that cannot be automated. Needs both approvals and a blocked
+    destination; records the application as applied. No employer is contacted by the system."""
+    from backend.app.models import Application, ApplicationStatus
+    from backend.app.services import application_preparation_service as prep
+
+    row = prep._assigned(db, agent, prep._load(db, preparation_id))
+    state = agent_readiness(db, row)
+    if not state.get("manual_only"):
+        raise AppError("NOT_MANUAL", "This application can be run normally; use Run.", 409)
+    resume_id = (row.customized_resume or {}).get("customized_resume_id")
+    application = db.scalar(select(Application).where(Application.user_id == row.user_id, Application.job_id == row.job_id))
+    if application is None:
+        application = Application(user_id=row.user_id, job_id=row.job_id)
+        db.add(application)
+    application.status = ApplicationStatus.APPLIED
+    application.applied_at = utcnow()
+    application.failure_reason = ""
+    application.external_application_id = f"manual-agent:{agent.id}"
+    if resume_id:
+        application.resume_id = uuid.UUID(str(resume_id))
+    db.flush()
+    return application
+
+
+def run_for_candidate(db, agent: User, preparation_id):
+    """An assigned agent runs an approved package. Live destinations queue for the Playwright worker; the local mock still
+    runs inline and never contacts an employer."""
+    from backend.app.core.config import settings
+    from backend.app.services import application_preparation_service as prep
+    from backend.app.services import job_brief_service
+
+    row = prep._assigned(db, agent, prep._load(db, preparation_id))
+    state = agent_readiness(db, row)
+    if not state["ready"]:
+        raise AppError("NOT_READY", state["reason"], 409)
+    candidate = db.get(User, row.user_id)
+    ref = job_brief_service.approval_ref(db, row.user_id)
+    authorization = begin_authorization(db, candidate, row.id, uuid.UUID(str(row.customized_resume["customized_resume_id"])))
+    authorization = grant_authorization(db, candidate, authorization.id, "", standing=ref)
+    destination = db.get(ApplicationDestination, authorization.destination_id)
+    live = destination_is_live_browser(destination)
+    if live and not settings.PLAYWRIGHT_RUNTIME_ENABLED:
+        raise AppError("RUNTIME_DISABLED", "The Playwright worker is not running, so this application cannot be submitted yet.", 409)
+    request = request_execution(
+        db, candidate, authorization.id, f"agentrun-{row.id.hex[:24]}-{row.version}",
+        mode="playwright" if live else "mock",
+    )
+    db.commit()
+    if live:
+        return request
+    return run_mock(db, candidate, request.id, "success")
 
 
 def begin_authorization(db, user: User, preparation_id, resume_id):
@@ -191,12 +420,14 @@ def begin_authorization(db, user: User, preparation_id, resume_id):
     return created
 
 
-def grant_authorization(db, user: User, authorization_id, statement: str):
+def grant_authorization(db, user: User, authorization_id, statement: str, standing: str = ""):
+    """`standing` references the candidate's recorded standing consent and replaces the per-job statement."""
     row = db.get(ApplicationExecutionAuthorization, authorization_id)
     if row is None or row.candidate_user_id != user.id:
         raise AppError("NOT_FOUND", "Authorization not found.", 404)
-    if statement != STATEMENT:
+    if not standing and statement != STATEMENT:
         raise AppError("CONSENT_REQUIRED", "The exact submission authorization is required.", 422)
+    recorded = f"standing-consent:{standing}" if standing else STATEMENT
     preparation = _load_preparation(db, row.preparation_id, user)
     if preparation.version != row.version:
         row.status = "expired"
@@ -210,7 +441,7 @@ def grant_authorization(db, user: User, authorization_id, statement: str):
             ApplicationExecutionAuthorization.id == row.id,
             ApplicationExecutionAuthorization.status == "awaiting_candidate_authorization",
         )
-        .values(status="authorized", statement=STATEMENT, authorized_at=_now())
+        .values(status="authorized", statement=recorded, authorized_at=_now())
     )
     if result.rowcount != 1:
         raise AppError("AUTHORIZATION_INVALID", "This authorization can no longer be granted.", 409)
@@ -264,7 +495,7 @@ def invalidate_authorizations(db, preparation: ApplicationPreparation):
             request.outcome_uncertain = request.outcome_uncertain
 
 
-def request_execution(db, user: User, authorization_id, idempotency_key: str):
+def request_execution(db, user: User, authorization_id, idempotency_key: str, *, mode: str | None = None):
     if not idempotency_key or len(idempotency_key) > 80:
         raise AppError("IDEMPOTENCY_KEY_INVALID", "Enter an idempotency key.", 422)
     existing_key = db.scalar(select(ApplicationExecutionRequest).where(
@@ -286,6 +517,19 @@ def request_execution(db, user: User, authorization_id, idempotency_key: str):
         raise AppError("DUPLICATE_EXECUTION", "An active execution already exists for this application.", 409)
     preparation = _load_preparation(db, authorization.preparation_id, user)
     _preflight(db, user, preparation, authorization, authorization.resume_id)
+    destination = db.get(ApplicationDestination, authorization.destination_id)
+    if mode is None:
+        mode = "playwright" if destination_is_live_browser(destination) else "mock"
+    if mode == "playwright":
+        from backend.app.core.external_actions import assert_destination_submit_allowed
+
+        assert_destination_submit_allowed()
+        if not destination_is_live_browser(destination):
+            raise AppError(
+                "EXTERNAL_ACTION_DISABLED",
+                "Live application submission is not available for this destination.",
+                409,
+            )
     created = ApplicationExecutionRequest(
         candidate_user_id=user.id,
         preparation_id=preparation.id,
@@ -296,7 +540,7 @@ def request_execution(db, user: User, authorization_id, idempotency_key: str):
         version=preparation.version,
         status="queued",
         idempotency_key=idempotency_key,
-        mode="mock",
+        mode=mode,
     )
     db.add(created)
     try:
@@ -492,8 +736,16 @@ def list_for_staff(db, staff: User):
             assert_candidate_assignment(db, staff.id, row.candidate_user_id)
         except AppError:
             continue
-        visible.append(public_request(db, row, include_answers=False))
+        visible.append(_staff_view(db, row))
     return visible
+
+
+def _staff_view(db, row: ApplicationExecutionRequest) -> dict:
+    payload = public_request(db, row, include_answers=False)
+    candidate = db.get(User, row.candidate_user_id)
+    payload["candidate_email"] = candidate.email if candidate else ""
+    payload["candidate_name"] = " ".join(p for p in (candidate.first_name, candidate.last_name) if p) if candidate else ""
+    return payload
 
 
 def get_for_staff(db, staff: User, request_id):
@@ -501,7 +753,7 @@ def get_for_staff(db, staff: User, request_id):
     if row is None:
         raise AppError("NOT_FOUND", "Execution not found.", 404)
     assert_candidate_assignment(db, staff.id, row.candidate_user_id)
-    return public_request(db, row, include_answers=False)
+    return _staff_view(db, row)
 
 
 def public_authorization(db, row: ApplicationExecutionAuthorization, user: User):
@@ -543,6 +795,9 @@ def public_request(db, row: ApplicationExecutionRequest, *, include_answers: boo
     return {
         "id": str(row.id),
         "preparation_id": str(row.preparation_id),
+        "candidate_user_id": str(row.candidate_user_id),
+        "created_at": row.created_at,
+        "updated_at": row.updated_at,
         "version": row.version,
         "status": row.status,
         "mode": row.mode,
@@ -564,6 +819,41 @@ def public_request(db, row: ApplicationExecutionRequest, *, include_answers: boo
             for item in events
         ],
     }
+
+
+def admin_list_requests(db, params):
+    from backend.app.core.pagination import page_response, paginate
+
+    stmt = select(ApplicationExecutionRequest).order_by(ApplicationExecutionRequest.updated_at.desc())
+    rows, total = paginate(db, stmt, params)
+    user_ids = {row.candidate_user_id for row in rows}
+    destination_ids = {row.destination_id for row in rows}
+    sentinel = uuid.uuid4()
+    people = {
+        user.id: user
+        for user in db.scalars(select(User).where(User.id.in_(user_ids or [sentinel]))).all()
+    }
+    destinations = {
+        item.id: item
+        for item in db.scalars(select(ApplicationDestination).where(ApplicationDestination.id.in_(destination_ids or [sentinel]))).all()
+    }
+    items = []
+    for row in rows:
+        person = people.get(row.candidate_user_id)
+        destination = destinations.get(row.destination_id)
+        name = " ".join(part for part in (person.first_name, person.last_name) if part) if person else ""
+        items.append({
+            "id": row.id,
+            "status": row.status,
+            "destination": destination.host if destination else "",
+            "candidate_user_id": row.candidate_user_id,
+            "candidate_email": person.email if person else "",
+            "candidate_name": name,
+            "simulated_confirmation": bool(row.simulated_confirmation),
+            "cancel_requested": bool(row.cancel_requested),
+            "updated_at": row.updated_at,
+        })
+    return page_response(items, total, params)
 
 
 def monitoring(db):
@@ -605,19 +895,24 @@ def list_destinations(db):
     return [public_destination(row) for row in rows]
 
 
-def save_destination(db, host: str, capability: str, mock_only: bool = True):
+def save_destination(db, host: str, capability: str, mock_only: bool = True, automation_allowed: bool | None = None):
     if capability not in {"supported_api", "authorized_browser", "human_assisted", "unsupported", "blocked"}:
         raise AppError("DESTINATION_REJECTED", "Capability is not recognized.", 422)
     host = host.lower().strip()
-    if host in {"linkedin.com", "www.linkedin.com", "naukri.com", "www.naukri.com"} and capability != "blocked":
-        raise AppError("DESTINATION_BLOCKED", "LinkedIn and Naukri stay blocked.", 409)
+    # Real browser destinations may be automated once approved; mock and blocked never are.
+    if automation_allowed is None:
+        automation_allowed = bool(capability == "authorized_browser" and not mock_only)
+    if mock_only or capability == "blocked":
+        automation_allowed = False
     row = db.scalar(select(ApplicationDestination).where(ApplicationDestination.host == host))
     if row is None:
-        row = ApplicationDestination(host=host, capability=capability, mock_only=mock_only, automation_allowed=False)
+        row = ApplicationDestination(
+            host=host, capability=capability, mock_only=mock_only, automation_allowed=automation_allowed,
+        )
         db.add(row)
     else:
         row.capability = capability
         row.mock_only = mock_only
-        row.automation_allowed = False
+        row.automation_allowed = automation_allowed
     db.flush()
     return row

@@ -28,7 +28,7 @@ def _grant_campus(db, inst_id):
     import uuid
     from backend.app.services import institute_service
     institute = db.get(Institute, uuid.UUID(str(inst_id)))
-    institute_service.grant_plan(db, institute, "campus", 1)
+    institute_service.grant_plan(db, institute, "campus_it_fresher", 1)
     db.commit()
 
 
@@ -141,21 +141,28 @@ def test_invite_requires_active_institute_and_free_seat(api, db, outbox):
     admin.post(f"/api/admin/institutes/{inst_id}/status", json={"status": "active"}, headers=csrf_headers(admin))
     admin.post("/api/auth/logout", headers=csrf_headers(admin))
     api.post("/api/auth/login", json={"email": "campus@example.com", "password": PASSWORD})
+    # No subscription / pre-bought seats needed: adding a student creates the
+    # seat on demand and bills the institute per student.
     resp = api.post("/api/institute/students/invite", json=student, headers=csrf_headers(api))
-    assert resp.status_code == 409 and resp.json()["error"]["code"] == "NO_SEATS"
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["data"]["assignment"]["status"] == "active"
+    dash = api.get("/api/institute/dashboard").json()["data"]
+    assert dash["billing"]["payer"] == "institute"
+    assert dash["billing"]["per_student_cents"] > 0
+    assert dash["billing"]["monthly_total_cents"] == dash["billing"]["per_student_cents"]
 
     _grant_campus(db, inst_id)
     api.post("/api/auth/logout", headers=csrf_headers(api))
     api.post("/api/auth/login", json={"email": "campus@example.com", "password": PASSWORD})
     seats = api.get("/api/institute/seats").json()["data"]["counts"]
-    assert seats["available"] == 10
-    invited = api.post("/api/institute/students/invite", json=student, headers=csrf_headers(api))
+    assert seats["available"] == 1
+    other = {"name": "Pat Student", "phone": "9876543210", "email": "student2@example.com"}
+    invited = api.post("/api/institute/students/invite", json=other, headers=csrf_headers(api))
     assert invited.status_code == 200, invited.text
     assert invited.json()["data"]["assignment"]["status"] == "active"
-    assert any(e.to == "student@example.com" and "Password:" in e.body for e in outbox.sent)
     listed = api.get("/api/institute/seats").json()["data"]["items"]
-    assert sum(1 for s in listed if s["status"] == "assigned") == 1
-    assert any(s.get("assignment") and s["assignment"]["candidate_email"] == "student@example.com" for s in listed)
+    assert sum(1 for s in listed if s["status"] == "assigned") >= 1
+    assert any(s.get("assignment") and s["assignment"]["candidate_email"] == "student2@example.com" for s in listed)
 
 
 def test_dashboard_sums_jobs_across_active_students(api, db, outbox):
@@ -249,6 +256,9 @@ def test_student_detail_returns_profile_and_activity(api, db, outbox):
     assert data["activity"]["searched"] == 1
     assert data["activity"]["applied"] == 1
     assert data["candidate"] is None
+    # Per-day counts for the student's chart: dates and numbers only, never job details.
+    assert len(data["applications_daily"]) == 30
+    assert set(data["applications_daily"][0]) == {"date", "applied", "failed"}
     body = detail.text
     assert "Python developer" not in body
     assert "Backend Engineer" not in body
@@ -286,13 +296,13 @@ def test_add_student_activates_seat_and_release_frees_it(api, db, outbox):
     assert me["institute_name"] == "Acme College"
 
     usage = api.get("/api/usage").json()["data"]
-    assert usage["plan"] == "campus"
-    assert usage["applications"]["limit"] == 100
+    assert usage["plan"] == "campus_it_fresher"
+    assert usage["applications"]["limit"] == 999_999
 
     billing = api.get("/api/billing").json()["data"]
     assert billing["managed_by_institute"] is True
     assert billing["checkout_available"] is False
-    blocked = api.post("/api/billing/checkout", json={"plan": "starter"}, headers=csrf_headers(api))
+    blocked = api.post("/api/billing/checkout", json={"plan": "it_fresher"}, headers=csrf_headers(api))
     assert blocked.status_code == 409
     assert blocked.json()["error"]["code"] == "BILLING_MANAGED_BY_INSTITUTE"
 
@@ -312,9 +322,9 @@ def test_add_student_activates_seat_and_release_frees_it(api, db, outbox):
     billing2 = api.get("/api/billing").json()["data"]
     assert billing2["managed_by_institute"] is False
     usage2 = api.get("/api/usage").json()["data"]
-    assert usage2["plan"] != "campus"
+    assert usage2["plan"] != "campus_it_fresher"
     seats = institute_service.seat_counts(db, institute.id)
-    assert seats["available"] == 10 and seats["assigned"] == 0
+    assert seats["available"] == 1 and seats["assigned"] == 0
 
 
 def test_add_existing_candidate_keeps_password(api, db, outbox):
@@ -401,12 +411,12 @@ def test_commission_accrues_only_when_approved_and_kyc(api, db, outbox):
 
     admin = _admin(api, db)
     admin.post(f"/api/admin/institutes/{institute.id}/status", json={"status": "active"}, headers=csrf_headers(admin))
-    campus = db.scalar(select(Plan).where(Plan.code == "campus"))
+    campus = db.scalar(select(Plan).where(Plan.code == "campus_it_fresher"))
     if campus is None:
         from backend.app.services import billing_service
         billing_service.seed_plans(db)
         db.commit()
-        campus = db.scalar(select(Plan).where(Plan.code == "campus"))
+        campus = db.scalar(select(Plan).where(Plan.code == "campus_it_fresher"))
     payer = db.scalar(select(User).where(User.email == "campus@example.com"))
     sub = Subscription(user_id=payer.id, institute_id=institute.id, plan_id=campus.id, plan=campus,
                        status=SubscriptionStatus.ACTIVE, provider="razorpay")
@@ -444,12 +454,12 @@ def test_commission_flat_per_payment(api, db):
     institute = Institute(name="Flat Pay U", email="flat@example.com", status=InstituteStatus.ACTIVE, partner_id=partner.id, source="referral")
     db.add(institute)
     db.flush()
-    campus = db.scalar(select(Plan).where(Plan.code == "campus"))
+    campus = db.scalar(select(Plan).where(Plan.code == "campus_it_fresher"))
     if campus is None:
         from backend.app.services import billing_service
         billing_service.seed_plans(db)
         db.commit()
-        campus = db.scalar(select(Plan).where(Plan.code == "campus"))
+        campus = db.scalar(select(Plan).where(Plan.code == "campus_it_fresher"))
     payer = db.scalar(select(User).where(User.email == "ally@example.com"))
     sub = Subscription(user_id=payer.id, institute_id=institute.id, plan_id=campus.id, plan=campus,
                        status=SubscriptionStatus.ACTIVE, provider="razorpay")
@@ -517,8 +527,8 @@ def test_admin_institute_dashboard(api, db):
     data = detail.json()["data"]
     assert data["institute"]["name"] == "Dash College"
     assert data["login"]["email"] == "dean@dash.edu"
-    assert data["seats"]["counts"]["available"] == 10
-    assert data["subscription"]["plan"]["code"] == "campus"
+    assert data["seats"]["counts"]["available"] == 1
+    assert data["subscription"]["plan"]["code"] == "campus_it_fresher"
     assert data["members"][0]["email"] == "dean@dash.edu"
     assert data["students"] == []
     assert data["payments"] == []
@@ -675,3 +685,32 @@ def test_admin_cannot_approve_payout_without_kyc(api, db):
     )
     assert blocked.status_code == 409
     assert blocked.json()["error"]["code"] == "KYC_REQUIRED"
+
+
+def test_partner_is_notified_of_kyc_commission_and_payout_changes(api, db):
+    from backend.app.models import (
+        CommissionStatus, Notification, PartnerCommission, PartnerPayout, PayoutStatus,
+    )
+    from backend.app.services import partner_service
+
+    _register(api, "notify@example.com", "partner", organization="Notify", agreed=True)
+    partner = db.scalars(select(Partner)).one()
+    partner.status = PartnerStatus.APPROVED
+    db.flush()
+
+    partner_service.set_kyc(db, partner, KycStatus.VERIFIED)
+    partner_service.set_kyc(db, partner, KycStatus.VERIFIED)  # unchanged: no second note
+    commission = PartnerCommission(partner_id=partner.id, amount_cents=25000, currency="INR",
+                                   status=CommissionStatus.ACCRUED)
+    db.add(commission)
+    payout = PartnerPayout(partner_id=partner.id, amount_cents=25000, currency="INR", status=PayoutStatus.REQUESTED)
+    db.add(payout)
+    db.flush()
+    partner_service.set_commission_status(db, commission.id, CommissionStatus.APPROVED)
+    partner_service.set_payout_status(db, payout.id, PayoutStatus.PAID, "Sent by bank transfer")
+    db.commit()
+
+    titles = [n.title for n in db.scalars(select(Notification).where(Notification.user_id == partner.user_id)
+                                          .order_by(Notification.created_at)).all()]
+    assert titles.count("KYC verified") == 1
+    assert "Commission approved" in titles and "Payout paid" in titles

@@ -110,3 +110,16 @@ class StaffCandidateSummaryOut(BaseModel):
     first_name: str
     last_name: str
     assignment_scope: str
+    # Read-only context an assigned agent needs. Never includes credentials, answers, or billing.
+    is_active: bool = True
+    last_login_at: datetime | None = None
+    joined_at: datetime | None = None
+    assigned_at: datetime | None = None
+    assignment_ends_at: datetime | None = None
+    headline: str = ""
+    current_title: str = ""
+    current_company: str = ""
+    experience_years: int | None = None
+    skills: list[str] = []
+    preferred_roles: list[str] = []
+    preferred_locations: list[str] = []

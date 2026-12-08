@@ -71,11 +71,19 @@ def authorization_allows(db: Session, request: ApplicationExecutionRequest) -> b
     if auth.job_id != request.job_id or auth.resume_id != request.resume_id or auth.destination_id != request.destination_id:
         return False
     destination = db.get(ApplicationDestination, request.destination_id)
-    if destination is None or destination.host != MOCK_HOST or not destination.mock_only:
+    if destination is None or destination.capability != "authorized_browser":
         return False
     if destination.permission_status != "approved" or not destination.enabled:
         return False
-    if destination.capability != "authorized_browser":
+    from backend.app.services import application_execution_service as aes
+    from backend.app.services.destination_adapters import BLOCKED_HOSTS
+
+    if destination.host in BLOCKED_HOSTS:
+        return False
+    # Local mock stays allowed; live hosts need automation_allowed + flags.
+    if destination.host == MOCK_HOST and destination.mock_only:
+        pass
+    elif not aes.destination_is_live_browser(destination):
         return False
     confirmed = db.scalar(select(ApplicationExecutionRequest.id).where(
         ApplicationExecutionRequest.candidate_user_id == request.candidate_user_id,
@@ -204,7 +212,7 @@ def _owned(db: Session, worker_name: str, request_id) -> ApplicationExecutionReq
     return row
 
 
-def execute(db: Session, worker_name: str, request_id, base_url: str, scenario: str = "success") -> ApplicationExecutionRequest:
+def execute(db: Session, worker_name: str, request_id, base_url: str = "", scenario: str = "success") -> ApplicationExecutionRequest:
     from backend.app.services.execution_orchestrator import complete_playwright
     return complete_playwright(db, worker_name, request_id, base_url, scenario)
 

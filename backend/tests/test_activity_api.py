@@ -150,9 +150,9 @@ def test_dashboard_for_a_new_user(alice):
 def test_usage_endpoint(history):
     data = history.get("/api/usage").json()["data"]
     assert data["plan"] == "free" and data["plan_name"] == "Free"
-    assert data["applications"] == {"used": 2, "limit": 10, "remaining": 8}
+    assert data["applications"] == {"used": 2, "limit": 0, "remaining": 0}
     assert data["jobs_discovered"] == 4 and data["resumes"]["used"] == 0
-    assert data["period"] == NOW.strftime("%Y-%m") and data["limit_reached"] is False
+    assert data["period"] == NOW.strftime("%Y-%m") and data["limit_reached"] is True
 
 
 # --- notifications ----------------------------------------------------------------------

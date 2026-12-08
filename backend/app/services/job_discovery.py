@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import uuid
@@ -17,12 +18,128 @@ from backend.app.core.config import settings
 from backend.app.core.errors import AppError
 from backend.app.models import Job, JobDiscoveryRun, JobFieldChange, JobSource
 from backend.app.services.outbound_fetch import SourceFailure, fetch_text, inspect_url
-from backend.app.services.platform_settings_service import encrypt_secret
+from backend.app.services.platform_settings_service import decrypt_secret, encrypt_secret
 
 logger = logging.getLogger("applyxai.discovery")
 
 BLOCKED_HOST_SUFFIXES = ("linkedin.com", "naukri.com")
-UNSUPPORTED_KEYS = frozenset({"linkedin", "naukri"})
+# Never treat search-engine results pages as a company career site.
+SEARCH_ENGINE_HOST_SUFFIXES = (
+    "google.com", "google.co.in", "bing.com", "duckduckgo.com", "yahoo.com",
+    "yandex.com", "baidu.com", "search.yahoo.com",
+)
+
+# Job boards with no approved public feed or API. They are never collected
+# automatically: the candidate's Internal Agent searches each site by hand and
+# the candidate approves every application. (key, name, job-search link)
+MANUAL_JOB_SOURCES = (
+    ("naukri", "Naukri", "https://www.naukri.com/"),
+    ("indeed-india", "Indeed India", "https://in.indeed.com/"),
+    ("foundit", "Foundit", "https://www.foundit.in/"),
+    ("shine", "Shine", "https://www.shine.com/"),
+    ("timesjobs", "TimesJobs", "https://www.timesjobs.com/"),
+    ("placementindia", "PlacementIndia", "https://www.placementindia.com/"),
+    ("linkedin", "LinkedIn Jobs", "https://www.linkedin.com/jobs/"),
+    ("careerjet-india", "Careerjet India", "https://www.careerjet.co.in/"),
+    ("jooble-india", "Jooble India", "https://in.jooble.org/"),
+    ("jora-india", "Jora India", "https://in.jora.com/"),
+    ("jobrapido", "Jobrapido", "https://in.jobrapido.com/"),
+    ("talent", "Talent.com", "https://in.talent.com/"),
+    ("jobiba", "Jobiba", "https://jobiba.com/"),
+    ("jobcenter", "JobCenter", "https://jobcenter.in/"),
+    ("yuvajobs", "YuvaJobs", "https://www.yuvajobs.com/"),
+    ("hirist", "Hirist", "https://www.hirist.tech/"),
+    ("iimjobs", "iimjobs", "https://www.iimjobs.com/"),
+    ("instahyre", "Instahyre", "https://www.instahyre.com/"),
+    ("cutshort", "Cutshort", "https://cutshort.io/jobs"),
+    ("wellfound", "Wellfound", "https://wellfound.com/jobs"),
+    ("geeksforgeeks-jobs", "GeeksforGeeks Jobs", "https://www.geeksforgeeks.org/jobs/"),
+    ("uplers", "Uplers", "https://www.uplers.com/"),
+    ("freshersworld", "Freshersworld", "https://www.freshersworld.com/"),
+    ("freshersnow", "FreshersNow", "https://www.freshersnow.com/"),
+    ("freshersvoice", "FreshersVoice", "https://www.freshersvoice.com/"),
+    ("internshala", "Internshala", "https://internshala.com/"),
+    ("unstop", "Unstop", "https://unstop.com/jobs"),
+    ("naukri-campus", "Naukri Campus", "https://www.naukri.com/campus/"),
+    ("hirastra", "Hirastra", "https://hirastra.com/"),
+    ("jobhunt-network", "JobHunt Network", "https://jobhuntnetwork.in/"),
+    ("prepinsta", "PrepInsta", "https://prepinsta.com/"),
+    ("jobskar", "Jobskar", "https://www.jobskar.com/"),
+    ("aicte-internship", "AICTE Internship", "https://internship.aicte-india.org/"),
+    # Hiring posts on Facebook pages and groups. Facebook has no public job API and hides posts behind a login,
+    # so these are found through web search (Firecrawl), never by logging in to Facebook.
+    ("facebook-jobs", "Facebook Jobs", "https://www.facebook.com/jobs/"),
+)
+
+UNSUPPORTED_KEYS = frozenset(key for key, _name, _url in MANUAL_JOB_SOURCES)
+MANUAL_JOB_SOURCE_MAP = {key: (name, url) for key, name, url in MANUAL_JOB_SOURCES}
+
+
+def _slug(value: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", (value or "").strip().lower()).strip("-")
+
+
+def build_search_url(key: str, *, query: str = "", location: str = "") -> str:
+    """Build a pre-filled live job-search URL for one of the built-in boards."""
+    info = MANUAL_JOB_SOURCE_MAP.get(key)
+    base = info[1] if info else ""
+    q = (query or "").strip()
+    loc = (location or "").strip()
+    if not q and not loc:
+        return base
+    slug = _slug(q)
+    params = lambda pairs: urlencode([(k, v) for k, v in pairs if v])  # noqa: E731
+    if key == "naukri":
+        return f"https://www.naukri.com/jobs-in-india?{params([('k', q), ('l', loc)])}"
+    if key == "indeed-india":
+        return f"https://in.indeed.com/jobs?{params([('q', q), ('l', loc)])}"
+    if key == "foundit":
+        return f"https://www.foundit.in/srp/results?{params([('query', q), ('locations', loc)])}"
+    if key == "shine":
+        return f"https://www.shine.com/job-search/{slug or 'all'}-jobs?{params([('q', q), ('loc', loc)])}"
+    if key == "timesjobs":
+        return f"https://www.timesjobs.com/candidate/job-search.html?{params([('searchType', 'personalizedSearch'), ('from', 'submit'), ('txtKeywords', q), ('txtLocation', loc)])}"
+    if key == "placementindia":
+        return f"https://www.placementindia.com/job-search/search.php?{params([('q', q), ('location', loc)])}"
+    if key == "linkedin":
+        return f"https://www.linkedin.com/jobs/search/?{params([('keywords', q), ('location', loc)])}"
+    if key == "careerjet-india":
+        return f"https://www.careerjet.co.in/search/jobs?{params([('s', q), ('l', loc)])}"
+    if key == "jooble-india":
+        return f"https://in.jooble.org/SearchResult?{params([('ukw', q), ('rgns', loc)])}"
+    if key == "jora-india":
+        return f"https://in.jora.com/j?{params([('q', q), ('l', loc)])}"
+    if key == "jobrapido":
+        return f"https://in.jobrapido.com/?{params([('w', q), ('l', loc)])}"
+    if key == "talent":
+        return f"https://in.talent.com/jobs?{params([('k', q), ('l', loc)])}"
+    if key in {"jobiba", "jobcenter", "yuvajobs", "freshersnow", "freshersvoice", "hirastra", "jobhunt-network", "prepinsta", "jobskar"}:
+        return f"{base.rstrip('/')}/?{params([('s', q)])}"
+    if key == "hirist":
+        return f"https://www.hirist.tech/search/{slug}" if slug else base
+    if key == "iimjobs":
+        return f"https://www.iimjobs.com/search/{slug}" if slug else base
+    if key == "instahyre":
+        return f"https://www.instahyre.com/search-jobs/?{params([('q', q)])}"
+    if key == "cutshort":
+        return f"https://cutshort.io/jobs?{params([('q', q)])}"
+    if key == "wellfound":
+        return f"https://wellfound.com/jobs?{params([('q', q)])}"
+    if key == "geeksforgeeks-jobs":
+        return f"https://www.geeksforgeeks.org/jobs?{params([('search', q)])}"
+    if key == "uplers":
+        return f"https://www.uplers.com/talent/?{params([('q', q)])}"
+    if key == "freshersworld":
+        return f"https://www.freshersworld.com/jobs/jobsearch/{slug}-jobs" if slug else base
+    if key == "internshala":
+        return f"https://internshala.com/jobs/{slug}-jobs/" if slug else base
+    if key == "unstop":
+        return f"https://unstop.com/jobs?{params([('search', q)])}"
+    if key == "naukri-campus":
+        return f"https://www.naukri.com/campus/jobs?{params([('k', q)])}"
+    if key == "facebook-jobs":
+        return f"https://www.facebook.com/search/posts/?{params([('q', ' '.join(p for p in ('hiring', q, loc) if p))])}"
+    return base
 MERGE_JACCARD = 0.85
 REVIEW_JACCARD = 0.55
 RUN_TIMEOUT = timedelta(seconds=120)
@@ -64,11 +181,195 @@ def host_blocked(url: str) -> bool:
     return any(host == suffix or host.endswith("." + suffix) for suffix in BLOCKED_HOST_SUFFIXES)
 
 
-def normalize_url(url: str) -> str:
+def is_search_engine_url(url: str) -> bool:
+    """True for Google/Bing/etc. result pages — not a real employer career URL."""
+    parsed = urlparse(str(url or "").strip())
+    host = (parsed.hostname or "").lower().removeprefix("www.")
+    if not host:
+        return False
+    if any(host == suffix or host.endswith("." + suffix) for suffix in SEARCH_ENGINE_HOST_SUFFIXES):
+        return True
+    path = (parsed.path or "").lower()
+    return path.startswith("/search") or "/search?" in str(url or "").lower()
+
+
+_CAREER_URL_MARKERS = (
+    "career",
+    "careers",
+    "jobs",
+    "/job/",
+    "/job?",
+    "join-us",
+    "joinus",
+    "join_us",
+    "work-with",
+    "workwith",
+    "work-at",
+    "opportunit",
+    "vacanc",
+    "hiring",
+    "opening",
+    "recruit",
+    "talent",
+)
+
+
+def clean_http_url(url: str) -> str:
+    text = str(url or "").strip()
+    if not text.startswith(("http://", "https://")):
+        return ""
+    if is_search_engine_url(text):
+        return ""
+    return text[:1024]
+
+
+def site_origin(url: str) -> str:
+    """scheme://host for a URL (main website root)."""
+    text = clean_http_url(url)
+    if not text:
+        return ""
+    parsed = urlparse(text)
+    if not parsed.scheme or not parsed.hostname:
+        return ""
+    host = parsed.hostname.lower()
+    port = f":{parsed.port}" if parsed.port else ""
+    return f"{parsed.scheme.lower()}://{host}{port}"
+
+
+def looks_like_career_page(url: str) -> bool:
+    """True when the URL path/host clearly indicates a careers/jobs page."""
+    text = clean_http_url(url)
+    if not text:
+        return False
+    parsed = urlparse(text)
+    host = (parsed.hostname or "").lower().removeprefix("www.")
+    path = (parsed.path or "/").lower()
+    query = (parsed.query or "").lower()
+    if host.startswith(("careers.", "jobs.", "job.", "talent.", "hiring.")):
+        return True
+    if host.endswith(".jobs") or ".careers." in host or host.endswith(".careers"):
+        return True
+    blob = f"{host}{path}?{query}"
+    return any(marker in blob for marker in _CAREER_URL_MARKERS)
+
+
+def website_url(row: JobSource) -> str:
+    """Main corporate website (homepage), never a search-engine URL."""
+    settings = row.settings or {}
+    for raw in (
+        settings.get("corporate_website"),
+        settings.get("website_url"),
+        settings.get("main_website"),
+    ):
+        text = clean_http_url(str(raw or ""))
+        if text and not looks_like_career_page(text):
+            return text
+        if text:
+            # Careers subdomain still has a usable origin as the main site.
+            origin = site_origin(text)
+            if origin:
+                return origin
+    # Fall back: authorized_url / search_url if they are homepages; else their origin.
+    for raw in (row.authorized_url, settings.get("search_url"), settings.get("career_page_url")):
+        text = clean_http_url(str(raw or ""))
+        if not text:
+            continue
+        if not looks_like_career_page(text):
+            return text
+        origin = site_origin(text)
+        if origin:
+            return origin
+    return ""
+
+
+def career_page_url(row: JobSource) -> str:
+    """Dedicated careers/jobs page only — empty when unknown."""
+    settings = row.settings or {}
+    for raw in (
+        settings.get("career_page_url"),
+        settings.get("careers_url"),
+        row.authorized_url,
+        settings.get("search_url"),
+    ):
+        text = clean_http_url(str(raw or ""))
+        if text and looks_like_career_page(text):
+            return text
+    return ""
+
+
+def real_career_url(row: JobSource) -> str:
+    """Best open URL for agents: dedicated career page, else main website."""
+    return career_page_url(row) or website_url(row)
+
+
+def apply_site_urls(row: JobSource, *, website: str = "", career_page: str = "") -> JobSource:
+    """Persist main website and/or dedicated career page into settings + authorized_url."""
+    settings = dict(row.settings or {})
+    site = clean_http_url(website) if website else website_url(row)
+    career = clean_http_url(career_page) if career_page else career_page_url(row)
+    if career and not looks_like_career_page(career):
+        # Caller passed a homepage as career — treat as website instead.
+        if not site:
+            site = career
+        career = ""
+    if site and looks_like_career_page(site):
+        # Caller passed a careers URL as website — keep origin as website.
+        if not career:
+            career = site
+        site = site_origin(site) or site
+    if site:
+        settings["corporate_website"] = site[:1024]
+        settings["website_url"] = site[:1024]
+    if career:
+        settings["career_page_url"] = career[:1024]
+    elif "career_page_url" in settings and career_page == "":
+        # Explicit clear only when empty string passed as career_page and website was also managed —
+        # keep existing when not provided via the empty-default path above.
+        pass
+    row.settings = settings
+    # authorized_url stays the best agent-facing link (career preferred).
+    best = career or site
+    if best:
+        row.authorized_url = best[:1024]
+    return row
+
+
+def sync_site_url_fields(row: JobSource) -> bool:
+    """Normalize settings so website_url and career_page_url are both populated when possible."""
+    settings = dict(row.settings or {})
+    before = (settings.get("website_url"), settings.get("corporate_website"), settings.get("career_page_url"), row.authorized_url)
+    site = website_url(row)
+    career = career_page_url(row)
+    # Infer from authorized_url / search_url when one side is missing.
+    for raw in (row.authorized_url, settings.get("search_url"), settings.get("career_page_url"), settings.get("corporate_website")):
+        text = clean_http_url(str(raw or ""))
+        if not text:
+            continue
+        if looks_like_career_page(text):
+            career = career or text
+            site = site or site_origin(text)
+        else:
+            site = site or text
+    if site:
+        settings["corporate_website"] = site[:1024]
+        settings["website_url"] = site[:1024]
+    if career:
+        settings["career_page_url"] = career[:1024]
+    best = career or site
+    if best:
+        row.authorized_url = best[:1024]
+    row.settings = settings
+    after = (settings.get("website_url"), settings.get("corporate_website"), settings.get("career_page_url"), row.authorized_url)
+    return before != after
+
+
+def normalize_url(url: str, *, allow_board_hosts: bool = False) -> str:
     parsed = urlparse((url or "").strip())
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
         return ""
-    if host_blocked(url):
+    if is_search_engine_url(url):
+        return ""
+    if not allow_board_hosts and host_blocked(url):
         return ""
     query = urlencode([(k, v) for k, v in parse_qsl(parsed.query) if not k.lower().startswith("utm_")])
     path = parsed.path.rstrip("/") or "/"
@@ -135,7 +436,7 @@ def _location(raw: str) -> tuple[str, str, str]:
     return text, city[:120], country[:80]
 
 
-def normalize_listing(raw: dict) -> dict:
+def normalize_listing(raw: dict, *, allow_board_hosts: bool = False) -> dict:
     """Map a source record. Missing values stay empty. Invalid numbers stay unknown."""
     title = str(raw.get("title") or "").strip()[:500]
     external_id = str(raw.get("external_id") or "").strip()[:64]
@@ -148,8 +449,8 @@ def normalize_listing(raw: dict) -> dict:
         country = str(raw["country"]).strip()[:80]
     employment = EMPLOYMENT.get(str(raw.get("employment_type") or "").strip().lower(), "")
     work = WORK.get(str(raw.get("work_setting") or "").strip().lower(), "")
-    job_url = normalize_url(str(raw.get("job_url") or raw.get("url") or ""))
-    application_url = normalize_url(str(raw.get("application_url") or "")) or job_url
+    job_url = normalize_url(str(raw.get("job_url") or raw.get("url") or ""), allow_board_hosts=allow_board_hosts)
+    application_url = normalize_url(str(raw.get("application_url") or ""), allow_board_hosts=allow_board_hosts) or job_url
     record = {
         "external_id": external_id,
         "title": title,
@@ -257,26 +558,114 @@ def robots_decision_for(body: str | None, url: str) -> str:
 
 
 def ensure_builtin_sources(db: Session) -> None:
-    for key, name in (("linkedin", "LinkedIn"), ("naukri", "Naukri")):
-        if db.scalar(select(JobSource).where(JobSource.key == key)) is None:
-            db.add(JobSource(
-                key=key, name=name, access_method="not_authorized", permission_status="unsupported",
-                authorization_status="unsupported", enabled=False,
-                capabilities={"discover": False, "reason": "no authorized api"},
-            ))
+    review_due = datetime(2030, 1, 1, tzinfo=timezone.utc)
+    for key, name, search_url in MANUAL_JOB_SOURCES:
+        row = db.scalar(select(JobSource).where(JobSource.key == key))
+        if row is None:
+            row = JobSource(
+                key=key,
+                name=name,
+                access_method="browser_search",
+                permission_status="operator_recorded",
+                authorization_status="approved",
+                review_due_at=review_due,
+                enabled=True,
+                authorized_url=search_url,
+                capabilities={"discover": True, "browser_search": True, "search_url": search_url},
+                settings={"search_url": search_url},
+            )
+            db.add(row)
+        else:
+            row.name = name
+            row.authorized_url = search_url
+            if row.access_method in {"not_authorized", "manual_search", ""} or row.authorization_status == "unsupported":
+                row.access_method = "browser_search"
+                row.permission_status = "operator_recorded"
+                row.authorization_status = "approved"
+                row.review_due_at = review_due
+                row.enabled = True
+            row.capabilities = {"discover": True, "browser_search": True, "search_url": search_url}
+            settings_row = dict(row.settings or {})
+            settings_row["search_url"] = search_url
+            row.settings = settings_row
     db.flush()
 
 
+def source_kind(row: JobSource) -> str:
+    """Classify a source for admin/agent UI: job portal, company career site, or public feed."""
+    key = str(row.key or "").strip().lower()
+    method = str(row.access_method or "").strip().lower()
+    if method == "public_feed":
+        return "public_feed"
+    if key.startswith("co-") or " careers" in str(row.name or "").lower():
+        return "company_career"
+    return "job_portal"
+
+
+def source_kind_label(kind: str) -> str:
+    if kind == "company_career":
+        return "Company career site"
+    if kind == "public_feed":
+        return "Public feed"
+    return "Job portal"
+
+
 def public_source(row: JobSource) -> dict:
+    from backend.app.services import company_classification, job_source_instructions
+
+    settings = {k: v for k, v in (row.settings or {}).items() if k != "secret"}
+    kind = source_kind(row)
+    site = website_url(row) if kind == "company_career" else ""
+    career = career_page_url(row) if kind == "company_career" else ""
+    open_url = real_career_url(row) if kind == "company_career" else (
+        "" if is_search_engine_url(row.authorized_url or "") else (row.authorized_url or "")
+    )
+    tip = job_source_instructions.public_instructions(row)
+    standard = ""
+    standard_label = ""
+    industry_slug = ""
+    industry_label = ""
+    if kind == "company_career":
+        standard = str(settings.get("company_standard") or "").strip().lower()
+        if standard not in company_classification.COMPANY_STANDARDS:
+            # Lazy classify so UI stays useful before backfill finishes.
+            classified = company_classification.classify_job_source_row(row)
+            standard = classified["company_standard"]
+            standard_label = classified["company_standard_label"]
+            industry_slug = classified["industry"]
+            industry_label = classified["industry_label"]
+        else:
+            standard_label = str(
+                settings.get("company_standard_label")
+                or company_classification.company_standard_label(standard)
+            )
+            industry_slug = str(settings.get("industry_slug") or "").strip().lower()
+            if industry_slug not in company_classification.INDUSTRIES:
+                industry_slug = company_classification.normalize_industry(
+                    str(settings.get("industry") or settings.get("industry_label") or "")
+                )
+            industry_label = str(
+                settings.get("industry_label")
+                or company_classification.industry_label(industry_slug)
+            )
     return {
         "key": row.key,
         "name": row.name,
         "access_method": row.access_method,
+        "source_kind": kind,
+        "source_kind_label": source_kind_label(kind),
+        "company_standard": standard,
+        "company_standard_label": standard_label,
+        "industry": industry_slug,
+        "industry_label": industry_label,
         "permission_status": row.permission_status,
         "authorization_status": row.authorization_status,
         "permission_basis": row.permission_basis,
         "terms_reference": row.terms_reference,
-        "authorized_url": row.authorized_url,
+        # Prefer dedicated career page, else main website — never a Google/Bing search link.
+        "authorized_url": open_url,
+        "website_url": site,
+        "career_page_url": career,
         "approved_by_user_id": row.approved_by_user_id,
         "approved_at": row.approved_at,
         "review_due_at": row.review_due_at,
@@ -285,8 +674,11 @@ def public_source(row: JobSource) -> dict:
         "robots_checked_at": row.robots_checked_at,
         "enabled": row.enabled,
         "capabilities": row.capabilities or {},
-        "settings": {k: v for k, v in (row.settings or {}).items() if k != "secret"},
-        "credential_configured": bool(row.secret_ciphertext),
+        "settings": settings,
+        "apply_instructions": tip,
+        "registration_required": tip.get("registration_required", False),
+        "registration_category": tip.get("registration_category", "not_required"),
+        **public_credential(row),
         "rate_limit_per_minute": row.rate_limit_per_minute,
         "last_success_at": row.last_success_at,
         "last_failure_at": row.last_failure_at,
@@ -298,21 +690,71 @@ def public_source(row: JobSource) -> dict:
     }
 
 
-def register_feed(db: Session, *, key: str, name: str, feed_url: str) -> JobSource:
+def set_site_urls(db: Session, key: str, *, website_url: str = "", career_page_url: str = "") -> JobSource:
+    """Admin: set main website and dedicated career page separately."""
+    row = db.scalar(select(JobSource).where(JobSource.key == key))
+    if row is None:
+        raise AppError("NOT_FOUND", "Source not found", 404)
+    website_in = str(website_url or "")
+    career_in = str(career_page_url or "")
+    site = clean_http_url(website_in)
+    career = clean_http_url(career_in)
+    if website_in.strip() and not site:
+        raise AppError("VALIDATION_ERROR", "Main website must be an http(s) URL (not a search page).", 422)
+    if career_in.strip() and not career:
+        raise AppError("VALIDATION_ERROR", "Career page must be an http(s) URL (not a search page).", 422)
+    if website_in.strip() == "" and career_in.strip() == "":
+        raise AppError("VALIDATION_ERROR", "Provide a main website and/or career page URL.", 422)
+    settings = dict(row.settings or {})
+    if website_in.strip() != "":
+        settings["corporate_website"] = site[:1024]
+        settings["website_url"] = site[:1024]
+    if career_in.strip() != "":
+        settings["career_page_url"] = career[:1024]
+    row.settings = settings
+    # Prefer career page, else website — read from settings we just wrote (avoid kwarg name clash).
+    best = (
+        clean_http_url(str(settings.get("career_page_url") or ""))
+        or clean_http_url(str(settings.get("website_url") or settings.get("corporate_website") or ""))
+        or site
+        or career
+    )
+    if best:
+        row.authorized_url = best[:1024]
+    db.flush()
+    return row
+
+
+def register_feed(db: Session, *, key: str, name: str, feed_url: str, access_method: str = "public_feed") -> JobSource:
     ensure_builtin_sources(db)
     cleaned = key.strip().lower()
-    if cleaned in UNSUPPORTED_KEYS or host_blocked(feed_url):
-        raise AppError("SOURCE_UNSUPPORTED", "This source is not authorized for automated collection.", 409)
-    if not normalize_url(feed_url):
-        raise AppError("INVALID_FEED", "Feed URL must be an http(s) address.", 422)
+    method = "browser_search" if access_method == "browser_search" else "public_feed"
+    if method == "public_feed" and (cleaned in UNSUPPORTED_KEYS or host_blocked(feed_url)):
+        raise AppError("SOURCE_UNSUPPORTED", "This source is not authorized for automated RSS collection.", 409)
+    normalized = normalize_url(feed_url, allow_board_hosts=(method == "browser_search"))
+    if not normalized:
+        raise AppError("INVALID_FEED", "URL must be an http(s) address.", 422)
     try:
         inspect_url(feed_url)
     except SourceFailure as exc:
-        raise AppError("INVALID_FEED", "Feed URL is not an allowed public address.", 422) from exc
+        raise AppError("INVALID_FEED", "URL is not an allowed public address.", 422) from exc
     row = db.scalar(select(JobSource).where(JobSource.key == cleaned))
     if row is None:
         row = JobSource(key=cleaned, name=name.strip()[:120] or cleaned)
         db.add(row)
+    else:
+        row.name = name.strip()[:120] or row.name or cleaned
+    if method == "browser_search":
+        row.access_method = "browser_search"
+        row.permission_status = "operator_recorded"
+        row.authorization_status = "approved"
+        row.review_due_at = datetime(2030, 1, 1, tzinfo=timezone.utc)
+        row.authorized_url = normalized
+        row.enabled = True
+        row.capabilities = {"discover": True, "browser_search": True, "search_url": normalized}
+        row.settings = {"search_url": normalized}
+        db.flush()
+        return row
     if row.permission_status == "unsupported":
         raise AppError("SOURCE_UNSUPPORTED", "This source is not authorized for automated collection.", 409)
     row.access_method = "public_feed"
@@ -320,13 +762,13 @@ def register_feed(db: Session, *, key: str, name: str, feed_url: str) -> JobSour
     row.authorization_status = "pending"
     row.permission_basis = ""
     row.terms_reference = ""
-    row.authorized_url = normalize_url(feed_url)
+    row.authorized_url = normalized
     row.approved_by_user_id = None
     row.approved_at = None
     row.enabled = False
     row.robots_decision = "unchecked"
     row.capabilities = {"discover": True, "details": False, "refresh": True}
-    row.settings = {"feed_url": normalize_url(feed_url)}
+    row.settings = {"feed_url": normalized}
     db.flush()
     return row
 
@@ -388,6 +830,12 @@ def set_enabled(db: Session, key: str, enabled: bool, *, robots_fetcher=None) ->
     if not enabled:
         row.enabled = False
         return row
+    if row.access_method == "browser_search":
+        row.authorization_status = "approved"
+        row.permission_status = "operator_recorded"
+        row.suspension_reason = ""
+        row.enabled = True
+        return row
     if row.authorization_status != "approved":
         raise AppError("SOURCE_NOT_APPROVED", "A feed cannot be enabled without an approved source record.", 409)
     if row.review_due_at is None or row.review_due_at <= _now():
@@ -401,13 +849,69 @@ def set_enabled(db: Session, key: str, enabled: bool, *, robots_fetcher=None) ->
     return row
 
 
-def store_secret(db: Session, key: str, secret: str) -> JobSource:
+def public_credential(row: JobSource) -> dict:
+    """Safe credential status for admin UI — never returns secrets or ciphertext."""
+    payload = credential_payload(row)
+    return {
+        "key": row.key,
+        "credential_configured": bool(row.secret_ciphertext),
+        "credential_username": str(payload.get("username") or "").strip(),
+        "has_password": bool(str(payload.get("password") or "").strip()),
+        "has_secret": bool(str(payload.get("secret") or "").strip()),
+    }
+
+
+def credential_payload(row: JobSource) -> dict:
+    raw = decrypt_secret(row.secret_ciphertext or "") if row.secret_ciphertext else ""
+    if not raw:
+        return {}
+    if raw.lstrip().startswith("{"):
+        try:
+            data = json.loads(raw)
+            if isinstance(data, dict):
+                return {
+                    "username": str(data.get("username") or "").strip(),
+                    "password": str(data.get("password") or "").strip(),
+                    "secret": str(data.get("secret") or "").strip(),
+                }
+        except json.JSONDecodeError:
+            pass
+    return {"username": "", "password": "", "secret": raw}
+
+
+def store_secret(
+    db: Session,
+    key: str,
+    secret: str = "",
+    *,
+    username: str = "",
+    password: str = "",
+) -> JobSource:
     row = db.scalar(select(JobSource).where(JobSource.key == key))
     if row is None:
         raise AppError("NOT_FOUND", "Source not found", 404)
-    if not secret or len(secret) < 8:
-        raise AppError("INVALID_SECRET", "Secret is too short.", 422)
-    row.secret_ciphertext = encrypt_secret(secret)
+    user = str(username or "").strip()
+    pwd = str(password or "").strip()
+    token = str(secret or "").strip()
+    if token and len(token) < 8:
+        raise AppError("INVALID_SECRET", "API token is too short (min 8 characters).", 422)
+    if pwd and len(pwd) < 4:
+        raise AppError("INVALID_SECRET", "Password is too short.", 422)
+    if pwd and not user:
+        raise AppError("INVALID_SECRET", "Username / email is required with a password.", 422)
+    if not pwd and not token:
+        raise AppError("INVALID_SECRET", "Enter a password or an API token (at least 8 characters).", 422)
+    existing = credential_payload(row)
+    payload = {
+        "username": user or existing.get("username") or "",
+        "password": pwd or existing.get("password") or "",
+        "secret": token or existing.get("secret") or "",
+    }
+    if not payload["password"] and not payload["secret"]:
+        raise AppError("INVALID_SECRET", "Enter a password or an API token.", 422)
+    # Optional feed/API secret only — public browser boards need no admin login.
+    # Candidate site authentication is handled by the Internal Agent, not job sources.
+    row.secret_ciphertext = encrypt_secret(json.dumps(payload))
     return row
 
 
@@ -533,9 +1037,23 @@ def _similar(db: Session, record: dict) -> tuple[Job | None, float]:
     return best, score
 
 
-def ingest_listing(db: Session, source: JobSource, raw: dict, now: datetime | None = None) -> str:
+def _remember_company(db: Session, source: JobSource, company: str) -> None:
+    """Save every employer a search turns up so it is listed under admin Companies."""
+    name = str(company or "").strip()
+    try:
+        from backend.app.services import company_directory_service, company_names
+
+        if not company_names.is_employer(name, company_names.board_names(db)):
+            return
+        company_directory_service.get_or_create_profile(db, name)
+    except Exception:
+        pass
+
+
+def ingest_listing(db: Session, source: JobSource, raw: dict, now: datetime | None = None, *, allow_board_hosts: bool = False) -> str:
     now = now or _now()
-    record = normalize_listing(raw)
+    record = normalize_listing(raw, allow_board_hosts=allow_board_hosts)
+    _remember_company(db, source, record["company"])
     existing = _same_listing(db, source.key, record["external_id"])
     if existing is not None:
         replace = record["completeness"] >= (existing.completeness or 0)
@@ -549,6 +1067,11 @@ def ingest_listing(db: Session, source: JobSource, raw: dict, now: datetime | No
             canonical = db.get(Job, existing.canonical_job_id)
             if canonical is not None:
                 _assign_fields(db, canonical, source, record, replace=False)
+        try:
+            from backend.app.services.portal_service import capture_portal
+            capture_portal(db, application_url=record["application_url"], employer_website=record["employer_website"], company_name=record["company"], discovered_via=f"ingest:{source.key}")
+        except Exception:
+            pass
         return outcome or "updated"
     url_match = _by_url(db, record["job_url"])
     similar, score = (None, 0.0) if url_match is not None else _similar(db, record)
@@ -599,6 +1122,12 @@ def ingest_listing(db: Session, source: JobSource, raw: dict, now: datetime | No
         outcome = "discovered"
     db.add(job)
     db.flush()
+    # Auto-capture employer portal (pending-only, never approved here)
+    try:
+        from backend.app.services.portal_service import capture_portal
+        capture_portal(db, application_url=record["application_url"], employer_website=record["employer_website"], company_name=record["company"], discovered_via=f"ingest:{source.key}")
+    except Exception:
+        pass
     if canonical is not None:
         _assign_fields(db, canonical, source, record, replace=False)
         canonical.last_refreshed_at = now
@@ -624,7 +1153,8 @@ def recover_runs(db: Session, now: datetime | None = None) -> int:
     return recovered
 
 
-def _listings_for(db: Session, source: JobSource, fetcher, now: datetime) -> list[dict]:
+def _feed_url_for(source: JobSource, now: datetime, db: Session) -> str:
+    """Validate source + claim rate window. Caller must commit before network I/O."""
     if not source.enabled:
         raise SourceFailure("source_disabled", "source is disabled")
     if source.authorization_status != "approved" or source.robots_decision != "allow":
@@ -638,12 +1168,20 @@ def _listings_for(db: Session, source: JobSource, fetcher, now: datetime) -> lis
     if host_blocked(url):
         raise SourceFailure("unsupported", "this host is not an authorized discovery source")
     inspect_url(url)
+    return url
+
+
+def _listings_for(db: Session, source: JobSource, fetcher, now: datetime) -> list[dict]:
+    url = _feed_url_for(source, now, db)
+    # Commit rate-limit / lease writes before the HTTP fetch so SQLite is not locked for seconds.
+    db.commit()
     payload = fetcher(url) if fetcher is not None else fetch_feed(url)
     return parse_feed(payload)
 
 
 def run_source(db: Session, source: JobSource, *, idempotency_key: str, fetcher=None, now: datetime | None = None) -> JobDiscoveryRun:
     now = now or _now()
+    source_id = source.id
     db.flush()
     recover_runs(db, now)
     existing = db.scalar(select(JobDiscoveryRun).where(JobDiscoveryRun.idempotency_key == idempotency_key))
@@ -651,9 +1189,15 @@ def run_source(db: Session, source: JobSource, *, idempotency_key: str, fetcher=
         return existing
     if not _claim_lease(db, source, idempotency_key, now):
         raise AppError("DISCOVERY_BUSY", "Discovery is already running.", 409)
-    run = JobDiscoveryRun(source_id=source.id, status="running", idempotency_key=idempotency_key, started_at=now)
+    run = JobDiscoveryRun(source_id=source_id, status="running", idempotency_key=idempotency_key, started_at=now)
     db.add(run)
     db.flush()
+    run_id = run.id
+    # Persist the lease, then release the write lock before any network I/O.
+    db.commit()
+    source = db.get(JobSource, source_id)
+    run = db.get(JobDiscoveryRun, run_id)
+    assert source is not None and run is not None
     try:
         listings = _listings_for(db, source, fetcher, now)
     except SourceFailure as exc:
@@ -668,6 +1212,21 @@ def run_source(db: Session, source: JobSource, *, idempotency_key: str, fetcher=
         _release_lease(db, source, idempotency_key)
         db.flush()
         return run
+    except Exception:
+        # Keep the lease from sticking if the fetch crashed mid-flight.
+        try:
+            source = db.get(JobSource, source_id) or source
+            run = db.get(JobDiscoveryRun, run_id) or run
+            if run.status == "running":
+                run.status = "failed"
+                run.failure_category = "error"
+                run.error_message = "discovery interrupted"
+                run.finished_at = _now()
+            _release_lease(db, source, idempotency_key)
+            db.commit()
+        except Exception:
+            db.rollback()
+        raise
     for raw in listings:
         try:
             outcome = ingest_listing(db, source, raw, now)
@@ -726,8 +1285,38 @@ def scheduled_discover(db: Session, fetcher=None) -> int:
 
 
 def list_sources(db: Session) -> list[dict]:
+    from backend.app.services import job_source_instructions
+
     ensure_builtin_sources(db)
-    return [public_source(row) for row in db.scalars(select(JobSource).order_by(JobSource.key)).all()]
+    rows = list(db.scalars(select(JobSource).order_by(JobSource.key)).all())
+    # Seed board defaults once (public careers pages + built-ins) so admins can edit them.
+    job_source_instructions.seed_missing(db, rows)
+    return [public_source(row) for row in rows]
+
+
+def set_apply_instructions(
+    db: Session,
+    key: str,
+    *,
+    summary: str,
+    steps: list[str] | str | None = None,
+    login_required_to_search: bool = False,
+    login_required_to_apply: bool = True,
+    apply_modes: list[str] | None = None,
+    notes: str = "",
+) -> JobSource:
+    from backend.app.services import job_source_instructions
+
+    ensure_builtin_sources(db)
+    return job_source_instructions.set_instructions(
+        db, key,
+        summary=summary,
+        steps=steps,
+        login_required_to_search=login_required_to_search,
+        login_required_to_apply=login_required_to_apply,
+        apply_modes=apply_modes,
+        notes=notes,
+    )
 
 
 def list_runs(db: Session, key: str) -> list[dict]:
@@ -769,6 +1358,8 @@ def health(db: Session) -> dict:
     enabled = [row for row in sources if row.enabled]
     return {
         "discovery_enabled": settings.JOB_DISCOVERY_ENABLED,
+        "brief_board_scrape_gated": True,
+        "brief_search_interval_hours": settings.BRIEF_SEARCH_INTERVAL_HOURS,
         "sources_total": len(sources),
         "sources_enabled": len(enabled),
         "sources_approved": sum(1 for row in sources if row.authorization_status == "approved"),

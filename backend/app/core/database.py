@@ -16,9 +16,13 @@ def build_engine(url: str, echo: bool = False, **engine_kwargs) -> Engine:
     if parsed.get_backend_name() == "sqlite":
         connect_args["check_same_thread"] = False
         # Wait on locks instead of failing login/API with "database is locked" (common on Windows dev).
-        connect_args["timeout"] = 30
+        connect_args["timeout"] = 60
         if parsed.database and parsed.database != ":memory:":
             Path(parsed.database).parent.mkdir(parents=True, exist_ok=True)
+        # Avoid a connection pool of concurrent SQLite writers in one process (job search + API).
+        from sqlalchemy.pool import NullPool
+
+        engine_kwargs.setdefault("poolclass", NullPool)
 
     engine = create_engine(url, echo=echo, pool_pre_ping=True, connect_args=connect_args, **engine_kwargs)
 
@@ -38,7 +42,8 @@ def build_engine(url: str, echo: bool = False, **engine_kwargs) -> Engine:
             cursor = dbapi_connection.cursor()
             cursor.execute("PRAGMA foreign_keys=ON")
             cursor.execute("PRAGMA journal_mode=WAL")
-            cursor.execute("PRAGMA busy_timeout=30000")
+            cursor.execute("PRAGMA synchronous=NORMAL")
+            cursor.execute("PRAGMA busy_timeout=60000")
             cursor.close()
 
     return engine

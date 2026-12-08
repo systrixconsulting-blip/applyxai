@@ -111,9 +111,9 @@ def test_analytics_counts_users_plans_and_runs(admin, alice, db):
     assert len(out["applications"]["daily"]) == dashboard_service.CHART_DAYS
     assert out["subscriptions"]["by_plan"] == [] and out["subscriptions"]["mrr_cents"] == {}
 
-    data(send(admin, "POST", f"/users/{alice.user.id}/grant-plan", {"plan": "pro", "months": 1}))
+    data(send(admin, "POST", f"/users/{alice.user.id}/grant-plan", {"plan": "non_it_fresher", "months": 1}))
     out = data(get(admin, "/analytics"))
-    assert out["subscriptions"]["by_plan"] == [{"code": "pro", "name": "Pro", "count": 1}]
+    assert out["subscriptions"]["by_plan"] == [{"code": "non_it_fresher", "name": "Non-IT Fresher", "count": 1}]
     assert out["subscriptions"]["mrr_cents"] == {}, "complimentary plans aren't revenue"
 
 
@@ -125,11 +125,32 @@ def test_users_list_search_and_filters(admin, alice, make_user, app, db):
     assert [u["email"] for u in data(get(admin, "/users", status="admin"))["items"]] == ["boss@example.com"]
     assert data(get(admin, "/users", q="100%"))["total"] == 0
 
-    data(send(admin, "POST", f"/users/{alice.user.id}/grant-plan", {"plan": "starter", "months": 2}))
-    assert [u["email"] for u in data(get(admin, "/users", plan="starter"))["items"]] == ["alice@example.com"]
+    data(send(admin, "POST", f"/users/{alice.user.id}/grant-plan", {"plan": "it_fresher", "months": 2}))
+    assert [u["email"] for u in data(get(admin, "/users", plan="it_fresher"))["items"]] == ["alice@example.com"]
     assert data(get(admin, "/users", plan="free"))["total"] == 2
     row = data(get(admin, "/users", q="alice"))["items"][0]
-    assert row["plan"] == "starter" and row["plan_name"] == "Starter" and "password_hash" not in row
+    assert row["plan"] == "it_fresher" and row["plan_name"] == "IT Fresher" and "password_hash" not in row
+
+
+def test_users_list_splits_team_from_candidates(admin, alice, make_user, app, db):
+    from backend.app.models import StaffMemberRole
+    from backend.app.services import staff_service
+
+    make_user("agent@example.com", client=TestClient(app))
+    make_user("agent2@example.com", client=TestClient(app))
+    agent = db.scalar(select(User).where(User.email == "agent@example.com"))
+    staff_service.create_membership(db, agent, role=StaffMemberRole.INTERNAL_AGENT)
+    db.commit()
+
+    team = data(get(admin, "/users", kind="team"))
+    assert sorted(u["email"] for u in team["items"]) == ["agent@example.com", "boss@example.com"]
+    roles = {u["email"]: u["staff_role"] for u in team["items"]}
+    assert roles == {"agent@example.com": "internal_agent", "boss@example.com": None}
+
+    candidates = data(get(admin, "/users", kind="candidates"))
+    assert sorted(u["email"] for u in candidates["items"]) == ["agent2@example.com", "alice@example.com"]
+    assert data(get(admin, "/users"))["total"] == 4
+    assert get(admin, "/users", kind="nope").status_code == 422
 
 
 def test_payments_list(admin, alice, db):
@@ -149,7 +170,7 @@ def test_payments_list(admin, alice, db):
 def test_user_detail_and_unknown_user(admin, alice):
     out = data(get(admin, f"/users/{alice.user.id}"))
     assert out["user"]["email"] == "alice@example.com"
-    assert out["usage"]["applications"]["limit"] == 10
+    assert out["usage"]["applications"]["limit"] == 0
     assert out["subscription"] is None and out["runs"] == [] and out["devices"] == []
     assert get(admin, "/users/00000000-0000-0000-0000-000000000000").status_code == 404
 
@@ -278,10 +299,11 @@ def test_promoting_a_user_to_admin(admin, alice):
 # ----------------------------------------------------------------------------- complimentary plans
 def test_grant_and_revoke_a_complimentary_plan(admin, alice, db):
     out = data(send(admin, "POST", f"/users/{alice.user.id}/grant-plan",
-                    {"plan": "pro", "months": 3, "note": "Beta tester"}))
-    assert out["subscription"]["plan"]["code"] == "pro" and out["subscription"]["provider"] == "admin"
-    assert plan_of(alice) == "pro"
-    assert alice.get("/api/usage").json()["data"]["applications"]["limit"] == 500
+                    {"plan": "non_it_fresher", "months": 3, "note": "Beta tester"}))
+    assert out["subscription"]["plan"]["code"] == "non_it_fresher" and out["subscription"]["provider"] == "admin"
+    assert plan_of(alice) == "non_it_fresher"
+    from backend.app.core.plans import APPLICATIONS_UNLIMITED
+    assert alice.get("/api/usage").json()["data"]["applications"]["limit"] == APPLICATIONS_UNLIMITED
     notes = alice.get("/api/notifications").json()["data"]["items"]
     assert any(n["type"] == "plan_granted" for n in notes)
 
@@ -290,9 +312,9 @@ def test_grant_and_revoke_a_complimentary_plan(admin, alice, db):
     assert resp.status_code == 409 and resp.json()["error"]["code"] == "COMPLIMENTARY_PLAN"
 
     # A second grant replaces the first.
-    data(send(admin, "POST", f"/users/{alice.user.id}/grant-plan", {"plan": "starter", "months": 1}))
-    assert plan_of(alice) == "starter"
-    assert db.scalar(select(Subscription).where(Subscription.status == SubscriptionStatus.ACTIVE)).plan.code == "starter"
+    data(send(admin, "POST", f"/users/{alice.user.id}/grant-plan", {"plan": "it_fresher", "months": 1}))
+    assert plan_of(alice) == "it_fresher"
+    assert db.scalar(select(Subscription).where(Subscription.status == SubscriptionStatus.ACTIVE)).plan.code == "it_fresher"
 
     data(send(admin, "POST", f"/users/{alice.user.id}/revoke-plan"))
     assert plan_of(alice) == "free"
@@ -305,8 +327,8 @@ def test_grant_and_revoke_a_complimentary_plan(admin, alice, db):
 @pytest.mark.parametrize("body,code,status", [
     ({"plan": "free", "months": 1}, "FREE_PLAN", 400),
     ({"plan": "gold", "months": 1}, "PLAN_NOT_FOUND", 404),
-    ({"plan": "pro", "months": 0}, "VALIDATION_ERROR", 422),
-    ({"plan": "pro", "months": 25}, "VALIDATION_ERROR", 422),
+    ({"plan": "non_it_fresher", "months": 0}, "VALIDATION_ERROR", 422),
+    ({"plan": "non_it_fresher", "months": 25}, "VALIDATION_ERROR", 422),
 ])
 def test_grant_validation(admin, alice, body, code, status):
     resp = send(admin, "POST", f"/users/{alice.user.id}/grant-plan", body)
@@ -315,17 +337,17 @@ def test_grant_validation(admin, alice, body, code, status):
 
 def test_no_grant_over_a_paid_plan(admin, alice, monkeypatch):
     monkeypatch.setattr("backend.app.services.billing_service.settings.PAYMENT_DEV_INSTANT_CHECKOUT", True)
-    assert alice.post("/api/billing/checkout", json={"plan": "starter"}, headers=csrf_headers(alice)).status_code == 200
-    resp = send(admin, "POST", f"/users/{alice.user.id}/grant-plan", {"plan": "pro", "months": 1})
+    assert alice.post("/api/billing/checkout", json={"plan": "it_fresher"}, headers=csrf_headers(alice)).status_code == 200
+    resp = send(admin, "POST", f"/users/{alice.user.id}/grant-plan", {"plan": "non_it_fresher", "months": 1})
     assert resp.status_code == 409 and resp.json()["error"]["code"] == "HAS_SUBSCRIPTION"
-    assert plan_of(alice) == "starter"
+    assert plan_of(alice) == "it_fresher"
 
 
 def test_buying_a_plan_ends_a_complimentary_one(admin, alice, db, monkeypatch):
     monkeypatch.setattr("backend.app.services.billing_service.settings.PAYMENT_DEV_INSTANT_CHECKOUT", True)
-    data(send(admin, "POST", f"/users/{alice.user.id}/grant-plan", {"plan": "starter", "months": 6}))
-    assert alice.post("/api/billing/checkout", json={"plan": "pro"}, headers=csrf_headers(alice)).status_code == 200
-    assert plan_of(alice) == "pro"
+    data(send(admin, "POST", f"/users/{alice.user.id}/grant-plan", {"plan": "it_fresher", "months": 6}))
+    assert alice.post("/api/billing/checkout", json={"plan": "non_it_fresher"}, headers=csrf_headers(alice)).status_code == 200
+    assert plan_of(alice) == "non_it_fresher"
     grant = db.scalar(select(Subscription).where(Subscription.provider == "admin"))
     db.refresh(grant)
     assert grant.status == SubscriptionStatus.CANCELLED
@@ -412,11 +434,11 @@ def test_companies_from_searches_and_jobs(admin, alice, db):
 
 
 def test_subscriptions_list(admin, alice):
-    data(send(admin, "POST", f"/users/{alice.user.id}/grant-plan", {"plan": "pro", "months": 1}))
+    data(send(admin, "POST", f"/users/{alice.user.id}/grant-plan", {"plan": "non_it_fresher", "months": 1}))
     subs = data(get(admin, "/subscriptions"))["items"]
-    assert subs[0]["user_email"] == "alice@example.com" and subs[0]["plan"]["code"] == "pro"
+    assert subs[0]["user_email"] == "alice@example.com" and subs[0]["plan"]["code"] == "non_it_fresher"
     assert data(get(admin, "/subscriptions", status="cancelled"))["total"] == 0
-    assert data(get(admin, "/subscriptions", plan="starter"))["total"] == 0
+    assert data(get(admin, "/subscriptions", plan="it_fresher"))["total"] == 0
 
 
 def test_workers_never_fail_when_redis_is_down(admin, alice, db, monkeypatch):
@@ -526,38 +548,46 @@ def test_admin_verifies_or_resends_verification(admin, app, outbox, db):
 
 # ----------------------------------------------------------------------------- plans
 def plan_body(**kw):
-    return {"name": "Starter", "price_cents": 49900, "applications_per_month": 100, "mock_interviews_per_month": 10,
+    return {"name": "IT Fresher", "price_cents": 1_000_000, "applications_per_month": 999_999,
+            "mock_interviews_per_month": 999_999, "resumes_per_month": 999_999,
             "is_active": True, "sort_order": 1, **kw}
 
 
 def test_plans_list_includes_limits_and_subscribers(admin):
+    from backend.app.core.plans import (
+        APPLICATIONS_UNLIMITED, ADVANCE_PERCENT, GST_PERCENT, LIVE_INTERVIEWS_UNLIMITED,
+        MOCK_INTERVIEWS_UNLIMITED, RESUMES_UNLIMITED,
+    )
     plans = data(get(admin, "/plans"))["plans"]
-    assert [p["code"] for p in plans] == ["free", "starter", "pro", "premium", "unlimited", "campus", "campus_pro"]
-    starter = plans[1]
-    assert starter["kind"] == "personal"
-    assert starter["limits"] == {
-        "applications_per_month": 100,
-        "mock_interviews_per_month": 10,
-        "resumes": 20,
-        "resumes_unlimited": False,
-    } and starter["subscribers"] == 0
-    assert plans[4]["limits"]["resumes_unlimited"] is True
-    campus = next(p for p in plans if p["code"] == "campus")
-    assert campus["kind"] == "institute" and campus["limits"]["seats"] == 10
+    codes = [p["code"] for p in plans if p["is_active"]]
+    assert codes[:2] == ["free", "unlimited"]
+    assert {"non_it_fresher", "it_fresher", "it_above_5", "campus_it_fresher", "campus_it_above_5"} <= set(codes)
+    sold = next(p for p in plans if p["code"] == "it_fresher")
+    assert sold["kind"] == "personal"
+    assert sold["limits"]["applications_per_month"] == APPLICATIONS_UNLIMITED
+    assert sold["limits"]["applications_unlimited"] is True
+    assert sold["limits"]["resumes_unlimited"] is True
+    assert sold["limits"]["live_interviews_unlimited"] is True
+    assert sold["limits"]["gst_percent"] == GST_PERCENT
+    assert sold["limits"]["advance_percent"] == ADVANCE_PERCENT
+    assert sold["subscribers"] == 0
+    campus = next(p for p in plans if p["code"] == "campus_it_fresher")
+    assert campus["kind"] == "institute" and campus["limits"]["seats"] == 1
+    assert campus["limits"]["mock_interviews_per_month"] == MOCK_INTERVIEWS_UNLIMITED
+    assert campus["limits"]["resumes"] == RESUMES_UNLIMITED
+    assert campus["limits"]["live_interviews"] == LIVE_INTERVIEWS_UNLIMITED
 
 
 def test_editing_an_institute_plan_updates_seats(admin):
-    out = data(send(admin, "PUT", "/plans/campus", {
-        "name": "Campus", "price_cents": 49900, "applications_per_month": 100, "mock_interviews_per_month": 10,
+    out = data(send(admin, "PUT", "/plans/campus_it_fresher", {
+        "name": "IT Fresher", "price_cents": 1_000_000, "applications_per_month": 999_999,
+        "mock_interviews_per_month": 999_999, "resumes_per_month": 999_999,
         "seats": 25, "is_active": True, "sort_order": 5,
     }))
-    assert out["kind"] == "institute" and out["limits"] == {
-        "applications_per_month": 100,
-        "mock_interviews_per_month": 10,
-        "resumes": 20,
-        "resumes_unlimited": False,
-        "seats": 25,
-    }
+    assert out["kind"] == "institute"
+    assert out["limits"]["seats"] == 25
+    assert out["limits"]["applications_unlimited"] is True
+    assert out["limits"]["gst_percent"] == 18
 
 
 def test_editing_a_plan_changes_limits_for_everyone_on_it(admin, alice, db):
@@ -569,29 +599,30 @@ def test_editing_a_plan_changes_limits_for_everyone_on_it(admin, alice, db):
     usage = alice.get("/api/usage").json()["data"]
     assert usage["applications"]["limit"] == 25
     assert usage["resumes"] == {"used": 0, "limit": 7, "remaining": 7, "unlimited": False}
-    public = {p["code"]: p for p in alice.get("/api/plans").json()["data"]["plans"]}
-    assert public["free"]["limits"]["applications_per_month"] == 25
-    assert public["free"]["limits"]["resumes"] == 7
+    # Free is an internal entitlement, not listed on the public pricing page.
+    public_codes = {p["code"] for p in alice.get("/api/plans").json()["data"]["plans"]}
+    assert "free" not in public_codes
     action = db.scalar(select(AdminAction).where(AdminAction.action == "plan.update"))
     assert action.target == "plan:free"
     assert action.details["limits"][1]["applications_per_month"] == 25
 
 
 def test_hiding_a_plan_stops_new_purchases(admin, alice):
-    data(send(admin, "PUT", "/plans/premium", plan_body(name="Premium", price_cents=199900, is_active=False)))
-    assert "premium" not in [p["code"] for p in alice.get("/api/plans").json()["data"]["plans"]]
-    resp = alice.post("/api/billing/checkout", json={"plan": "premium"}, headers=csrf_headers(alice))
+    data(send(admin, "PUT", "/plans/it_above_5", plan_body(name="IT Above 5 Years EXP", price_cents=20_000_000, is_active=False)))
+    assert "it_above_5" not in [p["code"] for p in alice.get("/api/plans").json()["data"]["plans"]]
+    resp = alice.post("/api/billing/checkout", json={"plan": "it_above_5"}, headers=csrf_headers(alice))
     assert resp.status_code == 404
+    assert resp.json()["error"]["code"] == "PLAN_NOT_FOUND"
 
 
 @pytest.mark.parametrize("code,body,error", [
     ("free", {"name": "Free", "price_cents": 100, "applications_per_month": 10, "mock_interviews_per_month": 3}, "INVALID_PRICE"),
     ("free", {"name": "Free", "price_cents": 0, "applications_per_month": 10, "mock_interviews_per_month": 3, "is_active": False},
      "CANNOT_DISABLE_FREE"),
-    ("starter", plan_body(price_cents=50), "INVALID_PRICE"),
+    ("it_fresher", plan_body(price_cents=50), "INVALID_PRICE"),
     ("gold", plan_body(), "PLAN_NOT_FOUND"),
-    ("starter", plan_body(applications_per_month=-1), "VALIDATION_ERROR"),
-    ("starter", plan_body(name=""), "VALIDATION_ERROR"),
+    ("it_fresher", plan_body(applications_per_month=-1), "VALIDATION_ERROR"),
+    ("it_fresher", plan_body(name=""), "VALIDATION_ERROR"),
 ])
 def test_plan_validation(admin, code, body, error):
     resp = send(admin, "PUT", f"/plans/{code}", body)
@@ -624,9 +655,9 @@ def test_price_change_creates_a_new_provider_plan(admin, app, db):
             return f"plan_new_{len(created)}"
 
     app.dependency_overrides[get_payment_provider] = lambda: Provider()
-    data(send(admin, "PUT", "/plans/starter", plan_body(name="Starter Plus")))
+    data(send(admin, "PUT", "/plans/it_fresher", plan_body(name="IT Fresher Plus")))
     assert created == [], "no new provider plan when the price is unchanged"
-    out = data(send(admin, "PUT", "/plans/starter", plan_body(price_cents=59900)))
-    assert created == [("starter", 59900)] and out["provider_plan_id"] == "plan_new_1"
+    out = data(send(admin, "PUT", "/plans/it_fresher", plan_body(price_cents=59900)))
+    assert created == [("it_fresher", 59900)] and out["provider_plan_id"] == "plan_new_1"
     db.expire_all()
-    assert db.scalar(select(Plan).where(Plan.code == "starter")).price_cents == 59900
+    assert db.scalar(select(Plan).where(Plan.code == "it_fresher")).price_cents == 59900

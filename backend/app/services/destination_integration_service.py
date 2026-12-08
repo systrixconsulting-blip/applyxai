@@ -120,14 +120,35 @@ def approve_destination(db: Session, actor: User, destination_id) -> Application
     row.review_due_at = utcnow() + timedelta(days=90)
     if row.integration_method == "local_mock" and row.host == MOCK_HOST:
         row.enabled = True
+        row.automation_allowed = False
+        row.mock_only = True
         row.operations = "validate_destination,prepare_application"
         row.data_categories = row.data_categories or "job_reference,resume_reference"
+        note = "Approved for the local mock destination."
+    elif (
+        settings.DESTINATION_INTEGRATIONS_ENABLED
+        and row.integration_method == "authorized_browser"
+        and row.host not in BLOCKED_HOSTS
+    ):
+        row.enabled = True
+        row.automation_allowed = True
+        row.mock_only = False
+        row.operations = (
+            "validate_destination,validate_authorization,discover_capabilities,"
+            "get_required_fields,validate_candidate_data,prepare_application,submit_application"
+        )
+        row.data_categories = row.data_categories or "job_reference,resume_reference,candidate_contact"
+        note = "Approved for authorized browser submission."
     else:
         row.enabled = False
+        row.automation_allowed = False
+        note = "Approved for the recorded method. Live submission stays disabled."
     if not settings.DESTINATION_INTEGRATIONS_ENABLED and row.integration_method != "local_mock":
         row.enabled = False
+        row.automation_allowed = False
+        note = "Approved for the recorded method. Live submission stays disabled."
     db.flush()
-    _review(db, row, actor, "approved", "Approved for the recorded method. Live submission stays disabled.")
+    _review(db, row, actor, "approved", note)
     return row
 
 
@@ -236,6 +257,7 @@ def public_destination(row: ApplicationDestination) -> dict:
         "rate_limit_per_minute": row.rate_limit_per_minute,
         "enabled": row.enabled,
         "mock_only": row.mock_only,
+        "automation_allowed": bool(row.automation_allowed),
         "review_due_at": row.review_due_at.isoformat() if row.review_due_at else None,
         "last_validated_at": row.last_validated_at.isoformat() if row.last_validated_at else None,
         "suspension": row.permission_status == "suspended",

@@ -80,6 +80,30 @@ def is_placeholder_cover(text: str) -> bool:
     return len(compact) < 40
 
 
+def ask_extract_skills(job_description: str) -> dict | str:
+    """JD skills via platform AI. Returns skill dict, error string, or empty dict when unavailable."""
+    if not (_API_BASE and _AGENT_TOKEN and _RUN_ID):
+        return {}
+    headers = {"Authorization": f"Bearer {_AGENT_TOKEN}", "Content-Type": "application/json"}
+    body = {"job_description": (job_description or "")[:12000]}
+    try:
+        resp = requests.post(
+            f"{_API_BASE}/api/agent/runs/{_RUN_ID}/ai/extract-skills",
+            json=body,
+            headers=headers,
+            timeout=90,
+        )
+        data = resp.json()
+        if resp.status_code == 200 and isinstance(data, dict) and data.get("success"):
+            skills = (data.get("data") or {}).get("skills") or {}
+            return skills if isinstance(skills, dict) else {}
+        log.warning("Extract-skills API returned %s: %s", resp.status_code, (resp.text or "")[:240])
+        return f"Error extracting skills ({resp.status_code})"
+    except (requests.RequestException, ValueError, TypeError) as exc:
+        log.warning("Extract-skills request failed: %s", exc)
+        return "Error extracting skills"
+
+
 def ask_cover_letter(
     *,
     job_description: str | None = None,

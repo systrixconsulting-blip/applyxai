@@ -93,9 +93,53 @@ def post_user_message(db: Session, user: User, body: str) -> dict:
         raise AppError("VALIDATION_ERROR", "Write a message first.", 422)
     if len(text) > 4000:
         raise AppError("VALIDATION_ERROR", "Message is too long.", 422)
+
+    # If an auto-signup job is waiting for SMS OTP and the message is digits, consume it.
+    signup_meta = _try_consume_signup_sms_otp(db, user, text)
+
     thread = ensure_thread(db, user.id)
-    msg = _add_message(db, thread, sender="user", kind="text", body=text)
+    msg = _add_message(
+        db, thread, sender="user", kind="text", body=text,
+        meta=signup_meta or None,
+    )
+    from backend.app.services.notification_service import notify
+
+    name = _person_name(user)
+    for agent in assigned_agents(db, user.id):
+        notify(db, agent.id, "support_message", f"{name} sent a message", text[:140], f"/internal/candidates/{user.id}?tab=chat")
     return {"thread": thread_out(db, thread, user), "message": message_out(msg)}
+
+
+def _try_consume_signup_sms_otp(db: Session, user: User, text: str) -> dict | None:
+    """When the candidate replies with OTP digits, resume the waiting signup job."""
+    import re
+
+    digits = "".join(ch for ch in text if ch.isdigit())
+    # Only treat short numeric replies as OTPs (avoid eating normal chat).
+    if not re.fullmatch(r"\s*\d{4,8}\s*", text) or len(digits) < 4:
+        return None
+    from backend.app.models import JobSiteSignupJob
+    from backend.app.services import job_signup_service
+
+    job = db.scalar(
+        select(JobSiteSignupJob).where(
+            JobSiteSignupJob.candidate_user_id == user.id,
+            JobSiteSignupJob.status == "waiting_sms_otp",
+        ).order_by(JobSiteSignupJob.created_at.desc())
+    )
+    if job is None:
+        return None
+    try:
+        updated = job_signup_service.resume_with_sms_otp(db, user, job_id=job.id, code=digits)
+        return {
+            "signup_otp_reply": {
+                "job_id": str(job.id),
+                "site_key": job.site_key,
+                "status": updated.status,
+            }
+        }
+    except AppError:
+        return None
 
 
 def post_admin_message(db: Session, thread_id: uuid.UUID, body: str) -> dict:
@@ -112,6 +156,105 @@ def post_admin_message(db: Session, thread_id: uuid.UUID, body: str) -> dict:
 def list_threads(db: Session) -> list[dict]:
     rows = db.scalars(select(SupportThread).order_by(SupportThread.last_message_at.desc())).all()
     return [thread_out(db, t) for t in rows]
+
+
+# ----------------------------------------------------------------------------- assigned agent chat
+# An assigned Internal Agent shares the candidate's support thread, but only sees plain text.
+# Payment links and live-interview tokens stay between the candidate and the admin team.
+AGENT_VISIBLE_KINDS = {"text"}
+
+
+def _person_name(user: User | None, fallback: str = "") -> str:
+    if user is None:
+        return fallback
+    return f"{user.first_name} {user.last_name}".strip() or fallback or user.email.split("@")[0]
+
+
+def assigned_agents(db: Session, candidate_id: uuid.UUID) -> list[User]:
+    """Active, unexpired staff assigned to this candidate. Used to name the agent in the candidate's chat."""
+    from backend.app.models import StaffCandidateAssignment, StaffAssignmentStatus
+    from backend.app.services import staff_service
+
+    now = _now()
+    rows = db.scalars(select(StaffCandidateAssignment).where(
+        StaffCandidateAssignment.candidate_user_id == candidate_id,
+        StaffCandidateAssignment.status == StaffAssignmentStatus.ACTIVE,
+    ).order_by(StaffCandidateAssignment.created_at)).all()
+    agents: list[User] = []
+    for row in rows:
+        if row.valid_until is not None and row.valid_until < now:
+            continue
+        if staff_service.active_membership(db, row.staff_user_id) is None:
+            continue
+        user = db.get(User, row.staff_user_id)
+        if user is not None and user.is_active and user not in agents:
+            agents.append(user)
+    return agents
+
+
+def agent_names(db: Session, candidate_id: uuid.UUID) -> list[dict]:
+    return [{"name": _person_name(a, "Your agent")} for a in assigned_agents(db, candidate_id)]
+
+
+def _last_text(db: Session, thread: SupportThread) -> SupportMessage | None:
+    return db.scalar(
+        select(SupportMessage)
+        .where(SupportMessage.thread_id == thread.id, SupportMessage.kind.in_(AGENT_VISIBLE_KINDS))
+        .order_by(SupportMessage.created_at.desc()).limit(1)
+    )
+
+
+def agent_thread(db: Session, staff: User, candidate_id: uuid.UUID) -> dict:
+    from backend.app.services import staff_service
+
+    staff_service.assert_candidate_assignment(db, staff.id, candidate_id)
+    thread = ensure_thread(db, candidate_id)
+    messages = [m for m in messages_for(db, thread) if m["kind"] in AGENT_VISIBLE_KINDS]
+    return {"thread": thread_out(db, thread), "messages": messages, "me": str(staff.id)}
+
+
+def post_agent_message(db: Session, staff: User, candidate_id: uuid.UUID, body: str, extra_meta: dict | None = None) -> dict:
+    from backend.app.services import staff_service
+    from backend.app.services.notification_service import notify
+
+    staff_service.assert_candidate_assignment(db, staff.id, candidate_id)
+    text = body.strip()
+    if not text:
+        raise AppError("VALIDATION_ERROR", "Write a message first.", 422)
+    if len(text) > 4000:
+        raise AppError("VALIDATION_ERROR", "Message is too long.", 422)
+    thread = ensure_thread(db, candidate_id)
+    name = _person_name(staff, "Your agent")
+    msg = _add_message(
+        db, thread, sender="agent", kind="text", body=text,
+        meta={**(extra_meta or {}), "staff_user_id": str(staff.id), "staff_name": name},
+    )
+    notify(db, candidate_id, "support_message", f"{name} sent you a message", text[:140], "/app/support")
+    return {"message": message_out(msg)}
+
+
+def agent_inbox(db: Session, staff: User) -> list[dict]:
+    """One row per assigned candidate: the latest plain-text message and whether the candidate is waiting."""
+    from backend.app.services import staff_service
+
+    items = []
+    for row in staff_service.list_assigned_candidates(db, staff.id):
+        candidate = db.get(User, row.candidate_user_id)
+        if candidate is None:
+            continue
+        thread = db.scalar(select(SupportThread).where(SupportThread.user_id == candidate.id))
+        last = _last_text(db, thread) if thread is not None else None
+        items.append({
+            "candidate_id": str(candidate.id),
+            "email": candidate.email,
+            "name": _person_name(candidate),
+            "last_message": last.body[:160] if last else "",
+            "last_sender": last.sender if last else "",
+            "last_message_at": last.created_at.isoformat() if last and last.created_at else None,
+            "awaiting_reply": bool(last and last.sender == "user"),
+        })
+    items.sort(key=lambda i: (not i["awaiting_reply"], -(datetime.fromisoformat(i["last_message_at"]).timestamp() if i["last_message_at"] else 0)))
+    return items
 
 
 def _new_code(db: Session) -> str:
@@ -165,48 +308,30 @@ def fulfill_order(db: Session, order_id: str) -> bool:
 
 
 def request_live_interview(db: Session, user: User, provider: PaymentProvider) -> dict:
+    """Live interviews are included in every plan — issue a free token (no payment)."""
+    _ = provider  # call-site still passes the payment provider
     offer = ps.get_live_interview(db)
-    if not offer["enabled"]:
+    if not offer.get("enabled", True):
         raise AppError("LIVE_INTERVIEW_DISABLED", "Live interview is not available right now.", 403)
-    if offer["price_cents"] < 100:
-        raise AppError("LIVE_INTERVIEW_DISABLED", "Live interview does not have a price yet.", 403)
     thread = ensure_thread(db, user.id)
     _add_message(
         db, thread, sender="user", kind="text",
-        body=f"I'd like a {offer['display_name']} token.",
+        body="I'd like to start a live interview (included in my plan).",
     )
     order = LiveInterviewOrder(
         user_id=user.id,
         thread_id=thread.id,
-        amount_cents=offer["price_cents"],
-        currency=offer["currency"],
-        provider=provider.name,
-        status="pending",
+        amount_cents=0,
+        currency=offer.get("currency") or "INR",
+        provider="included",
+        status="paid",
     )
     db.add(order)
     db.flush()
-    name = f"{user.first_name} {user.last_name}".strip() or user.email
-    try:
-        link = provider.create_payment_link(
-            amount_cents=offer["price_cents"],
-            currency=offer["currency"],
-            description=offer["display_name"],
-            customer_name=name,
-            customer_email=user.email,
-            order_id=str(order.id),
-        )
-    except PaymentError:
-        raise
-    order.provider_link_id = link.id
-    order.provider_link_url = link.url
-    if link.status == "paid" or provider.name == "null":
-        order.status = "paid"
-        token = issue_token(db, order)
-        _post_token(db, thread, token, offer)
-    else:
-        _add_message(
-            db, thread, sender="system", kind="payment_link",
-            body=f"Pay {_rupees(offer['price_cents'])} for one {offer['display_name']}: {link.url}",
-            meta={"url": link.url, "amount_cents": offer["price_cents"], "order_id": str(order.id)},
-        )
-    return {"thread": thread_out(db, thread, user), "messages": messages_for(db, thread)}
+    token = issue_token(db, order)
+    _add_message(
+        db, thread, sender="system", kind="token",
+        body="Live interview is included in your plan. Start anytime — no payment needed.",
+        meta={"token": token.code, "display_name": offer.get("display_name") or "Live interview", "included": True},
+    )
+    return {"thread": thread_out(db, thread, user), "messages": messages_for(db, thread), "token": token.code, "included": True}
