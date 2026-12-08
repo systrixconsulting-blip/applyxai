@@ -82,3 +82,22 @@ def test_production_allows_null_payments_when_monetization_off():
 
 def test_cookies_are_not_secure_in_development():
     assert Settings(_env_file=None).cookie_secure is False
+
+
+def test_app_version_defaults_to_repo_version_file(monkeypatch):
+    """Authoritative product version is repo-root VERSION; Settings must not hardcode 0.1.0."""
+    from backend.app.core.config import PROJECT_ROOT, _product_version_from_file
+
+    monkeypatch.delenv("APP_VERSION", raising=False)
+    file_version = (PROJECT_ROOT / "VERSION").read_text(encoding="utf-8").strip().splitlines()[0].strip()
+    assert file_version == "1.2.27"
+    assert _product_version_from_file() == file_version
+    s = Settings(_env_file=None)
+    assert s.APP_VERSION == file_version
+    assert s.AGENT_LATEST_VERSION == file_version
+
+
+def test_app_version_env_override_still_works(monkeypatch):
+    monkeypatch.setenv("APP_VERSION", "9.9.9-test")
+    s = Settings(_env_file=None)
+    assert s.APP_VERSION == "9.9.9-test"

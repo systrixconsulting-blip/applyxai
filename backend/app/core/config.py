@@ -14,14 +14,23 @@ _DEFAULT_DATABASE_URL = f"sqlite:///{(DEFAULT_STORAGE_DIR / 'applyxai.db').as_po
 DEV_WHATSAPP_BRIDGE_SECRET = "dev-whatsapp-bridge-local"
 
 
-def _agent_latest_version() -> str:
+def _product_version_from_file(*, fallback: str = "1.2.27") -> str:
+    """Authoritative product version is the repo-root ``VERSION`` file (first non-empty line).
+
+    Used for API/health ``APP_VERSION`` and desktop-agent download ``AGENT_LATEST_VERSION``.
+    Environment may still override either setting via pydantic-settings.
+    """
     try:
         text = (PROJECT_ROOT / "VERSION").read_text(encoding="utf-8").strip()
         if text:
             return text.splitlines()[0].strip()
     except OSError:
         pass
-    return "1.2.21"
+    return fallback
+
+
+def _agent_latest_version() -> str:
+    return _product_version_from_file(fallback="1.2.21")
 
 
 class Settings(BaseSettings):
@@ -80,8 +89,9 @@ class Settings(BaseSettings):
     JOB_DISCOVERY_ENABLED: bool = False
     # Destination registry + live ATS / board apply. Off by default (fail-closed).
     DESTINATION_INTEGRATIONS_ENABLED: bool = False
-    # Explicit break-glass for live external apply/signup/Playwright in non-test environments.
-    # Production refuses to start if live flags are on without this set true.
+    # Explicit break-glass for live external apply/signup/Playwright only.
+    # Does NOT authorize monetization/checkout (Form F + ENABLE_MONETIZATION_*).
+    # Production refuses to start if live career-automation flags are on without this set true.
     ALLOW_LIVE_EXTERNAL_ACTIONS: bool = False
     # Unattended job-board account creation (Playwright signup). Off by default.
     JOB_SIGNUP_AUTOMATION_ENABLED: bool = False
@@ -117,7 +127,8 @@ class Settings(BaseSettings):
     ENABLE_MONETIZATION_CHECKOUT_V2: bool = False
     # ApplyX Connect (internal channels + candidate threads) — default off.
     ENABLE_APPLYX_CONNECT: bool = False
-    APP_VERSION: str = "0.1.0"
+    # Default tracks repo-root VERSION (currently 1.2.27). Do not hardcode a divergent value.
+    APP_VERSION: str = _product_version_from_file()
 
     SECRET_KEY: str = ""
     JWT_SECRET: str = ""
@@ -327,12 +338,8 @@ class Settings(BaseSettings):
             problems.append("PLATFORM_ZONE cannot be a local-only name in production")
         if self.PAYMENT_DEV_INSTANT_CHECKOUT:
             problems.append("PAYMENT_DEV_INSTANT_CHECKOUT cannot be enabled in production")
-        if self.ENABLE_MONETIZATION_CHECKOUT_V2 and not self.ALLOW_LIVE_EXTERNAL_ACTIONS:
-            # Checkout remains Form-F gated; this blocks accidental env enablement without break-glass.
-            problems.append(
-                "ENABLE_MONETIZATION_CHECKOUT_V2 requires explicit ALLOW_LIVE_EXTERNAL_ACTIONS "
-                "(and signed Form F outside the config layer)"
-            )
+        # Monetization (Form F) is independent of career automation break-glass.
+        # ALLOW_LIVE_EXTERNAL_ACTIONS only gates live apply / signup / Playwright / destinations.
         live_flags = (
             self.DESTINATION_INTEGRATIONS_ENABLED
             or self.PLAYWRIGHT_RUNTIME_ENABLED

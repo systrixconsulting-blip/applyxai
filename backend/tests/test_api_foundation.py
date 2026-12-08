@@ -5,12 +5,19 @@ from pydantic import BaseModel
 
 
 def test_health_reports_ok_with_envelope(api):
+    from backend.app.core.config import PROJECT_ROOT, settings
+
     resp = api.get("/api/health")
     assert resp.status_code == 200
     body = resp.json()
     assert body["success"] is True
     assert body["data"]["status"] == "ok"
     assert body["data"]["app"] == "ApplyXAI"
+    file_version = (PROJECT_ROOT / "VERSION").read_text(encoding="utf-8").strip().splitlines()[0].strip()
+    assert body["data"]["version"] == settings.APP_VERSION
+    # When APP_VERSION is not overridden in the test env, health tracks the VERSION file.
+    if settings.APP_VERSION == file_version:
+        assert body["data"]["version"] == file_version
 
 
 def test_unknown_route_uses_error_envelope(api):

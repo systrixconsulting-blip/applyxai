@@ -55,8 +55,6 @@ def test_production_rejects_live_flags_without_break_glass():
         Settings(**PRODUCTION_OK, PLAYWRIGHT_RUNTIME_ENABLED=True)
     with pytest.raises(ValidationError, match="ALLOW_LIVE_EXTERNAL_ACTIONS"):
         Settings(**PRODUCTION_OK, JOB_SIGNUP_AUTOMATION_ENABLED=True)
-    with pytest.raises(ValidationError, match="ALLOW_LIVE_EXTERNAL_ACTIONS"):
-        Settings(**PRODUCTION_OK, ENABLE_MONETIZATION_CHECKOUT_V2=True)
 
 
 def test_production_allows_live_flags_with_break_glass():
@@ -68,6 +66,43 @@ def test_production_allows_live_flags_with_break_glass():
     )
     assert s.ALLOW_LIVE_EXTERNAL_ACTIONS is True
     assert s.DESTINATION_INTEGRATIONS_ENABLED is True
+
+
+def test_production_monetization_does_not_require_live_external_actions():
+    """Form F / checkout must not share the career-automation break-glass flag."""
+    s = Settings(
+        **PRODUCTION_OK,
+        ENABLE_MONETIZATION_CATALOGUE=True,
+        ENABLE_MONETIZATION_CHECKOUT_V2=True,
+        ALLOW_LIVE_EXTERNAL_ACTIONS=False,
+        DESTINATION_INTEGRATIONS_ENABLED=False,
+        PLAYWRIGHT_RUNTIME_ENABLED=False,
+        JOB_SIGNUP_AUTOMATION_ENABLED=False,
+    )
+    assert s.ENABLE_MONETIZATION_CHECKOUT_V2 is True
+    assert s.ALLOW_LIVE_EXTERNAL_ACTIONS is False
+
+
+def test_payment_enablement_does_not_authorize_live_submit_or_signup(monkeypatch):
+    """Regression: monetization-on config must leave destination/signup gates fail-closed."""
+    from backend.app.core import config as config_module
+
+    monkeypatch.setattr(config_module.settings, "ENABLE_MONETIZATION_CHECKOUT_V2", True)
+    monkeypatch.setattr(config_module.settings, "ENABLE_MONETIZATION_CATALOGUE", True)
+    monkeypatch.setattr(config_module.settings, "ALLOW_LIVE_EXTERNAL_ACTIONS", False)
+    monkeypatch.setattr(config_module.settings, "DESTINATION_INTEGRATIONS_ENABLED", False)
+    monkeypatch.setattr(config_module.settings, "PLAYWRIGHT_RUNTIME_ENABLED", False)
+    monkeypatch.setattr(config_module.settings, "JOB_SIGNUP_AUTOMATION_ENABLED", False)
+    with pytest.raises(AppError) as submit:
+        assert_destination_submit_allowed()
+    assert submit.value.code == "EXTERNAL_ACTION_DISABLED"
+    with pytest.raises(AppError) as signup:
+        assert_signup_automation_allowed()
+    assert signup.value.code == "EXTERNAL_ACTION_DISABLED"
+    with pytest.raises(AppError):
+        browser_pool_service.allowlist_check("https://www.linkedin.com/jobs/view/1")
+    with pytest.raises(AppError):
+        browser_pool_service.allowlist_check("https://www.naukri.com/job-listings")
 
 
 def test_submit_and_signup_gates_when_disabled(monkeypatch):

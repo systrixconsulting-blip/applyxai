@@ -1,6 +1,10 @@
 """
-Development-only provider: a checkout grants the plan at once, with no payment. The settings
-refuse PAYMENT_PROVIDER=null when APP_ENV=production.
+Null payment provider: no remote PSP.
+
+Allowed in production only while ENABLE_MONETIZATION_CATALOGUE and
+ENABLE_MONETIZATION_CHECKOUT_V2 are both false (Form F deferred).
+When either monetization flag is true, Settings validation requires razorpay|stripe + secrets.
+PAYMENT_DEV_INSTANT_CHECKOUT remains forbidden in production.
 """
 
 import secrets

@@ -14,9 +14,9 @@ Branch: socialapp
 | Frontend Vitest + build | PASS |
 | Isolation / fail-closed external actions | PASS |
 | AI workforce marketed as live | **REMOVED from landing** (out of scope) |
-| Monetization / live PSP | **DISABLED** pending Form F |
-| Live board submit | **DISABLED** fail-closed |
-| Forms A–F signatures | **OWNER ACTION REQUIRED** |
+| Monetization / live PSP | **DISABLED** pending Form F (independent of live-apply break-glass) |
+| Live board submit | **DISABLED** fail-closed (`ALLOW_LIVE_EXTERNAL_ACTIONS=false`) |
+| Forms A–F signatures | **OWNER ACTION REQUIRED** (DEFER still needs signature) |
 | Hosted load 250+ | Deferred (local baseline only) |
 
 ## What “production ready” means here
