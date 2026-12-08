@@ -15,7 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 logger = logging.getLogger("applyxai")
 
 from backend.app.api import (
-    admin, admin_catalogue, admin_finance, admin_ops, admin_domains, admin_job_sources, admin_outreach, admin_portals, admin_staff, agent, applications, application_executions, application_preparations, auth, automation, billing,
+    admin, admin_catalogue, admin_finance, admin_ops, admin_domains, admin_job_sources, admin_outreach, admin_portals, admin_staff, agent, ai_workforce, applications, application_executions, application_preparations, auth, automation, billing,
     browser_executions,
     candidate_gmail,
     catalogue,
@@ -147,6 +147,7 @@ def create_app() -> FastAPI:
     app.include_router(referrals.router, prefix="/api")
     app.include_router(site.router, prefix="/api")
     app.include_router(site.public_files)
+    app.include_router(ai_workforce.router, prefix="/api")
     return app
 
 

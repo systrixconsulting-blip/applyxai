@@ -46,6 +46,9 @@ def test_defaults_are_fail_closed():
     assert s.ENABLE_NAUKRI is False
     assert s.ENABLE_MONETIZATION_CHECKOUT_V2 is False
     assert s.PAYMENT_DEV_INSTANT_CHECKOUT is False
+    assert s.ENABLE_AI_WORKFORCE is False
+    assert s.AI_WORKFORCE_PORTAL_ACCOUNT_CREATION_ENABLED is False
+    assert s.AI_WORKFORCE_OUTBOUND_EMAIL_ENABLED is False
 
 
 def test_production_rejects_live_flags_without_break_glass():

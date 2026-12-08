@@ -77,6 +77,14 @@ from backend.app.models.monetization import (
 from backend.app.models.orders import FulfilmentJob, Order, OrderEvent, OrderItem
 from backend.app.models.finance_ledger import FinanceLedgerEntry
 from backend.app.models.connect import ConnectChannel, ConnectChannelMember, ConnectMessage
+from backend.app.models.ai_workforce import (
+    AiAuditEvent,
+    AiTask,
+    AiTaskAttempt,
+    AiTaskDependency,
+    AiWorker,
+    AiWorkflow,
+)
 
 __all__ = [
     "Base",
@@ -114,4 +122,5 @@ __all__ = [
     "Order", "OrderItem", "OrderEvent", "FulfilmentJob",
     "FinanceLedgerEntry",
     "ConnectChannel", "ConnectChannelMember", "ConnectMessage",
+    "AiWorker", "AiWorkflow", "AiTask", "AiTaskDependency", "AiTaskAttempt", "AiAuditEvent",
 ]

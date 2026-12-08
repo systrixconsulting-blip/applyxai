@@ -5,7 +5,7 @@
 **VERSION:** `1.2.27` (no bump)  
 **Alembic head:** `0074`  
 **Parent HEAD before freeze:** `0db18ad722ce5f3d5caa1d1aeab405b7f2294911`  
-**Freeze commit:** _filled after commit_  
+**Freeze commit:** `df855b2db4f288c1e7dc0bdbb07db499ec87b785`  
 **Remote push:** **NOT AUTHORIZED** (MP-S5 D6 deferred)
 
 ## Scope of this freeze commit

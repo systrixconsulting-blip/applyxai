@@ -95,6 +95,16 @@ class Settings(BaseSettings):
     ALLOW_LIVE_EXTERNAL_ACTIONS: bool = False
     # Unattended job-board account creation (Playwright signup). Off by default.
     JOB_SIGNUP_AUTOMATION_ENABLED: bool = False
+    # MP-S5 hybrid AI workforce (registry + mock orchestration). Off by default.
+    # Enabling workforce must NEVER implicitly enable live signup, submit, email, or payments.
+    ENABLE_AI_WORKFORCE: bool = False
+    AI_WORKFORCE_SCHEDULES_ENABLED: bool = False
+    AI_WORKFORCE_LIVE_PROVIDER_ENABLED: bool = False
+    AI_WORKFORCE_PORTAL_ACCOUNT_CREATION_ENABLED: bool = False
+    AI_WORKFORCE_EMAIL_ACCESS_ENABLED: bool = False
+    AI_WORKFORCE_OUTBOUND_EMAIL_ENABLED: bool = False
+    # Soft monthly USD budget ceiling for workforce AI calls (0 = refuse paid spend until configured).
+    AI_WORKFORCE_BUDGET_USD_MONTHLY: float = 0.0
     JOB_DISCOVERY_CONCURRENCY: int = 1
     # Learned job ranker (learned-1). Falls back to baseline/brief when model file is missing.
     JOB_RANKER_ENABLED: bool = True
