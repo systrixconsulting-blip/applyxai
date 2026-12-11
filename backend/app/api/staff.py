@@ -186,17 +186,23 @@ def run_candidate_search(
     return ok(job_brief_service.run_search(db, user, candidate_id))
 
 
-@router.post("/candidates/{candidate_id}/brief/approve-and-run", summary="Approve the candidate brief and search all enabled admin job sources")
+@router.post("/candidates/{candidate_id}/brief/approve-and-run", summary="Approve the candidate brief and match the jobs catalogue")
 def approve_and_run_candidate_search(
     candidate_id: uuid.UUID,
     background: BackgroundTasks,
     ctx: tuple[User, StaffMember] = Depends(_READ),
     db: Session = Depends(get_db),
     limiter: RateLimiter = Depends(get_rate_limiter),
+    scrape_boards: bool = Query(False, description="Force live board scrape; default matches catalogue only"),
 ):
+    """By default matches the shared listings catalogue. Pass scrape_boards=true to force a live board fan-out."""
     user, _member = ctx
     limiter.hit("30/hour", "agent-brief-search", str(user.id))
-    return ok(job_brief_service.approve_and_run(db, user, candidate_id, background=background))
+    return ok(
+        job_brief_service.approve_and_run(
+            db, user, candidate_id, background=background, scrape_boards=scrape_boards,
+        )
+    )
 
 
 @router.get("/candidates/{candidate_id}/logins", summary="Which job-site logins an assigned candidate has added")

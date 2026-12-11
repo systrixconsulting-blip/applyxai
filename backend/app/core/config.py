@@ -134,6 +134,11 @@ class Settings(BaseSettings):
     JOB_DISCOVERY_TIER_HOT_HOURS: int = 3
     JOB_DISCOVERY_TIER_NORMAL_HOURS: int = 24
     JOB_DISCOVERY_TIER_QUIET_HOURS: int = 168
+    # Default query/location when a browser_search source has no settings.default_query.
+    JOB_DISCOVERY_BOARD_DEFAULT_QUERY: str = "software engineer"
+    JOB_DISCOVERY_BOARD_DEFAULT_LOCATION: str = "India"
+    # Max browser_search sources scraped per discover-jobs tick (subset of batch).
+    JOB_DISCOVERY_BOARD_BATCH_SIZE: int = 10
     # Learned job ranker (learned-1). Falls back to baseline/brief when model file is missing.
     JOB_RANKER_ENABLED: bool = True
     JOB_RANKER_MODEL_PATH: str = "storage/models/job_ranker_v1"

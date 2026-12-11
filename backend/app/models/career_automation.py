@@ -20,7 +20,7 @@ class CareerWorkflow(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         ForeignKey("job_briefs.id", ondelete="SET NULL"), nullable=True,
     )
     status: Mapped[str] = mapped_column(String(32), default="queued", index=True)
-    daily_cap: Mapped[int] = mapped_column(Integer, default=20)
+    daily_cap: Mapped[int] = mapped_column(Integer, default=100)
     applied_count: Mapped[int] = mapped_column(Integer, default=0)
     paused: Mapped[bool] = mapped_column(Boolean, default=False)
     started_by_user_id: Mapped[uuid.UUID | None] = mapped_column(

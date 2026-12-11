@@ -17,7 +17,7 @@ function brief(over: Partial<JobBrief> = {}): JobBrief {
     experience_levels: [], industries: [], companies_include: [], companies_exclude: [], sources: ["catalogue"],
     experience_min: null, experience_max: null, salary_min: null, salary_max: null, salary_currency: "INR",
     notice_period_days: 30, description: "", auto_apply_enabled: false, auto_apply_active: false, min_score: 75,
-    daily_cap: 5, consented_at: null, consent_revoked_at: null, agent_paused: false, submitted_at: null,
+    daily_cap: 100, consented_at: null, consent_revoked_at: null, agent_paused: false, submitted_at: null,
     verified_at: null, verified: false, review_note: "", last_search_at: null, missing: [], history: [], ...over,
   };
 }
@@ -206,7 +206,7 @@ describe("job search setup", () => {
     const save = await screen.findByRole("button", { name: "Save preferences" });
     await userEvent.click(save);
     await vi.waitFor(() => expect(calls.find((c) => c.key === "PUT /api/job-brief/auto-apply")?.body).toMatchObject({
-      enabled: true, consent: STATEMENT, min_score: 75,
+      enabled: true, consent: STATEMENT, min_score: 75, daily_cap: 100,
     }));
     expect(await screen.findByRole("button", { name: "Pause auto-prepare" })).toBeInTheDocument();
   });

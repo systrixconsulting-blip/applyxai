@@ -97,7 +97,7 @@ class AutoApplyIn(BaseModel):
     enabled: bool
     consent: str = Field(default="", max_length=1000)
     min_score: int = Field(default=75, ge=50, le=100)
-    daily_cap: int = Field(default=5, ge=1, le=25)
+    daily_cap: int = Field(default=100, ge=1, le=100)
 
 
 class BriefReviewIn(BaseModel):

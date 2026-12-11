@@ -1882,10 +1882,56 @@ def _telegram_listings(db: Session, source: JobSource, now: datetime, *, force: 
     return [listing for _, listing in pairs]
 
 
+def _board_query_for(source: JobSource) -> tuple[str, str]:
+    """Source settings override global discovery defaults (never a per-candidate brief)."""
+    cfg = source.settings or {}
+    query = str(cfg.get("default_query") or getattr(settings, "JOB_DISCOVERY_BOARD_DEFAULT_QUERY", "") or "").strip()
+    location = str(
+        cfg.get("default_location") or getattr(settings, "JOB_DISCOVERY_BOARD_DEFAULT_LOCATION", "") or ""
+    ).strip()
+    return query, location
+
+
+def _browser_search_listings(db: Session, source: JobSource, fetcher, now: datetime, *, force: bool = False) -> list[dict]:
+    """Interval scrape for one approved browser_search board into catalogue-shaped listings."""
+    from backend.app.services import board_scraper_service
+
+    _assert_source_collectible(source, now, db, force=force)
+    if source.access_method != "browser_search":
+        raise SourceFailure("unsupported", "no adapter for this access method")
+    query, location = _board_query_for(source)
+    if source.key == "facebook-jobs":
+        db.commit()
+        listings, err = board_scraper_service.search_facebook_jobs(db, query=query, location=location)
+        if err and not listings:
+            raise SourceFailure("fetch_failed", err[:200] or "facebook search failed")
+        return listings
+
+    search_url = build_search_url(source.key, query=query, location=location)
+    if not search_url:
+        search_url = str((source.settings or {}).get("search_url") or source.authorized_url or "").strip()
+    if not search_url:
+        raise SourceFailure("unsupported", "missing search url for browser_search source")
+    db.commit()
+    listings, err = board_scraper_service.scrape_board(
+        source.key,
+        search_url,
+        location=location,
+        fetcher=fetcher,
+    )
+    if err and not listings:
+        category = "blocked" if "blocked" in err.lower() or "login" in err.lower() else "fetch_failed"
+        raise SourceFailure(category, err[:200])
+    return listings
+
+
 def _listings_for(db: Session, source: JobSource, fetcher, now: datetime, *, force: bool = False) -> list[dict]:
-    if source.access_method == "telegram_channel":
+    method = str(source.access_method or "").strip().lower()
+    if method == "telegram_channel":
         db.commit()
         return _telegram_listings(db, source, now, force=force)
+    if method == "browser_search":
+        return _browser_search_listings(db, source, fetcher, now, force=force)
     url = _feed_url_for(source, now, db, force=force)
     # Commit rate-limit / lease writes before the HTTP fetch so SQLite is not locked for seconds.
     db.commit()
@@ -1957,9 +2003,12 @@ def run_source(
         settings_clean = dict(source.settings or {})
         settings_clean.pop("_pending_telegram_post_ids", None)
         source.settings = settings_clean
+    allow_boards = str(source.access_method or "").strip().lower() == "browser_search"
     for idx, raw in enumerate(listings):
         try:
-            outcome, created_company = ingest_listing(db, source, raw, now, return_company_created=True)
+            outcome, created_company = ingest_listing(
+                db, source, raw, now, allow_board_hosts=allow_boards, return_company_created=True,
+            )
         except SourceFailure:
             run.jobs_rejected += 1
             outcome = "rejected"
@@ -2022,7 +2071,12 @@ def scheduled_discover(db: Session, fetcher=None) -> int:
     # Bucket idempotency to the discovery tick window so re-entry within the same minute is a no-op per source.
     tick = now.strftime("%Y%m%d%H%M")
     started = 0
+    board_limit = max(0, int(getattr(settings, "JOB_DISCOVERY_BOARD_BATCH_SIZE", 10) or 10))
+    boards_started = 0
     for source in due_sources(db, now=now):
+        is_board = str(source.access_method or "").strip().lower() == "browser_search"
+        if is_board and boards_started >= board_limit:
+            continue
         try:
             run_source(
                 db,
@@ -2032,6 +2086,8 @@ def scheduled_discover(db: Session, fetcher=None) -> int:
                 now=now,
             )
             started += 1
+            if is_board:
+                boards_started += 1
         except AppError as exc:
             if getattr(exc, "status_code", None) == 409:
                 continue

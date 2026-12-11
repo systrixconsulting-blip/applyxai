@@ -20,8 +20,10 @@ from sqlalchemy.orm.attributes import flag_modified
 from backend.app.core.config import settings
 from backend.app.core.errors import AppError
 from backend.app.models import (
-    ApplicationPreparation, CandidateJobDismissal, EmployerPortal, Job, JobBrief, JobMatch, JobSearchRun, JobSource, SearchConfig, User, UserProfile,
+    Application, ApplicationPreparation, CandidateJobDismissal, CandidateOffer, EmployerPortal, Job, JobBrief,
+    JobMatch, JobSearchRun, JobSource, SearchConfig, User, UserProfile,
 )
+from backend.app.models.enums import ApplicationStatus
 from backend.app.schemas.job_brief import JobBriefIn
 from backend.app.services import (
     company_names, job_match, job_verification_service, master_profile_service, preferences_service, support_service,
@@ -422,8 +424,8 @@ def set_auto_apply(db: Session, user: User, *, enabled: bool, consent: str, min_
         brief.consented_at = _now()
         brief.consent_revoked_at = None
         brief.min_score = min_score
-        brief.daily_cap = daily_cap  # saved for compatibility; searching no longer enforces a daily limit
-        _history(brief, "consent_granted", "candidate", f"Minimum score {min_score}.")
+        brief.daily_cap = max(1, min(int(daily_cap), 100))
+        _history(brief, "consent_granted", "candidate", f"Minimum score {min_score}; daily apply cap {brief.daily_cap}.")
     else:
         if brief.auto_apply_enabled:
             brief.consent_revoked_at = _now()
@@ -431,6 +433,71 @@ def set_auto_apply(db: Session, user: User, *, enabled: bool, consent: str, min_
         brief.auto_apply_enabled = False
     db.commit()
     return journey(db, user)
+
+
+HIRED_OFFER_STATUSES = frozenset({"accepted", "joined"})
+
+
+def candidate_hired(db: Session, user_id: uuid.UUID) -> bool:
+    """True when staff recorded an accepted/joined offer — daily automation should stop."""
+    row = db.scalar(
+        select(CandidateOffer.id).where(
+            CandidateOffer.user_id == user_id,
+            CandidateOffer.status.in_(tuple(HIRED_OFFER_STATUSES)),
+        ).limit(1)
+    )
+    return row is not None
+
+
+def applications_today(db: Session, user_id: uuid.UUID, *, now: datetime | None = None) -> int:
+    """Count applications marked applied for this candidate on the current UTC day."""
+    from sqlalchemy import and_
+
+    now = now or _now()
+    start = datetime(now.year, now.month, now.day, tzinfo=timezone.utc)
+    return int(
+        db.scalar(
+            select(func.count()).select_from(Application).where(
+                Application.user_id == user_id,
+                Application.status == ApplicationStatus.APPLIED,
+                or_(
+                    Application.applied_at >= start,
+                    and_(Application.applied_at.is_(None), Application.updated_at >= start),
+                ),
+            )
+        )
+        or 0
+    )
+
+
+def stop_automation_for_hire(db: Session, brief: JobBrief, *, staff_id: uuid.UUID | None = None) -> None:
+    """Pause agent automation once and notify when the candidate has accepted an offer."""
+    if any(h.get("event") == "hired_stop" and h.get("version") == brief.version for h in (brief.history or [])):
+        return
+    brief.agent_paused = True
+    _history(brief, "hired_stop", "system", "Stopped daily search/apply — offer accepted.")
+    notify_id = staff_id or brief.verified_by_user_id
+    if notify_id is not None:
+        user = db.get(User, brief.user_id)
+        who = (user.email if user is not None else "") or "candidate"
+        notify(
+            db, notify_id, "job_search_failed", "Candidate hired — automation stopped",
+            f"{who}: an accepted offer was recorded, so daily search and apply stopped.",
+            f"/internal/candidates/{brief.user_id}",
+        )
+    try:
+        from backend.app.services import career_automation_service
+
+        wf = career_automation_service.active_workflow(db, brief.user_id)
+        if wf is not None:
+            wf.paused = True
+            wf.status = "done"
+            wf.last_error = "Stopped: offer accepted"
+            meta = dict(wf.meta or {})
+            meta["stopped_reason"] = "hired"
+            wf.meta = meta
+    except Exception:
+        logger.exception("could not stop career workflow for hire user=%s", brief.user_id)
 
 
 SUGGEST_LISTS = (
@@ -1416,12 +1483,20 @@ def _execute_search_run(
         else:
             notes.append("Matches were scored and saved.")
     else:
+        daily_cap = max(1, min(int(brief.daily_cap or 100), 100))
+        applied_today = applications_today(db, user.id)
+        remaining_today = max(0, daily_cap - applied_today)
+        if remaining_today <= 0:
+            notes.append(f"Daily apply cap of {daily_cap} already reached; matches were scored only.")
         for job, scored in scored_jobs:
             entry = {
                 "job_id": str(job.id), "title": job.title, "company": company_names.employer_or_blank(job.company, boards), "score": scored["score"],
                 "outcome": "matched", "reason": "", "preparation_id": None,
             }
-            if scored["confidence"] != "compared":
+            if remaining_today <= 0:
+                entry.update(outcome="skipped", reason=f"Daily apply cap of {daily_cap} reached.")
+                counts["skipped"] += 1
+            elif scored["confidence"] != "compared":
                 entry.update(outcome="skipped", reason="Not enough job details to prepare with confidence.")
                 counts["skipped"] += 1
             elif scored.get("brief_match_score", scored["score"]) < job_verification_service.AUTO_APPLY_MIN_SCORE:
@@ -1448,8 +1523,11 @@ def _execute_search_run(
                 if outcome == "applied":
                     counts["applied"] += 1
                     counts["prepared"] += 1
-                elif outcome in {"prepared", "needs_input"}:
+                    remaining_today -= 1
+                elif outcome in {"prepared", "needs_input", "mailed"}:
                     counts["prepared"] += 1
+                    # Each package consumes a daily slot (resume build → apply budget).
+                    remaining_today -= 1
                 elif outcome != "already_in_progress":
                     counts["skipped"] += 1
             results.append(entry)
@@ -1527,7 +1605,7 @@ def _background_search_worker(run_id: uuid.UUID, staff_id: uuid.UUID, candidate_
             staff_id=staff_id,
             candidate_id=candidate_id,
             brief_id=brief_id,
-            scrape_boards=True,
+            scrape_boards=False,
         )
     except Exception as exc:
         db.rollback()
@@ -1563,10 +1641,10 @@ def approve_and_run(
     candidate_id: uuid.UUID,
     *,
     background=None,
-    scrape_boards: bool = True,
+    scrape_boards: bool = False,
     board_fetcher=None,
 ) -> dict:
-    """One-click Internal Agent action: verify the candidate's brief and search all enabled admin job sources."""
+    """Verify brief and match the shared jobs catalogue (boards fill via interval discovery)."""
     from backend.app.services import job_discovery
 
     assert_candidate_assignment(db, staff.id, candidate_id)
@@ -1673,19 +1751,19 @@ def _consecutive_failures(db: Session, user_id: uuid.UUID, limit: int) -> int:
     return count
 
 
-def run_scheduled_searches(db: Session, *, now: datetime | None = None, scrape_boards: bool = True, board_fetcher=None) -> dict:
-    """Recurring search for verified briefs, run from the worker's beat schedule.
+def run_scheduled_searches(db: Session, *, now: datetime | None = None, scrape_boards: bool = False, board_fetcher=None) -> dict:
+    """Recurring catalogue match for verified briefs (listings refreshed by interval discovery).
 
     A brief is searched again once its last search is older than ``BRIEF_SEARCH_INTERVAL_HOURS``. A failed
     run is retried after ``BRIEF_SEARCH_RETRY_MINUTES``; after ``BRIEF_SEARCH_MAX_FAILURES`` failures in a
     row the brief is left alone and its agent is told once. Paused, edited-since-verification and
-    unassigned briefs are skipped.
+    unassigned briefs are skipped. Empty match days do not count as failures.
     """
-    summary = {"started": 0, "failed": 0, "skipped": 0, "given_up": 0, "discovery_enabled": settings.JOB_DISCOVERY_ENABLED}
+    summary = {"started": 0, "failed": 0, "skipped": 0, "given_up": 0, "stopped_hired": 0, "discovery_enabled": settings.JOB_DISCOVERY_ENABLED}
     interval = settings.BRIEF_SEARCH_INTERVAL_HOURS
     if interval <= 0:
         return summary
-    # Board scrape fan-out follows the same discovery switch as hourly feed discover.
+    # Optional live board scrape (staff/tests only); off by default — discovery fills listings.
     if scrape_boards and not settings.JOB_DISCOVERY_ENABLED:
         scrape_boards = False
     now = now or _now()
@@ -1708,6 +1786,11 @@ def run_scheduled_searches(db: Session, *, now: datetime | None = None, scrape_b
             or brief.verified_version != brief.version or not brief.role_titles
         ):
             summary["skipped"] += 1
+            continue
+        if candidate_hired(db, user.id):
+            stop_automation_for_hire(db, brief, staff_id=staff.id)
+            db.commit()
+            summary["stopped_hired"] += 1
             continue
         try:
             assert_candidate_assignment(db, staff.id, user.id)

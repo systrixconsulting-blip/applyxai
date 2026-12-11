@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from backend.app.core.errors import AppError
 from backend.app.models.career_automation import CareerWorkflow, CareerWorkflowStep
@@ -27,6 +28,38 @@ TERMINAL = frozenset({"done", "failed", "cancelled", "needs_agent"})
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _utc_day(now: datetime | None = None) -> str:
+    now = now or _now()
+    return now.astimezone(timezone.utc).strftime("%Y-%m-%d")
+
+
+def ensure_daily_apply_window(wf: CareerWorkflow, *, now: datetime | None = None) -> None:
+    """Reset applied_count once per UTC day so the daily cap can refill."""
+    day = _utc_day(now)
+    meta = dict(wf.meta or {})
+    if meta.get("apply_day") == day:
+        return
+    wf.applied_count = 0
+    meta["apply_day"] = day
+    wf.meta = meta
+    flag_modified(wf, "meta")
+
+
+def _eligible_for_daily_cycle(db: Session, wf: CareerWorkflow) -> bool:
+    from backend.app.services import job_brief_service
+
+    if wf.paused:
+        return False
+    if job_brief_service.candidate_hired(db, wf.candidate_user_id):
+        return False
+    brief = db.get(JobBrief, wf.brief_id) if wf.brief_id else job_brief_service.get_brief(db, wf.candidate_user_id)
+    if brief is None:
+        return False
+    if brief.agent_paused or brief.status != "verified" or brief.verified_version != brief.version:
+        return False
+    return bool(job_brief_service.auto_apply_active(brief) or brief.role_titles)
 
 
 def workflow_out(wf: CareerWorkflow, steps: list[CareerWorkflowStep] | None = None) -> dict:
@@ -98,7 +131,7 @@ def start_from_brief_verify(
         candidate_user_id=brief.user_id,
         brief_id=brief.id,
         status="queued",
-        daily_cap=int(brief.daily_cap or 20),
+        daily_cap=int(brief.daily_cap or 100),
         started_by_user_id=staff.id,
         meta={"trigger": "brief_verify", "brief_version": brief.version},
     )
@@ -319,11 +352,18 @@ def enqueue_apply_for_job(
 
 def tick(db: Session, *, limit: int = 25) -> dict:
     """Advance due career workflow steps. Safe to run from Celery beat every minute."""
+    from backend.app.services import job_brief_service
+
     processed = 0
     workflows = list(
         db.scalars(
             select(CareerWorkflow)
-            .where(CareerWorkflow.status.in_(("queued", "running", "waiting_sms_otp", "waiting_email_otp", "waiting_captcha_human")))
+            .where(
+                CareerWorkflow.paused.is_(False),
+                CareerWorkflow.status.in_(
+                    ("queued", "running", "waiting_sms_otp", "waiting_email_otp", "waiting_captcha_human", "done")
+                ),
+            )
             .order_by(CareerWorkflow.updated_at.asc())
             .limit(50)
         ).all()
@@ -331,6 +371,16 @@ def tick(db: Session, *, limit: int = 25) -> dict:
     for wf in workflows:
         if wf.paused:
             continue
+        if job_brief_service.candidate_hired(db, wf.candidate_user_id):
+            brief = db.get(JobBrief, wf.brief_id) if wf.brief_id else None
+            if brief is not None:
+                job_brief_service.stop_automation_for_hire(db, brief, staff_id=wf.started_by_user_id)
+            wf.paused = True
+            wf.status = "done"
+            wf.last_error = "Stopped: offer accepted"
+            db.commit()
+            continue
+        ensure_daily_apply_window(wf)
         steps = list_steps(db, wf.id)
         # Resume wait steps first.
         for step in steps:
@@ -344,8 +394,17 @@ def tick(db: Session, *, limit: int = 25) -> dict:
         queued = next((s for s in steps if s.status == "queued"), None)
         if queued is None:
             if all(s.status in TERMINAL for s in steps) and steps:
-                if wf.status not in TERMINAL:
+                # Daily continue: if still eligible and last search was before today, queue a new search.
+                if _eligible_for_daily_cycle(db, wf) and _needs_new_daily_search(db, wf):
+                    staff_id = str(wf.started_by_user_id) if wf.started_by_user_id else ""
+                    _add_step(db, wf, kind="search", seq=_next_seq(db, wf.id), detail={"staff_id": staff_id})
+                    wf.status = "running"
+                    wf.last_error = ""
+                    db.commit()
+                    processed += 1
+                elif wf.status not in TERMINAL:
                     wf.status = "done"
+                    db.commit()
             continue
         if processed >= limit:
             break
@@ -359,6 +418,26 @@ def tick(db: Session, *, limit: int = 25) -> dict:
         processed += 1
         db.commit()
     return {"processed": processed, "workflows": len(workflows)}
+
+
+def _needs_new_daily_search(db: Session, wf: CareerWorkflow) -> bool:
+    """True when the candidate's last search was before today's UTC day (or never)."""
+    from backend.app.models import JobSearchRun
+
+    day = _utc_day()
+    meta = dict(wf.meta or {})
+    if meta.get("last_daily_search_day") == day:
+        return False
+    latest = db.scalar(
+        select(JobSearchRun)
+        .where(JobSearchRun.user_id == wf.candidate_user_id)
+        .order_by(JobSearchRun.created_at.desc())
+        .limit(1)
+    )
+    if latest is None or latest.created_at is None:
+        return True
+    created = latest.created_at if latest.created_at.tzinfo else latest.created_at.replace(tzinfo=timezone.utc)
+    return created.astimezone(timezone.utc).strftime("%Y-%m-%d") != day
 
 
 def _run_step(db: Session, wf: CareerWorkflow, step: CareerWorkflowStep) -> None:
@@ -380,6 +459,7 @@ def _run_step(db: Session, wf: CareerWorkflow, step: CareerWorkflowStep) -> None
 def _step_search(db: Session, wf: CareerWorkflow, step: CareerWorkflowStep) -> None:
     from backend.app.services import job_brief_service
 
+    ensure_daily_apply_window(wf)
     staff_id = (step.detail or {}).get("staff_id") or (str(wf.started_by_user_id) if wf.started_by_user_id else "")
     staff = db.get(User, uuid.UUID(staff_id)) if staff_id else None
     if staff is None and wf.started_by_user_id:
@@ -389,9 +469,18 @@ def _step_search(db: Session, wf: CareerWorkflow, step: CareerWorkflowStep) -> N
         step.error = "No staff actor to run search."
         wf.status = "needs_agent"
         return
-    # If a search was already started at verify time, enqueue match/harvest.
+    if job_brief_service.candidate_hired(db, wf.candidate_user_id):
+        brief = db.get(JobBrief, wf.brief_id) if wf.brief_id else None
+        if brief is not None:
+            job_brief_service.stop_automation_for_hire(db, brief, staff_id=staff.id)
+        step.status = "cancelled"
+        step.error = "Stopped: offer accepted"
+        wf.status = "done"
+        wf.paused = True
+        return
+    # Catalogue match first; boards fill via interval discovery.
     try:
-        job_brief_service.approve_and_run(db, staff, wf.candidate_user_id, background=None, scrape_boards=True)
+        job_brief_service.approve_and_run(db, staff, wf.candidate_user_id, background=None, scrape_boards=False)
     except AppError as exc:
         if exc.code not in {"BRIEF_INCOMPLETE"}:
             # May already be running — continue to match harvest.
@@ -400,6 +489,10 @@ def _step_search(db: Session, wf: CareerWorkflow, step: CareerWorkflowStep) -> N
             step.status = "failed"
             step.error = exc.message[:500]
             return
+    meta = dict(wf.meta or {})
+    meta["last_daily_search_day"] = _utc_day()
+    wf.meta = meta
+    flag_modified(wf, "meta")
     step.status = "done"
     _add_step(db, wf, kind="match", seq=_next_seq(db, wf.id), detail={"staff_id": str(staff.id)})
 

@@ -258,7 +258,7 @@ def _approve_mock_destination(db):
     ))
 
 
-def test_standing_consent_prepares_every_match_without_a_daily_cap(alice, agent, db, ready, monkeypatch):
+def test_standing_consent_prepares_matches_and_gates_unapproved_hosts(alice, agent, db, ready, monkeypatch):
     monkeypatch.setattr("backend.app.services.application_preparation_service.ai_available", lambda *a, **k: False)
     profile = db.scalar(select(UserProfile).where(UserProfile.user_id == alice.user.id))
     if profile is None:
@@ -274,15 +274,13 @@ def test_standing_consent_prepares_every_match_without_a_daily_cap(alice, agent,
     second = _job(db, "Senior Python Developer", skills=["Python"])
     blocked = _job(db, "Python Developer", skills=["Python"], host="unapproved.example.org")
     db.commit()
-    # Even with a small daily_cap saved, searching prepares every match (no daily limit).
-    base = _verified_setup(alice, agent, db, consent=True, cap=2)
+    base = _verified_setup(alice, agent, db, consent=True, cap=100)
 
     run = _post(agent, f"{base}/search").json()["data"]
     assert run["auto_apply"] is True and run["matched"] == 3
     by_outcome = {}
     for item in run["results"]:
         by_outcome.setdefault(item["outcome"], []).append(item)
-        assert item["reason"] != "Daily limit reached."
     # Mock destination packages are prepared/confirmed locally — never counted as live "applied".
     assert run["prepared"] == 2 and run["applied"] == 0 and len(by_outcome["prepared"]) == 2
     assert all("mock confirmation" in (item.get("reason") or "").lower() for item in by_outcome["prepared"])

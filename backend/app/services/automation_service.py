@@ -237,7 +237,7 @@ def start_run(db: Session, user: User, *, dry_run: bool = False, resume_mode: st
         )
         if assignment is not None:
             staff = db.get(User, assignment.staff_user_id) or user
-        job_brief_service.approve_and_run(db, staff, user.id, background=None, scrape_boards=True)
+        job_brief_service.approve_and_run(db, staff, user.id, background=None, scrape_boards=False)
     except AppError as exc:
         logger = __import__("logging").getLogger("applyxai.automation")
         logger.info("server start search note: %s", exc.message)

@@ -85,7 +85,7 @@ def verify_brief_for(db, client_email: str = "alice@example.com"):
     user = db.query(User).filter_by(email=client_email).one()
     brief = db.query(JobBrief).filter_by(user_id=user.id).one_or_none()
     if brief is None:
-        brief = JobBrief(user_id=user.id, role_titles=["Python Developer"], sources=["linkedin"], daily_cap=5)
+        brief = JobBrief(user_id=user.id, role_titles=["Python Developer"], sources=["linkedin"], daily_cap=100)
         db.add(brief)
         db.flush()
     brief.role_titles = brief.role_titles or ["Python Developer"]

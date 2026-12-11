@@ -274,6 +274,7 @@ function AutoApplyCard({ journey, locked }: { journey: JobJourney; locked: boole
         enabled,
         consent: enabled ? journey.consent_statement : undefined,
         min_score: Number(minScore) || 75,
+        daily_cap: brief?.daily_cap ?? 100,
       }),
     onSuccess: (data) => {
       qc.setQueryData(["job-journey"], data);

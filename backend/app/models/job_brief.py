@@ -40,7 +40,7 @@ class JobBrief(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # Standing consent. Bound to one brief version; any edit to the brief clears it.
     auto_apply_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     min_score: Mapped[int] = mapped_column(Integer, default=75, server_default="75")
-    daily_cap: Mapped[int] = mapped_column(Integer, default=5, server_default="5")
+    daily_cap: Mapped[int] = mapped_column(Integer, default=100, server_default="100")
     consent_text: Mapped[str] = mapped_column(Text, default="", server_default="")
     consent_version: Mapped[int | None] = mapped_column(Integer)
     consented_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
