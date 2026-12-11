@@ -107,6 +107,47 @@ def desktop_agent_info(user: User = Depends(get_current_user)):
     })
 
 
+@router.get("/android-app/info", summary="Whether the ApplyXAI Android APK is available on this server")
+def android_app_info(user: User = Depends(get_current_user)):
+    settings = get_settings()
+    path = settings.ANDROID_APP_APK_PATH
+    if settings.ANDROID_APP_DOWNLOAD_URL.strip():
+        return ok({"available": True, "filename": "ApplyXAI.apk", "size_bytes": None, "external_url": True})
+    if not path.is_file():
+        return ok({"available": False, "filename": None, "size_bytes": None, "external_url": False})
+    return ok({
+        "available": True,
+        "filename": path.name,
+        "size_bytes": path.stat().st_size,
+        "external_url": False,
+    })
+
+
+@router.get("/android-app/download", summary="Download the ApplyXAI Android APK")
+def download_android_app(user: User = Depends(get_current_user),
+                         limiter: RateLimiter = Depends(get_rate_limiter)):
+    from fastapi.responses import RedirectResponse
+
+    limiter.hit("20/hour", "android-app-download", str(user.id))
+    settings = get_settings()
+    external = (settings.ANDROID_APP_DOWNLOAD_URL or "").strip()
+    if external:
+        return RedirectResponse(external, status_code=302)
+    path = settings.ANDROID_APP_APK_PATH
+    if not path.is_file():
+        raise AppError(
+            "ANDROID_DOWNLOAD_UNAVAILABLE",
+            "ApplyXAI Android isn't available for download on this server yet. Contact support.",
+            404,
+        )
+    return FileResponse(
+        path,
+        media_type="application/vnd.android.package-archive",
+        filename=path.name,
+        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"},
+    )
+
+
 @router.get("/desktop-agent/download", summary="Download the ApplyXAI Desktop installer for Windows")
 def download_desktop_agent(user: User = Depends(get_current_user),
                            limiter: RateLimiter = Depends(get_rate_limiter),

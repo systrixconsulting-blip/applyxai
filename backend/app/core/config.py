@@ -214,6 +214,8 @@ class Settings(BaseSettings):
     # ApplyXAI Desktop — single Windows installer (Electron + embedded automation worker).
     DESKTOP_APP_SETUP_PATH: Path = PROJECT_ROOT / "dist" / "ApplyXAI-Desktop-Setup.exe"
     DESKTOP_APP_ZIP_PATH: Path = PROJECT_ROOT / "dist" / "ApplyXAI-Desktop-Windows.zip"
+    ANDROID_APP_APK_PATH: Path = PROJECT_ROOT / "dist" / "ApplyXAI.apk"
+    ANDROID_APP_DOWNLOAD_URL: str = ""
     # Legacy standalone agent (deprecated; kept for old deployments only).
     DESKTOP_AGENT_SETUP_PATH: Path = PROJECT_ROOT / "dist" / "ApplyXAI-Agent-Setup.exe"
     DESKTOP_AGENT_GUI_PATH: Path = PROJECT_ROOT / "dist" / "ApplyXAI-Agent-GUI.exe"

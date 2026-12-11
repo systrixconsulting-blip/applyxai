@@ -8,6 +8,7 @@ import {
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useSession, useSetSession } from "../auth/session";
+import { AppDownloadIcons } from "../components/AppDownloadIcons";
 import { NotificationBell } from "../components/NotificationBell";
 import { UserAvatar } from "../components/ui";
 import { LiveInterviewCoachHost, LiveInterviewCoachProvider } from "../features/LiveInterviewCoach";
@@ -224,6 +225,7 @@ export function CandidateWorkspaceShell() {
                 Admin
               </Link>
             ) : null}
+            <AppDownloadIcons />
             <NotificationBell />
             {user ? <UserAvatar name={name} email={user.email} /> : null}
             <div className="ax-workspace__user-meta">

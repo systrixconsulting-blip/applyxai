@@ -506,6 +506,19 @@ export const automation = {
     });
   },
   desktopAgentInfo: () => request<DesktopAgentInfo>("/automation/desktop-agent/info"),
+  androidAppInfo: () =>
+    request<{ available: boolean; filename: string | null; size_bytes: number | null }>("/automation/android-app/info"),
+  downloadAndroidApp: () => {
+    const direct = import.meta.env.VITE_ANDROID_APP_URL;
+    if (direct) {
+      window.location.assign(direct);
+      return Promise.resolve();
+    }
+    return downloadBinary("/automation/android-app/download", {
+      fallbackFilename: "ApplyXAI.apk",
+      timeoutMs: 300_000,
+    });
+  },
   pairingCode: () => request<{ code: string; expires_at: string }>("/automation/devices/pairing-code", { method: "POST" }),
   approveConnect: (sessionId: string) =>
     request<{ ok: boolean; device_name?: string }>("/automation/devices/connect/approve", {
