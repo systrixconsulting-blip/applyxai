@@ -14,9 +14,14 @@ STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 OUT="${BACKUP_DIR:-./storage/backups}/applyxai-${STAMP}.sql.gz"
 mkdir -p "$(dirname "$OUT")"
 
-# Strip SQLAlchemy driver prefix for pg_dump
-PGURL="${DATABASE_URL#postgresql+psycopg://}"
-PGURL="${PGURL#postgresql://}"
+# Normalize SQLAlchemy driver prefix to a libpq URI for pg_dump
+PGURL="${DATABASE_URL}"
+PGURL="${PGURL/#postgresql+psycopg:/postgresql:}"
+PGURL="${PGURL/#postgres+psycopg:/postgresql:}"
+if [[ "$PGURL" != postgresql://* && "$PGURL" != postgres://* ]]; then
+  echo "DATABASE_URL must be a postgresql:// URI (got: ${DATABASE_URL%%@*}@…)" >&2
+  exit 1
+fi
 
 pg_dump "$PGURL" | gzip -9 > "$OUT"
 echo "Wrote $OUT"
