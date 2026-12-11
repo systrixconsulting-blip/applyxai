@@ -397,6 +397,15 @@ export interface ResumeTailorOverview {
   can_tailor: boolean;
 }
 
+export interface CareerWorkflowSummary {
+  id: string;
+  status: string;
+  daily_cap: number;
+  applied_count: number;
+  paused?: boolean;
+  last_error?: string;
+}
+
 export interface AutomationOverview {
   active: AutomationRun | null;
   recent: AutomationRun[];
@@ -406,6 +415,8 @@ export interface AutomationOverview {
   usage: Usage;
   resume_tailor?: ResumeTailorOverview;
   enabled_sources?: Array<"linkedin" | "naukri">;
+  server_apply?: boolean;
+  career_workflow?: CareerWorkflowSummary | null;
 }
 
 export interface RunLogLine {
@@ -672,6 +683,10 @@ export interface AdminCompany {
   logo_url?: string;
   /** What the AI concluded about this employer; null until it has looked. */
   ai?: { verdict: "genuine" | "doubt" | "scam"; confidence: number; company_type: string; summary: string } | null;
+  /** Admin approved this employer as a company career job source. */
+  verified_source?: boolean;
+  /** A co-* career JobSource exists (verified or still pending approval). */
+  has_job_source?: boolean;
 }
 
 export interface AdminCompanyJob {
@@ -743,6 +758,179 @@ export interface AdminCompanyCandidate {
   last_seen: string | null;
 }
 
+export interface CompanyIntelligenceBasic {
+  registered_name?: string;
+  brand_name?: string;
+  logo_url?: string;
+  website?: string;
+  description?: string;
+  industry?: string;
+  sub_industry?: string;
+  company_type?: string;
+  founded_year?: number | null;
+  headquarters?: string;
+  employee_count_range?: string;
+  parent_company?: string;
+  subsidiaries?: string[];
+  operating_status?: string;
+  cin_registration_number?: string;
+  stock_symbol?: string;
+}
+
+export interface CompanyIntelligenceLocations {
+  headquarters_address?: string;
+  corporate_office?: string;
+  branch_offices?: string[];
+  country?: string;
+  state?: string;
+  city?: string;
+  pin_zip?: string;
+  google_maps_url?: string;
+  place_id?: string;
+  plus_code?: string;
+  latitude?: string;
+  longitude?: string;
+  street_address?: string;
+  phone?: string;
+  opening_hours?: string;
+  development_centres?: string[];
+  global_delivery_centres?: string[];
+  remote_working_locations?: string[];
+  hiring_locations?: string[];
+}
+
+export interface CompanyIntelligenceReputation {
+  google_rating?: string;
+  google_review_count?: string;
+  glassdoor_rating?: string;
+  glassdoor_review_count?: string;
+  google_price_level?: string;
+  maps_scraped_at?: string;
+}
+
+export interface CompanyIntelligenceCareers {
+  careers_page_url?: string;
+  job_search_page_url?: string;
+  current_vacancies_note?: string;
+  job_categories?: string[];
+  hiring_departments?: string[];
+  experience_levels?: string[];
+  fresher_hiring?: boolean | null;
+  experienced_hiring?: boolean | null;
+  internship_opportunities?: boolean | null;
+  graduate_programmes?: boolean | null;
+  campus_recruitment?: boolean | null;
+  walk_in_interviews?: boolean | null;
+  apprenticeships?: boolean | null;
+  remote_jobs?: boolean | null;
+  hybrid_jobs?: boolean | null;
+  contract_employment?: boolean | null;
+  recruitment_process?: string;
+  typical_interview_rounds?: string;
+  recruitment_faqs_url?: string;
+  public_recruitment_contact?: string;
+  employee_referral_programme?: boolean | null;
+}
+
+export interface CompanyIntelligenceAts {
+  provider_name?: string;
+  portal_url?: string;
+  job_listing_url_pattern?: string;
+  application_url_pattern?: string;
+  registration_page_url?: string;
+  login_page_url?: string;
+  candidate_account_required?: boolean | null;
+  guest_application_supported?: boolean | null;
+  email_verification_required?: boolean | null;
+  mobile_otp_required?: boolean | null;
+  captcha_present?: boolean | null;
+  mfa_requirements?: string;
+  resume_upload_formats?: string[];
+  cover_letter_required?: boolean | null;
+  mandatory_application_fields?: string[];
+  candidate_profile_requirements?: string[];
+  screening_questionnaire?: boolean | null;
+  application_status_tracking?: boolean | null;
+  automation_permission_status?: string;
+  last_portal_verification_date?: string;
+}
+
+export interface CompanyIntelligenceSocial {
+  linkedin?: string;
+  facebook?: string;
+  twitter?: string;
+  instagram?: string;
+  youtube?: string;
+  github?: string;
+  glassdoor?: string;
+}
+
+export interface CompanyIntelligence {
+  basic?: CompanyIntelligenceBasic;
+  locations?: CompanyIntelligenceLocations;
+  reputation?: CompanyIntelligenceReputation;
+  careers?: CompanyIntelligenceCareers;
+  ats?: CompanyIntelligenceAts;
+  social?: CompanyIntelligenceSocial;
+  collected_at?: string | null;
+  coverage?: { filled: number; total: number };
+}
+
+export interface CompanyMapsScrapeJobStats {
+  searched?: number;
+  parsed?: number;
+  created?: number;
+  updated?: number;
+  skipped?: number;
+  enriched?: number;
+  errors?: string[];
+}
+
+export interface CompanyMapsScrapeJob {
+  id: string;
+  industry: string;
+  city: string;
+  state: string;
+  country: string;
+  limit: number;
+  attestation: boolean;
+  status: string;
+  stats: CompanyMapsScrapeJobStats;
+  error_message: string;
+  started_at: string | null;
+  finished_at: string | null;
+  created_at: string | null;
+}
+
+export type SocialMediaPlatform = "facebook" | "instagram" | "telegram" | "linkedin";
+export type SocialMediaSourceKind = "group" | "channel" | "page";
+export type SocialMediaSourceStatus = "pending" | "approved" | "rejected";
+
+export interface SocialMediaSource {
+  id: string;
+  platform: SocialMediaPlatform | string;
+  source_kind: SocialMediaSourceKind | string;
+  name: string;
+  url: string;
+  status: SocialMediaSourceStatus | string;
+  notes: string;
+  attestation: boolean;
+  rejection_reason: string;
+  created_by_user_id?: string | null;
+  approved_by_user_id?: string | null;
+  approved_at: string | null;
+  created_at: string | null;
+  updated_at?: string | null;
+}
+
+export interface SocialMediaSourceCounts {
+  all: number;
+  pending: number;
+  approved: number;
+  rejected: number;
+  by_platform?: Record<string, number>;
+}
+
 export interface AdminCompanyDetail {
   company: string;
   users: number;
@@ -769,9 +957,38 @@ export interface AdminCompanyDetail {
   industry?: string;
   about?: string;
   logo_url?: string;
+  /** Structured firmographics / locations / careers / ATS from web profiling. */
+  intelligence?: CompanyIntelligence | null;
   ai?: CompanyAiReview | null;
   trust?: CompanyTrust | null;
   portals?: EmployerPortal[];
+  /** Linked co-* company-career job source when this employer is in Job sources. */
+  job_source?: {
+    key: string;
+    name: string;
+    enabled: boolean;
+    access_method?: string;
+    authorization_status?: string;
+    crawl_tier?: string;
+    crawl_status?: string;
+    crawl_priority?: number;
+    crawl_interval_hours?: number | null;
+    crawl_started_at?: string | null;
+    next_crawl_at?: string | null;
+    last_success_at?: string | null;
+    last_error?: string;
+    discovered_count?: number;
+    duplicate_count?: number;
+    failure_count?: number;
+    website_url?: string;
+    career_page_url?: string;
+    authorized_url?: string;
+    suspension_reason?: string;
+    admin_verified?: boolean;
+    verified_company?: boolean;
+    company_name?: string;
+    apply_instructions?: JobSourceApplyInstructions;
+  } | null;
 }
 
 export interface AdminApplication extends WithOwner {
@@ -999,10 +1216,39 @@ export interface AdminPlatformSettings {
   };
   ai: {
     enabled: boolean;
+    primary_provider?: "openai" | "openai_compatible" | "gemini" | string;
+    failover_order?: string[];
+    providers?: Record<
+      string,
+      {
+        enabled: boolean;
+        base_url: string;
+        api_key_configured: boolean;
+        models: { fast: string; strong: string; embedding: string };
+        workforce_models?: {
+          default?: string;
+          planning?: string;
+          conversation?: string;
+          documents?: string;
+          classification?: string;
+          semantic_qc?: string;
+        };
+        ready?: boolean;
+      }
+    >;
     provider: string;
     base_url: string;
     api_key_configured: boolean;
     models: { fast: string; strong: string; embedding: string };
+    workforce_models?: {
+      default?: string;
+      planning?: string;
+      conversation?: string;
+      documents?: string;
+      classification?: string;
+      semantic_qc?: string;
+    };
+    workforce_provider_compatible?: boolean;
     features: {
       applications: boolean;
       resume: boolean;
@@ -1053,6 +1299,12 @@ export interface AdminPlatformSettings {
     naukri: boolean;
   };
   outreach?: OutreachPlatformSettings;
+  captcha?: {
+    enabled: boolean;
+    provider: "twocaptcha" | "capsolver";
+    api_key_configured: boolean;
+    source: "database" | "environment" | "none";
+  };
   unverified_users: number;
 }
 
@@ -2339,6 +2591,17 @@ export interface OutreachLead {
   confidence: number;
   messages: OutreachLeadMessage[];
   whatsapp_phone?: string;
+  hold_until?: string | null;
+  next_send_at?: string | null;
+  suppressed?: boolean;
+  suppression?: {
+    id: string;
+    channels: string;
+    reason: string;
+    source: string;
+    active: boolean;
+    created_at?: string | null;
+  } | null;
   created_at: string | null;
 }
 

@@ -7,6 +7,7 @@ import { Alert, Badge, Button, Card, EmptyState, PageHeader, Spinner } from "../
 import { errorMessage } from "../../services/api";
 import { admin } from "../../services/endpoints";
 import type { CompanyTrust, EmployerPortal } from "../../types";
+import { PortalCompanyModal } from "./PortalCompanyModal";
 
 export default function PortalsPage() {
   const client = useQueryClient();
@@ -17,6 +18,7 @@ export default function PortalsPage() {
   const [breakerHost, setBreakerHost] = useState("general");
   const [breakerCheck, setBreakerCheck] = useState<{ open: boolean; host: string; [k: string]: unknown } | null>(null);
   const [filter, setFilter] = useState("");
+  const [viewing, setViewing] = useState<EmployerPortal | null>(null);
   // Every state-changing click asks first, and records the reason or basis the admin gives.
   const [action, setAction] = useState<{ kind: "approve" | "reject" | "manual" | "suspend" | "breaker"; portal?: EmployerPortal } | null>(null);
   const [reason, setReason] = useState("");
@@ -82,9 +84,6 @@ export default function PortalsPage() {
     breaker: { title: "Reset the browser-pool breaker?", confirm: "Reset breaker", danger: true },
   } as const)[action.kind];
 
-  if (isLoading) return <Spinner />;
-  if (error) return <Alert kind="error">{errorMessage(error)}</Alert>;
-
   const pendingList = pending.data ?? [];
   const all = (data ?? []).filter((p) => !filter.trim() || p.host.toLowerCase().includes(filter.trim().toLowerCase()) || p.ats_type.toLowerCase().includes(filter.trim().toLowerCase()));
 
@@ -94,6 +93,9 @@ export default function PortalsPage() {
         title="Employer portals"
         description="Review discovered employer portals, set company trust, and reset browser-pool breakers."
       />
+      {isLoading ? <Spinner /> : null}
+      {error ? <Alert kind="error">{errorMessage(error)}</Alert> : null}
+      {!isLoading && !error ? (
       <div className="space-y-6">
         <Card title="Filter portals">
           <TextInput label="Host / ATS" value={filter} onChange={setFilter} placeholder="greenhouse, lever, custom…" />
@@ -110,6 +112,7 @@ export default function PortalsPage() {
                     <p className="truncate text-sm text-slate-600">{p.company_name || p.company_key} · via {p.discovered_via}</p>
                   </div>
                   <div className="flex flex-wrap gap-2">
+                    <Button size="sm" variant="secondary" onClick={() => setViewing(p)}>View</Button>
                     <Button size="sm" loading={approve.isPending} onClick={() => setAction({ kind: "approve", portal: p })}>Approve</Button>
                     <Button size="sm" variant="secondary" loading={quick.isPending} onClick={() => setAction({ kind: "reject", portal: p })}>Reject</Button>
                   </div>
@@ -132,6 +135,7 @@ export default function PortalsPage() {
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <Badge tone="slate">{p.status}</Badge>
+                    <Button size="sm" variant="secondary" onClick={() => setViewing(p)}>View</Button>
                     <Button size="sm" variant="secondary" loading={approve.isPending} onClick={() => setAction({ kind: "approve", portal: p })}>Approve</Button>
                     <Button size="sm" variant="secondary" loading={quick.isPending} onClick={() => setAction({ kind: "manual", portal: p })}>Manual only</Button>
                     <Button size="sm" variant="danger" loading={quick.isPending} onClick={() => setAction({ kind: "suspend", portal: p })}>Suspend</Button>
@@ -195,6 +199,8 @@ export default function PortalsPage() {
 
         <MergedQueues />
       </div>
+      ) : null}
+      <PortalCompanyModal portal={viewing} onClose={() => setViewing(null)} />
       <ConfirmDialog
         open={Boolean(action && actionCopy)}
         title={actionCopy?.title ?? ""}
@@ -223,10 +229,105 @@ export default function PortalsPage() {
   );
 }
 
+function PlatformAccountsCard() {
+  const toast = useToast();
+  const client = useQueryClient();
+  const accounts = useQuery({ queryKey: ["admin", "portals", "platform-accounts"], queryFn: () => admin.platformAccounts() });
+  const [platform, setPlatform] = useState("linkedin");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [notes, setNotes] = useState("");
+
+  const invalidate = () => void client.invalidateQueries({ queryKey: ["admin", "portals", "platform-accounts"] });
+
+  const create = useMutation({
+    mutationFn: () =>
+      admin.createPlatformAccount({
+        platform: platform.trim(),
+        username: username.trim(),
+        password: password.trim() || undefined,
+        notes: notes.trim() || undefined,
+        is_active: true,
+      }),
+    onSuccess: () => {
+      toast.success("Platform account saved.");
+      setUsername("");
+      setPassword("");
+      setNotes("");
+      invalidate();
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+
+  const deactivate = useMutation({
+    mutationFn: (id: string) => admin.deactivatePlatformAccount(id),
+    onSuccess: () => {
+      toast.success("Platform account deactivated.");
+      invalidate();
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+
+  const items = accounts.data?.items ?? [];
+
+  return (
+    <Card title="Platform accounts">
+      <form
+        className="mb-4 grid gap-3 sm:grid-cols-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!platform.trim() || !username.trim()) {
+            toast.error("Platform and username are required.");
+            return;
+          }
+          create.mutate();
+        }}
+      >
+        <TextInput label="Platform" value={platform} onChange={setPlatform} placeholder="linkedin" />
+        <TextInput label="Username" value={username} onChange={setUsername} />
+        <TextInput label="Password" type="password" value={password} onChange={setPassword} placeholder="Optional" />
+        <TextInput label="Notes" value={notes} onChange={setNotes} placeholder="Optional" />
+        <div className="sm:col-span-2">
+          <Button type="submit" size="sm" disabled={create.isPending}>
+            {create.isPending ? "Saving…" : "Add account"}
+          </Button>
+        </div>
+      </form>
+      {accounts.isLoading ? (
+        <Spinner />
+      ) : items.length === 0 ? (
+        <EmptyState title="No platform accounts">Admin Facebook/LinkedIn/Telegram logins appear here.</EmptyState>
+      ) : (
+        <ul className="space-y-2">
+          {items.map((a: any) => (
+            <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white p-3 ring-1 ring-slate-200/80">
+              <span className="text-sm">
+                {a.platform} · {a.username || "—"}
+              </span>
+              <div className="flex items-center gap-2">
+                <Badge tone={a.is_active ? "green" : "slate"}>{a.is_active ? "active" : "inactive"}</Badge>
+                {a.is_active ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={deactivate.isPending}
+                    onClick={() => deactivate.mutate(a.id)}
+                  >
+                    Deactivate
+                  </Button>
+                ) : null}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
 function MergedQueues() {
   const sources = useQuery({ queryKey: ["admin", "portals", "job-sources"], queryFn: () => admin.jobSourcesView() });
   const telegram = useQuery({ queryKey: ["admin", "portals", "telegram"], queryFn: () => admin.telegramView() });
-  const accounts = useQuery({ queryKey: ["admin", "portals", "platform-accounts"], queryFn: () => admin.platformAccounts() });
   const tasks = useQuery({ queryKey: ["admin", "portals", "global-tasks"], queryFn: () => admin.globalTasks() });
   const mail = useQuery({ queryKey: ["admin", "portals", "mail-log"], queryFn: () => admin.mailLog() });
   const destinations = useQuery({ queryKey: ["admin", "portals", "destinations"], queryFn: () => admin.destinationsView() });
@@ -238,16 +339,37 @@ function MergedQueues() {
           <ul className="space-y-2">{(sources.data?.items ?? []).map((s: any, i: number) => <li key={i} className="flex flex-wrap justify-between gap-2 rounded-lg bg-white p-3 ring-1 ring-slate-200/80"><span className="text-sm font-medium">{s.key} · {s.name || ""}</span><Badge tone="slate">{s.permission_status}</Badge></li>)}</ul>
         )}
       </Card>
-      <Card title="Telegram allowlist">
+      <Card title="Telegram job channels">
         {telegram.isLoading ? <Spinner /> : (
-          <p className="text-sm text-slate-600">Bot configured: <strong>{telegram.data?.configured ? "yes" : "no"}</strong> · Allowed channels: {telegram.data?.allowlist?.length ? telegram.data.allowlist.join(", ") : "none"}. Edit via <code>TELEGRAM_CHANNEL_ALLOWLIST</code> env.</p>
+          <div className="space-y-2 text-sm text-slate-600">
+            <p>
+              Bot configured: <strong>{telegram.data?.configured ? "yes" : "no"}</strong>
+              {" · "}
+              Job discovery flag: <strong>{telegram.data?.telegram_job_discovery_enabled ? "on" : "off"}</strong>
+              {" · "}
+              Master discovery: <strong>{telegram.data?.discovery_master_enabled ? "on" : "off"}</strong>
+            </p>
+            <p className="text-xs">
+              Env bootstrap allowlist: {telegram.data?.allowlist?.length ? telegram.data.allowlist.join(", ") : "none"}.
+              Manage channels under Admin → Job sources.
+            </p>
+            {(telegram.data?.sources ?? []).length === 0 ? (
+              <EmptyState title="No Telegram sources">Register channels on Job sources.</EmptyState>
+            ) : (
+              <ul className="space-y-2">
+                {(telegram.data?.sources ?? []).map((s: any) => (
+                  <li key={s.key} className="flex flex-wrap justify-between gap-2 rounded-lg bg-white p-3 ring-1 ring-slate-200/80">
+                    <span className="text-sm font-medium">@{s.channel || s.key} · {s.name}</span>
+                    <Badge tone={s.enabled ? "green" : "slate"}>{s.crawl_tier} · {s.enabled ? "enabled" : s.authorization_status}</Badge>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         )}
       </Card>
-      <Card title="Platform accounts">
-        {(accounts.data?.items ?? []).length === 0 ? <EmptyState title="No platform accounts">Admin Facebook/LinkedIn/Telegram logins appear here.</EmptyState> : (
-          <ul className="space-y-2">{(accounts.data?.items ?? []).map((a: any) => <li key={a.id} className="flex justify-between rounded-lg bg-white p-3 ring-1 ring-slate-200/80"><span>{a.platform} · {a.username || "—"}</span><Badge tone={a.is_active ? "green" : "slate"}>{a.is_active ? "active" : "inactive"}</Badge></li>)}</ul>
-        )}
-      </Card>
+      <PlatformAccountsCard />
+
       <Card title="Global account tasks">
         {(tasks.data?.items ?? []).length === 0 ? <EmptyState title="No tasks" /> : (
           <ul className="space-y-2">{(tasks.data?.items ?? []).map((t: any) => <li key={t.id} className="flex justify-between rounded-lg bg-white p-3 ring-1 ring-slate-200/80"><span>{t.candidate_user_id} · {t.portal_id}</span><Badge tone="slate">{t.status}</Badge></li>)}</ul>

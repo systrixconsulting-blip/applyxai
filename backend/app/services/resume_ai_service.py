@@ -124,9 +124,9 @@ def llm_resume_match(db: Session, *, resume_text: str, job_description: str) -> 
 
 
 def semantic_match_score(db: Session, *, resume_text: str, job_description: str) -> dict | None:
-    """Embedding similarity via ai_service.embed (OpenAI-compatible only)."""
+    """Embedding similarity via ai_service.embed (any enabled provider with failover)."""
     cfg = get_effective_ai(db)
-    if not cfg.feature_on("resume") or cfg.provider == "gemini":
+    if not cfg.feature_on("resume"):
         return None
     try:
         vectors = embed(

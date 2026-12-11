@@ -1,0 +1,51 @@
+{"version":10,"type":"context-options","origin":"library","browserName":"","playwrightVersion":"1.64.1","options":{},"platform":"win32","wallTime":1796718934561,"monotonicTime":37082.788,"sdkLanguage":"javascript","title":"workforce_closure.spec.ts:63 › MP-S5 workforce browser acceptance › 02-04 Internal Agent HYBRID selection and WORKFORCE assignment"}
+{"type":"before","callId":"xmka@115","startTime":41119.207,"class":"APIRequestContext","method":"fetch","params":{"url":"/api/staff/candidates","method":"GET","headers":[{"name":"Content-Type","value":"application/json"},{"name":"X-CSRF-Token","value":"do7DuGzhEJDS2339zyZMKSEA7lZwIlzlouX31jOx-eA"}]}}
+{"type":"log","callId":"xmka@115","time":41131.599,"message":"→ GET http://127.0.0.1:15173/api/staff/candidates"}
+{"type":"log","callId":"xmka@115","time":41131.652,"message":"  user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.8078.4 Safari/537.36"}
+{"type":"log","callId":"xmka@115","time":41131.67,"message":"  accept: */*"}
+{"type":"log","callId":"xmka@115","time":41131.685,"message":"  accept-encoding: gzip,deflate,br"}
+{"type":"log","callId":"xmka@115","time":41131.699,"message":"  Content-Type: application/json"}
+{"type":"log","callId":"xmka@115","time":41131.713,"message":"  X-CSRF-Token: do7DuGzhEJDS2339zyZMKSEA7lZwIlzlouX31jOx-eA"}
+{"type":"log","callId":"xmka@115","time":41131.728,"message":"  cookie: applyxai_access=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjODBmZTk1ZS02Zjc2LTQzZTUtODBjNy1kNmU4NGM1MzA3MjQiLCJ2ZXIiOjAsInR5cGUiOiJhY2Nlc3MiLCJhdWQiOiJhcHBseXhhaS1hcGkiLCJpYXQiOjE3OTY3MTg5MzgsImV4cCI6MTc5NjcxOTgzOCwianRpIjoiZTdhNDc3N2NiY2ZhMmNjMyJ9.r_8DKsYV1CKIX6GiC0itPBHFv0gwmcQ6ci42P78991I; applyxai_csrf=do7DuGzhEJDS2339zyZMKSEA7lZwIlzlouX31jOx-eA"}
+{"type":"log","callId":"xmka@115","time":41744.055,"message":"← 200 OK"}
+{"type":"log","callId":"xmka@115","time":41744.129,"message":"  vary: Origin"}
+{"type":"log","callId":"xmka@115","time":41744.152,"message":"  date: Tue, 08 Dec 2026 08:35:37 GMT"}
+{"type":"log","callId":"xmka@115","time":41744.169,"message":"  server: uvicorn"}
+{"type":"log","callId":"xmka@115","time":41744.191,"message":"  content-length: 510"}
+{"type":"log","callId":"xmka@115","time":41744.21,"message":"  content-type: application/json"}
+{"type":"log","callId":"xmka@115","time":41744.245,"message":"  connection: close"}
+{"type":"after","callId":"xmka@115","endTime":41744.62,"result":{"response":{"url":"http://127.0.0.1:15173/api/staff/candidates","status":200,"statusText":"OK","headers":[{"name":"vary","value":"Origin"},{"name":"date","value":"Tue, 08 Dec 2026 08:35:37 GMT"},{"name":"server","value":"uvicorn"},{"name":"content-length","value":"510"},{"name":"content-type","value":"application/json"},{"name":"connection","value":"close"}],"serverAddr":{"ipAddress":"127.0.0.1","port":15173},"timing":{"startTime":1796718938604,"domainLookupStart":-1,"domainLookupEnd":-1,"connectStart":0,"secureConnectionStart":-1,"connectEnd":10.442999999999302,"requestStart":10.442999999999302,"responseStart":613.721000000005},"responseEndTiming":617.2280000000028,"fetchUid":"01fc17d29b5ecade357bfeea59080e15"}}}
+{"type":"before","callId":"xmka@126","startTime":43402.081,"class":"APIRequestContext","method":"fetch","params":{"url":"/api/staff/candidates/9fb67e6b-3ac4-4981-9b55-ff64a3268eb7/service-mode","method":"POST","headers":[{"name":"Content-Type","value":"application/json"},{"name":"X-CSRF-Token","value":"do7DuGzhEJDS2339zyZMKSEA7lZwIlzlouX31jOx-eA"}],"jsonData":"{\"operating_mode\":\"HYBRID\",\"reason\":\"playwright hybrid assign\",\"enabled_workers\":[\"career_analyst\",\"resume_specialist\",\"cover_letter_specialist\"],\"workforce_eligible\":true}"}}
+{"type":"log","callId":"xmka@126","time":43406.522,"message":"→ POST http://127.0.0.1:15173/api/staff/candidates/9fb67e6b-3ac4-4981-9b55-ff64a3268eb7/service-mode"}
+{"type":"log","callId":"xmka@126","time":43406.563,"message":"  user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.8078.4 Safari/537.36"}
+{"type":"log","callId":"xmka@126","time":43406.581,"message":"  accept: */*"}
+{"type":"log","callId":"xmka@126","time":43406.594,"message":"  accept-encoding: gzip,deflate,br"}
+{"type":"log","callId":"xmka@126","time":43406.609,"message":"  Content-Type: application/json"}
+{"type":"log","callId":"xmka@126","time":43406.623,"message":"  X-CSRF-Token: do7DuGzhEJDS2339zyZMKSEA7lZwIlzlouX31jOx-eA"}
+{"type":"log","callId":"xmka@126","time":43406.635,"message":"  content-length: 172"}
+{"type":"log","callId":"xmka@126","time":43406.646,"message":"  cookie: applyxai_access=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjODBmZTk1ZS02Zjc2LTQzZTUtODBjNy1kNmU4NGM1MzA3MjQiLCJ2ZXIiOjAsInR5cGUiOiJhY2Nlc3MiLCJhdWQiOiJhcHBseXhhaS1hcGkiLCJpYXQiOjE3OTY3MTg5MzgsImV4cCI6MTc5NjcxOTgzOCwianRpIjoiZTdhNDc3N2NiY2ZhMmNjMyJ9.r_8DKsYV1CKIX6GiC0itPBHFv0gwmcQ6ci42P78991I; applyxai_csrf=do7DuGzhEJDS2339zyZMKSEA7lZwIlzlouX31jOx-eA"}
+{"type":"log","callId":"xmka@126","time":44040.492,"message":"← 200 OK"}
+{"type":"log","callId":"xmka@126","time":44040.523,"message":"  vary: Origin"}
+{"type":"log","callId":"xmka@126","time":44040.54,"message":"  date: Tue, 08 Dec 2026 08:35:41 GMT"}
+{"type":"log","callId":"xmka@126","time":44040.553,"message":"  server: uvicorn"}
+{"type":"log","callId":"xmka@126","time":44040.565,"message":"  content-length: 586"}
+{"type":"log","callId":"xmka@126","time":44040.577,"message":"  content-type: application/json"}
+{"type":"log","callId":"xmka@126","time":44040.588,"message":"  connection: close"}
+{"type":"after","callId":"xmka@126","endTime":44040.866,"result":{"response":{"url":"http://127.0.0.1:15173/api/staff/candidates/9fb67e6b-3ac4-4981-9b55-ff64a3268eb7/service-mode","status":200,"statusText":"OK","headers":[{"name":"vary","value":"Origin"},{"name":"date","value":"Tue, 08 Dec 2026 08:35:41 GMT"},{"name":"server","value":"uvicorn"},{"name":"content-length","value":"586"},{"name":"content-type","value":"application/json"},{"name":"connection","value":"close"}],"serverAddr":{"ipAddress":"127.0.0.1","port":15173},"timing":{"startTime":1796718940883,"domainLookupStart":-1,"domainLookupEnd":-1,"connectStart":0,"secureConnectionStart":-1,"connectEnd":3.3109999999942374,"requestStart":3.3109999999942374,"responseStart":634.2099999999991},"responseEndTiming":634.7449999999953,"fetchUid":"241555b4e353c5e6a71673419ce97d39"}}}
+{"type":"before","callId":"xmka@134","startTime":44382.434,"class":"APIRequestContext","method":"fetch","params":{"url":"/api/staff/candidates/9fb67e6b-3ac4-4981-9b55-ff64a3268eb7/service-mode","method":"POST","headers":[{"name":"Content-Type","value":"application/json"},{"name":"X-CSRF-Token","value":"do7DuGzhEJDS2339zyZMKSEA7lZwIlzlouX31jOx-eA"}],"jsonData":"{\"operating_mode\":\"WORKFORCE\",\"reason\":\"playwright workforce assign\",\"workforce_eligible\":true}"}}
+{"type":"log","callId":"xmka@134","time":44395.674,"message":"→ POST http://127.0.0.1:15173/api/staff/candidates/9fb67e6b-3ac4-4981-9b55-ff64a3268eb7/service-mode"}
+{"type":"log","callId":"xmka@134","time":44395.718,"message":"  user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.8078.4 Safari/537.36"}
+{"type":"log","callId":"xmka@134","time":44395.759,"message":"  accept: */*"}
+{"type":"log","callId":"xmka@134","time":44395.778,"message":"  accept-encoding: gzip,deflate,br"}
+{"type":"log","callId":"xmka@134","time":44395.792,"message":"  Content-Type: application/json"}
+{"type":"log","callId":"xmka@134","time":44395.806,"message":"  X-CSRF-Token: do7DuGzhEJDS2339zyZMKSEA7lZwIlzlouX31jOx-eA"}
+{"type":"log","callId":"xmka@134","time":44395.821,"message":"  content-length: 95"}
+{"type":"log","callId":"xmka@134","time":44395.835,"message":"  cookie: applyxai_access=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJjODBmZTk1ZS02Zjc2LTQzZTUtODBjNy1kNmU4NGM1MzA3MjQiLCJ2ZXIiOjAsInR5cGUiOiJhY2Nlc3MiLCJhdWQiOiJhcHBseXhhaS1hcGkiLCJpYXQiOjE3OTY3MTg5MzgsImV4cCI6MTc5NjcxOTgzOCwianRpIjoiZTdhNDc3N2NiY2ZhMmNjMyJ9.r_8DKsYV1CKIX6GiC0itPBHFv0gwmcQ6ci42P78991I; applyxai_csrf=do7DuGzhEJDS2339zyZMKSEA7lZwIlzlouX31jOx-eA"}
+{"type":"log","callId":"xmka@134","time":44611.496,"message":"← 200 OK"}
+{"type":"log","callId":"xmka@134","time":44611.523,"message":"  vary: Origin"}
+{"type":"log","callId":"xmka@134","time":44611.549,"message":"  date: Tue, 08 Dec 2026 08:35:41 GMT"}
+{"type":"log","callId":"xmka@134","time":44611.565,"message":"  server: uvicorn"}
+{"type":"log","callId":"xmka@134","time":44611.583,"message":"  content-length: 702"}
+{"type":"log","callId":"xmka@134","time":44611.599,"message":"  content-type: application/json"}
+{"type":"log","callId":"xmka@134","time":44611.614,"message":"  connection: close"}
+{"type":"after","callId":"xmka@134","endTime":44611.86,"result":{"response":{"url":"http://127.0.0.1:15173/api/staff/candidates/9fb67e6b-3ac4-4981-9b55-ff64a3268eb7/service-mode","status":200,"statusText":"OK","headers":[{"name":"vary","value":"Origin"},{"name":"date","value":"Tue, 08 Dec 2026 08:35:41 GMT"},{"name":"server","value":"uvicorn"},{"name":"content-length","value":"702"},{"name":"content-type","value":"application/json"},{"name":"connection","value":"close"}],"serverAddr":{"ipAddress":"127.0.0.1","port":15173},"timing":{"startTime":1796718941873,"domainLookupStart":-1,"domainLookupEnd":-1,"connectStart":0,"secureConnectionStart":-1,"connectEnd":1.967000000004191,"requestStart":1.967000000004191,"responseStart":215.7410000000018},"responseEndTiming":216.18100000000413,"fetchUid":"daef742149b99a3c779b4e8dc8192de7"}}}

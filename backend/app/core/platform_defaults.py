@@ -11,6 +11,11 @@ DEFAULT_OUTREACH: dict = {
     "whatsapp_provider": "bridge",  # bridge | cloud
 }
 
+DEFAULT_BROWSER: dict = {
+    "captcha_enabled": False,
+    "captcha_provider": "twocaptcha",  # twocaptcha | capsolver
+}
+
 DEFAULT_OUTREACH_CAMPAIGN: dict = {
     "keywords": ["IT training institute"],
     "cities": ["Bangalore"],
@@ -40,13 +45,13 @@ DEFAULT_CMS: dict = {
     },
     "banner": {"enabled": False, "message": "", "tone": "info"},
     "landing": {
-        "hero_badge": "LinkedIn Easy Apply automation",
-        "hero_title": "Apply on LinkedIn with AI — safely, from your browser.",
-        "hero_subtitle": "Set preferences once. Tailor when you want. Track every application.",
+        "hero_badge": "AI-Powered Career Platform",
+        "hero_title": "Find Jobs, Create Applications, and Apply with AI",
+        "hero_subtitle": "Discover matching roles, tailor resumes, and apply with AI from one workspace — under your control.",
         "hero_cta_primary": "Start applying free",
         "hero_cta_secondary": "See how it works",
         "hero_footnote": "You sign in locally — we never store your job-site password.",
-        "features_heading": "Everything for a focused LinkedIn search",
+        "features_heading": "Everything for a focused job search",
         "features": [
             {"icon": "sliders", "title": "Precise job preferences", "text": "Pick titles, locations, experience levels, job types, and work settings with the same filters LinkedIn uses."},
             {"icon": "bot", "title": "Automated Easy Apply", "text": "The automation fills in application forms with your saved answers and your chosen resume, and records every outcome."},
@@ -63,7 +68,7 @@ DEFAULT_CMS: dict = {
             {"title": "Track the results", "text": "Review applications, failures, and monthly usage on your dashboard."},
         ],
         "pricing_heading": "Simple, transparent pricing",
-        "pricing_subtitle": "All plans include LinkedIn Easy Apply automation and application history.",
+        "pricing_subtitle": "All plans include AI-assisted applying and application history.",
         "faq_heading": "Frequently asked questions",
         "faq": [
             {"question": "Does ApplyXAI guarantee interviews or a job?", "answer": "No. ApplyXAI saves you time on repetitive applications. Whether you hear back depends on employers, your profile, and the roles you choose."},
@@ -76,13 +81,13 @@ DEFAULT_CMS: dict = {
     },
     "seo": {
         "site_url": "https://applyxai.com",
-        "default_title": "ApplyXAI — LinkedIn Easy Apply automation",
+        "default_title": "ApplyXAI — AI-Powered Career Platform",
         "title_suffix": "",
         "default_description": (
-            "ApplyXAI automates LinkedIn Easy Apply — AI resume tailoring, screening answers, "
-            "and application tracking from your own browser."
+            "ApplyXAI — AI-Powered Career Platform. Discover jobs, tailor resumes, "
+            "and apply with AI from one workspace."
         ),
-        "default_keywords": "LinkedIn Easy Apply, job search automation, AI resume, application tracking, ApplyXAI",
+        "default_keywords": "AI career platform, job search, AI resume, application tracking, ApplyXAI",
         "og_image_url": "https://applyxai.com/mascot.png",
         "twitter_card": "summary_large_image",
         "robots_index": True,
@@ -97,12 +102,12 @@ DEFAULT_CMS: dict = {
             },
             "login": {
                 "title": "Sign in",
-                "description": "Sign in to your ApplyXAI account to manage LinkedIn Easy Apply automation.",
+                "description": "Sign in to your ApplyXAI account — AI-Powered Career Platform.",
                 "noindex": True,
             },
             "register": {
                 "title": "Create account",
-                "description": "Create a free ApplyXAI account and start automating LinkedIn Easy Apply.",
+                "description": "Create a free ApplyXAI account and start your AI-powered career workflow.",
                 "noindex": False,
             },
             "privacy": {
@@ -112,7 +117,7 @@ DEFAULT_CMS: dict = {
             },
             "terms": {
                 "title": "Terms of Service",
-                "description": "Terms for using the ApplyXAI job application automation platform.",
+                "description": "Terms for using the ApplyXAI AI-Powered Career Platform.",
                 "noindex": False,
             },
             "refund": {
@@ -519,14 +524,55 @@ DEFAULT_GST: dict = {
     "invoice_footer_note": "",
 }
 
+_DEFAULT_OPENAI_MODELS = {
+    "fast": "gpt-4o-mini",
+    "strong": "gpt-4o",
+    "embedding": "text-embedding-3-small",
+}
+_DEFAULT_GEMINI_MODELS = {
+    "fast": "gemini-2.0-flash",
+    "strong": "gemini-1.5-pro",
+    "embedding": "text-embedding-004",
+}
+_DEFAULT_WORKFORCE_MODELS = {
+    "default": "",
+    "planning": "",
+    "conversation": "",
+    "documents": "",
+    "classification": "",
+    "semantic_qc": "",
+}
+_DEFAULT_AI_PROVIDER_ORDER = ["openai", "openai_compatible", "gemini"]
+
 DEFAULT_AI: dict = {
     "enabled": False,
+    # Legacy single-provider mirrors (kept in sync with primary for older readers).
     "provider": "openai",
     "base_url": "https://api.openai.com/v1",
-    "models": {
-        "fast": "gpt-4o-mini",
-        "strong": "gpt-4o",
-        "embedding": "text-embedding-3-small",
+    "models": dict(_DEFAULT_OPENAI_MODELS),
+    "workforce_models": dict(_DEFAULT_WORKFORCE_MODELS),
+    # Multi-provider (primary + busy failover).
+    "primary_provider": "openai",
+    "failover_order": list(_DEFAULT_AI_PROVIDER_ORDER),
+    "providers": {
+        "openai": {
+            "enabled": True,
+            "base_url": "https://api.openai.com/v1",
+            "models": dict(_DEFAULT_OPENAI_MODELS),
+            "workforce_models": dict(_DEFAULT_WORKFORCE_MODELS),
+        },
+        "openai_compatible": {
+            "enabled": False,
+            "base_url": "https://api.openai.com/v1",
+            "models": dict(_DEFAULT_OPENAI_MODELS),
+            "workforce_models": dict(_DEFAULT_WORKFORCE_MODELS),
+        },
+        "gemini": {
+            "enabled": False,
+            "base_url": "",
+            "models": dict(_DEFAULT_GEMINI_MODELS),
+            "workforce_models": dict(_DEFAULT_WORKFORCE_MODELS),
+        },
     },
     "features": {
         "applications": True,

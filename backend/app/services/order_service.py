@@ -126,8 +126,11 @@ def checkout(
 
     unit = int(price.amount_cents)
     subtotal = unit * qty
-    tax = 0
-    total = subtotal + tax
+    from backend.app.services import gst_service
+
+    gst_totals = gst_service.apply_exclusive_gst(db, subtotal)
+    tax = int(gst_totals["tax_cents"])
+    total = int(gst_totals["total_cents"])
     provider = resolve_payment_provider(db)
 
     order = Order(
@@ -212,7 +215,16 @@ def mark_paid(db: Session, order: Order, *, provider_ref: str = "", actor: User 
     order.paid_at = _now()
     _event(db, order, to_status="paid", reason="Payment confirmed", actor=actor)
     _event(db, order, to_status="fulfilment_pending", reason="Enqueue fulfilment", actor=actor)
-    fulfil_order(db, order, actor=actor)
+    # OD-17: durable outbox first, then process immediately (worker can retry pending rows).
+    from backend.app.services import domain_outbox_service
+
+    domain_outbox_service.enqueue(
+        db,
+        topic="order.fulfil",
+        payload={"order_id": str(order.id)},
+        idempotency_key=f"order.fulfil:{order.id}",
+    )
+    domain_outbox_service.process_pending(db, limit=5)
     return order
 
 
@@ -257,6 +269,18 @@ def fulfil_order(db: Session, order: Order, *, actor: User | None = None) -> Ord
                     limits={"quantity": item.quantity},
                 )
                 job.result = {"entitlement_id": str(ent.id)}
+            elif job.handler in {"live_interview", "live_interview_credit"}:
+                # Bridge catalogue SKU → live-interview entitlement bookkeeping (no third-party call).
+                ent = entitlement_service.grant_entitlement(
+                    db,
+                    user,
+                    sku=item.sku or "live_interview",
+                    product_id=item.product_id,
+                    source_type="order",
+                    source_id=str(order.id),
+                    limits={"quantity": item.quantity, "kind": "live_interview"},
+                )
+                job.result = {"entitlement_id": str(ent.id), "handler": "live_interview"}
             else:
                 # Unknown handlers stay queued for ops — do not fail the order silently.
                 job.status = "queued"

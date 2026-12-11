@@ -1,0 +1,45 @@
++ docker exec -e PGPASSWORD=*** applyxainew-dev-postgres psql -U applyxainew_test -d applyxainew_test -v ON_ERROR_STOP=1 -t -A -c SELECT version_num FROM alembic_version
++ docker exec -e PGPASSWORD=*** applyxainew-dev-postgres psql -U applyxainew_test -d applyxainew_test -v ON_ERROR_STOP=1 -t -A -c SELECT count(*) FROM information_schema.tables WHERE table_schema='public'
++ docker exec -e PGPASSWORD=*** applyxainew-dev-postgres psql -U applyxainew_test -d applyxainew_test -v ON_ERROR_STOP=1 -t -A -c SELECT count(*) FROM users
++ docker exec -e PGPASSWORD=*** applyxainew-dev-postgres pg_dump -U applyxainew_test -Fc -f /tmp/mp_s5_full_backup.dump applyxainew_test
++ docker cp applyxainew-dev-postgres:/tmp/mp_s5_full_backup.dump D:\xampp\htdocs\applyxainew\docs\mp-s5\evidence\mp_s5_full_backup.dump
++ docker exec -e PGPASSWORD=*** applyxainew-dev-postgres psql -U applyxainew_dev -d postgres -c SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'applyxainew_restore_cert' AND pid <> pg_backend_pid();
++ docker exec -e PGPASSWORD=*** applyxainew-dev-postgres psql -U applyxainew_dev -d postgres -c DROP DATABASE IF EXISTS applyxainew_restore_cert;
++ docker exec -e PGPASSWORD=*** applyxainew-dev-postgres psql -U applyxainew_dev -d postgres -c CREATE DATABASE applyxainew_restore_cert OWNER applyxainew_test;
++ docker cp D:\xampp\htdocs\applyxainew\docs\mp-s5\evidence\mp_s5_full_backup.dump applyxainew-dev-postgres:/tmp/mp_s5_full_backup.dump
++ docker exec -e PGPASSWORD=*** applyxainew-dev-postgres pg_restore -U applyxainew_test -d applyxainew_restore_cert --clean --if-exists /tmp/mp_s5_full_backup.dump
++ docker exec -e PGPASSWORD=*** applyxainew-dev-postgres psql -U applyxainew_test -d applyxainew_restore_cert -v ON_ERROR_STOP=1 -t -A -c SELECT version_num FROM alembic_version
++ docker exec -e PGPASSWORD=*** applyxainew-dev-postgres psql -U applyxainew_test -d applyxainew_restore_cert -v ON_ERROR_STOP=1 -t -A -c SELECT count(*) FROM information_schema.tables WHERE table_schema='public'
++ docker exec -e PGPASSWORD=*** applyxainew-dev-postgres psql -U applyxainew_test -d applyxainew_restore_cert -v ON_ERROR_STOP=1 -t -A -c SELECT count(*) FROM users
++ docker exec -e PGPASSWORD=*** applyxainew-dev-postgres psql -U applyxainew_test -d applyxainew_restore_cert -v ON_ERROR_STOP=1 -t -A -c SELECT count(*) FROM ai_tasks t LEFT JOIN users u ON u.id = t.candidate_user_id WHERE u.id IS NULL
++ docker exec -e PGPASSWORD=*** applyxainew-dev-postgres psql -U applyxainew_test -d applyxainew_restore_cert -v ON_ERROR_STOP=1 -t -A -c SELECT count(*) FROM ai_shared_execution_ledger
++ docker exec -e PGPASSWORD=*** applyxainew-dev-postgres psql -U applyxainew_test -d applyxainew_restore_cert -v ON_ERROR_STOP=1 -t -A -c SELECT count(*) FROM ai_cover_letter_documents
+{
+  "started_at": "2026-12-08T07:35:34.492271+00:00",
+  "source_db": "applyxainew_test",
+  "restore_db": "applyxainew_restore_cert",
+  "host": "127.0.0.1:5435",
+  "via_docker": true,
+  "thresholds": {
+    "require_alembic_match": true,
+    "require_fk_ok": true,
+    "require_table_count_match": true,
+    "never_overwrite_dev": true
+  },
+  "source_alembic": "0079",
+  "source_table_count": 130,
+  "source_user_count_before_seed": 5,
+  "backup_duration_sec": 0.812,
+  "backup_bytes": 502763,
+  "restore_duration_sec": 4.803,
+  "restore_alembic": "0079",
+  "restore_table_count": 130,
+  "restore_user_count": 5,
+  "orphan_tasks": 0,
+  "ledger_rows": 4,
+  "cover_letter_docs": 2,
+  "alembic_match": true,
+  "table_count_match": true,
+  "passed": true,
+  "finished_at": "2026-12-08T07:35:42.556567+00:00"
+}

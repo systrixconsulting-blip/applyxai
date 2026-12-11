@@ -15,7 +15,7 @@ from backend.app.core.rate_limit import RateLimiter, get_rate_limiter
 from backend.app.models import ApplicationStatus, User
 from backend.app.models import Resume
 from backend.app.schemas.activity import ApplicationDetail, ApplicationOut, ResumeVersionOut
-from backend.app.services import application_service
+from backend.app.services import application_service, pipeline_service
 from backend.app.services.application_service import DEFAULT_SORT
 
 router = APIRouter(prefix="/applications", tags=["applications"])
@@ -161,6 +161,18 @@ def export_applications(filters: _Filters = Depends(), user: User = Depends(get_
         "X-Content-Type-Options": "nosniff",
         "Cache-Control": "private, no-store",
     })
+
+
+@router.get("/interviews", summary="Your interview schedules (alias of /pipeline/interviews)")
+def list_my_interviews_alias(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    # Kept so cached frontend bundles that still call /applications/interviews do not hit /{id}.
+    return ok({"items": pipeline_service.my_interviews(db, user.id)})
+
+
+@router.get("/offers", summary="Your job offers (alias of /pipeline/offers)")
+def list_my_offers_alias(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    # Kept so cached frontend bundles that still call /applications/offers do not hit /{id}.
+    return ok({"items": pipeline_service.my_offers(db, user.id)})
 
 
 @router.get("/{application_id}", summary="One of your applications, with the full job")

@@ -1,19 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { AgentCredentialsPanel } from "../../components/AgentCredentialsPanel";
 import { TextInput } from "../../components/form";
 import { useToast } from "../../components/Toast";
 import { Alert, Badge, Button, Card, EmptyState, PageHeader, Spinner } from "../../components/ui";
 import { JobLoginsCard } from "../../features/JobLoginsCard";
+import { isDesktop } from "../../lib/desktop";
 import { errorMessage } from "../../services/api";
 import { gmail, resumes } from "../../services/endpoints";
 
-/** The candidate's vault: job-site logins kept encrypted for the assigned agent to use. */
+/** Credentials vault: Gmail, job-site logins, and related agent handover tools. */
 export function VaultPage() {
   return (
     <>
       <PageHeader
         title="Vault"
-        description="Keep your LinkedIn, Naukri and other job site logins here. Passwords are stored encrypted and are never shown again."
+        description="Gmail, LinkedIn, Naukri, and other job-site logins in one place. Passwords are stored encrypted and are never shown again."
       />
       <GmailCard />
       <PortalTasksCard />
@@ -21,6 +23,18 @@ export function VaultPage() {
       <SkipReasonsCard />
       <AutoResumeCard />
       <JobLoginsCard />
+      {isDesktop ? (
+        <div className="mt-6">
+          <AgentCredentialsPanel />
+        </div>
+      ) : (
+        <Card className="mt-6">
+          <p className="text-sm text-slate-600">
+            Portal and board logins used by <strong>server automation</strong> are stored in Job logins / vault above.
+            Desktop is only needed for live interview and optional local viewing — not for applying.
+          </p>
+        </Card>
+      )}
     </>
   );
 }

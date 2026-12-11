@@ -1,13 +1,13 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Building2, Handshake } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { TextInput } from "../components/form";
 import { Alert, Button } from "../components/ui";
 import { AuthLegalLinks, AuthPageLayout } from "../features/auth/AuthPageLayout";
 import { REGISTER_STORY } from "../features/auth/registerStories";
 import { errorMessage, fieldErrors } from "../services/api";
-import { auth } from "../services/endpoints";
+import { auth, site } from "../services/endpoints";
 
 const MIN_PASSWORD = 10;
 
@@ -16,6 +16,17 @@ function problems(password: string, confirm: string) {
   if (password.length < MIN_PASSWORD) errors.password = `Use at least ${MIN_PASSWORD} characters.`;
   if (confirm !== password) errors.confirm = "Passwords don't match.";
   return errors;
+}
+
+function slugifyLabel(raw: string): string {
+  return raw
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^\x00-\x7F]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 50)
+    .replace(/^-+|-+$/g, "");
 }
 
 export function InstituteRegisterPage() {
@@ -32,15 +43,30 @@ export function InstituteRegisterPage() {
     phone: "",
     gstin: "",
     pan_number: "",
+    preferred_subdomain: "",
     referral_code: params.get("r") ?? "",
     agreed: true,
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [subdomainTouched, setSubdomainTouched] = useState(false);
   const set = (key: keyof typeof form) => (value: string) => setForm((f) => ({ ...f, [key]: value }));
+  const label = slugifyLabel(form.preferred_subdomain || form.institute_name);
+  const availability = useQuery({
+    queryKey: ["site", "subdomain-available", label],
+    queryFn: () => site.subdomainAvailable(label),
+    enabled: label.length >= 2,
+    staleTime: 10_000,
+  });
+  useEffect(() => {
+    if (subdomainTouched) return;
+    const next = slugifyLabel(form.institute_name);
+    setForm((f) => (f.preferred_subdomain === next ? f : { ...f, preferred_subdomain: next }));
+  }, [form.institute_name, subdomainTouched]);
   const register = useMutation({
     mutationFn: () =>
       auth.register({
         ...form,
+        preferred_subdomain: label,
         account_type: "institute",
         agreed: true,
       }),
@@ -57,6 +83,12 @@ export function InstituteRegisterPage() {
     const p = problems(form.password, form.confirm);
     if (!form.institute_name.trim()) p.institute_name = "Enter the institute name.";
     if (!form.email.includes("@")) p.email = "Enter a valid email address.";
+    if (!label) p.preferred_subdomain = "Choose a campus subdomain.";
+    else if (availability.data && !availability.data.available) {
+      p.preferred_subdomain = availability.data.reason === "taken"
+        ? "That subdomain is taken. Choose another."
+        : "That subdomain is not available.";
+    }
     setErrors(p);
     if (!Object.keys(p).length) register.mutate();
   };
@@ -113,6 +145,27 @@ export function InstituteRegisterPage() {
               value={form.institute_name}
               onChange={set("institute_name")}
               error={errors.institute_name}
+            />
+            <TextInput
+              label="Campus subdomain"
+              required
+              value={form.preferred_subdomain}
+              onChange={(value) => {
+                setSubdomainTouched(true);
+                setForm((f) => ({ ...f, preferred_subdomain: slugifyLabel(value) }));
+              }}
+              error={errors.preferred_subdomain}
+              hint={
+                label
+                  ? `Your campus URL will be https://${label}.applyxai.com${
+                      availability.data
+                        ? availability.data.available
+                          ? " — available"
+                          : ` — ${availability.data.reason}`
+                        : ""
+                    }`
+                  : "Letters, numbers, and hyphens. Assigned under applyxai.com."
+              }
             />
             <TextInput label="Primary contact name" value={form.contact_name} onChange={set("contact_name")} />
             <div className="ax-login__row-2">

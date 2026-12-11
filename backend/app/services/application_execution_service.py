@@ -321,6 +321,7 @@ def destination_is_live_browser(destination: ApplicationDestination | None) -> b
 def mark_application_submitted(db, request: ApplicationExecutionRequest, *, confirmation_ref: str) -> None:
     """Record the catalogue Application as applied after a real confirmed submission."""
     from backend.app.models import Application, ApplicationStatus
+    from backend.app.services import ai_workforce_ledger as ledger
 
     application = db.scalar(select(Application).where(
         Application.user_id == request.candidate_user_id, Application.job_id == request.job_id,
@@ -334,6 +335,17 @@ def mark_application_submitted(db, request: ApplicationExecutionRequest, *, conf
     application.external_application_id = (confirmation_ref or f"execution:{request.id}")[:255]
     if request.resume_id:
         application.resume_id = request.resume_id
+    claim = ledger.find_active(
+        db,
+        candidate_user_id=request.candidate_user_id,
+        action_kind="application_submit",
+        resource_key=str(request.job_id),
+    )
+    if claim is not None and claim.status == "claimed":
+        ledger.complete(
+            db, claim, fencing_token=claim.fencing_token,
+            evidence={"execution_request_id": str(request.id), "confirmation_ref": confirmation_ref},
+        )
     db.flush()
 
 
@@ -530,6 +542,19 @@ def request_execution(db, user: User, authorization_id, idempotency_key: str, *,
                 "Live application submission is not available for this destination.",
                 409,
             )
+    # Shared ledger: STANDARD submit cannot race workforce mock/live submit for the same job.
+    from backend.app.services import ai_workforce_ledger as ledger
+
+    submit_claim = ledger.claim(
+        db,
+        candidate_user_id=user.id,
+        action_kind="application_submit",
+        resource_key=str(preparation.job_id),
+        idempotency_key=idempotency_key,
+        owner_system="STANDARD",
+        owner_ref=f"execution:{authorization.id}",
+        evidence={"preparation_id": str(preparation.id), "mode": mode},
+    )
     created = ApplicationExecutionRequest(
         candidate_user_id=user.id,
         preparation_id=preparation.id,
@@ -546,7 +571,9 @@ def request_execution(db, user: User, authorization_id, idempotency_key: str, *,
     try:
         db.flush()
     except IntegrityError as exc:
-        db.rollback()
+        ledger.mark_needs_reconcile(
+            db, submit_claim, fencing_token=submit_claim.fencing_token, reason="execution_request_integrity_conflict",
+        )
         survivor = db.scalar(select(ApplicationExecutionRequest).where(
             ApplicationExecutionRequest.preparation_id == preparation.id,
             ApplicationExecutionRequest.status.in_(tuple(ACTIVE_REQUESTS)),
@@ -564,7 +591,16 @@ def request_execution(db, user: User, authorization_id, idempotency_key: str, *,
         .values(status="consumed", consumed_at=_now())
     )
     if consumed.rowcount != 1:
+        ledger.cancel(
+            db, submit_claim, fencing_token=submit_claim.fencing_token, reason="authorization_revoked_before_queue",
+        )
         raise AppError("AUTHORIZATION_INVALID", "Authorization was revoked before the request was queued.", 409)
+    # Keep claim open until actual submission outcome; cancel on execution cancel; complete on submit.
+    detail = dict(submit_claim.evidence_json or {})
+    detail["execution_request_id"] = str(created.id)
+    submit_claim.evidence_json = detail
+    submit_claim.owner_ref = str(created.id)[:255]
+    db.flush()
     _event(db, created, user.id, "queued", "execution_requested")
     return created
 
@@ -591,6 +627,8 @@ def cancel_assigned(db, actor: User, request_id):
 
 
 def _apply_cancellation(db, row: ApplicationExecutionRequest, actor_id, *, actor_type="candidate", reason="cancelled"):
+    from backend.app.services import ai_workforce_ledger as ledger
+
     pre_navigation = {"claimed", "browser_starting", "context_created", "preflight", "authorized", "awaiting_authorization"}
     in_progress = {"navigating", "executing", "resuming", "human_intervention_required", "running"}
     for _attempt in range(3):
@@ -599,6 +637,16 @@ def _apply_cancellation(db, row: ApplicationExecutionRequest, actor_id, *, actor
             return row
         if status == "outcome_uncertain":
             row.cancel_requested = True
+            claim = ledger.find_active(
+                db,
+                candidate_user_id=row.candidate_user_id,
+                action_kind="application_submit",
+                resource_key=str(row.job_id),
+            )
+            if claim is not None and claim.status == "claimed":
+                ledger.mark_needs_reconcile(
+                    db, claim, fencing_token=claim.fencing_token, reason="outcome_uncertain_before_cancel",
+                )
             return row
         if status == "queued" or status in pre_navigation:
             previous = status
@@ -636,6 +684,8 @@ def _apply_cancellation(db, row: ApplicationExecutionRequest, actor_id, *, actor
 
 
 def _cancellation_recorded(db, row, actor_id, previous, new_status, reason, actor_type):
+    from backend.app.services import ai_workforce_ledger as ledger
+
     db.expire(row)
     fresh = db.get(ApplicationExecutionRequest, row.id)
     attempt = db.scalar(select(ApplicationExecutionAttempt).where(
@@ -652,6 +702,17 @@ def _cancellation_recorded(db, row, actor_id, previous, new_status, reason, acto
         intervention.status = "cancelled"
         intervention.resolved_at = _now()
         intervention.detail = {"stores_otp": False, "synthetic": True}
+    claim = ledger.find_active(
+        db,
+        candidate_user_id=fresh.candidate_user_id,
+        action_kind="application_submit",
+        resource_key=str(fresh.job_id),
+    )
+    if claim is not None and claim.status == "claimed":
+        if new_status == "outcome_uncertain":
+            ledger.mark_needs_reconcile(db, claim, fencing_token=claim.fencing_token, reason=str(reason)[:300])
+        else:
+            ledger.cancel(db, claim, fencing_token=claim.fencing_token, reason=str(reason)[:300])
     from backend.app.services import playwright_runtime as runtime
     runtime.close_context(str(fresh.id))
     db.flush()

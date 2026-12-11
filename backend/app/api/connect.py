@@ -48,6 +48,13 @@ def create_channel(body: ChannelCreateIn, user: User = Depends(require_admin), d
     return ok(ch)
 
 
+@router.post("/channels/{channel_id}/archive")
+def archive_channel(channel_id: uuid.UUID, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    ch = connect_service.archive_channel(db, user, channel_id)
+    db.commit()
+    return ok(ch)
+
+
 @router.get("/channels/{channel_id}/messages")
 def list_messages(channel_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     return ok({"items": connect_service.list_messages(db, user, channel_id)})

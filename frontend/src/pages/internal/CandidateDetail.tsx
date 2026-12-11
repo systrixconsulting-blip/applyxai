@@ -18,13 +18,14 @@ import { MailboxPanel } from "./Mailbox";
 import {
   CandidateApplicationsPanel, CandidateInterviewsPanel, CandidateJobsPanel, CandidateOffersPanel, RunJobsList,
 } from "./CandidatePipeline";
+import { ServiceModePanel } from "./ServiceMode";
 import {
   ExecutionBadge, Fact, PersonCell, candidateSubline, isActiveExecution, needsMyReview, personName, scopeLabel,
   useExecutionQueue,
 } from "./shared";
 
 const TABS = [
-  "overview", "brief", "logins", "chat", "jobs", "applications", "interviews", "offers", "reviews", "runs", "portals", "mailbox",
+  "overview", "brief", "logins", "chat", "jobs", "applications", "interviews", "offers", "reviews", "runs", "portals", "mailbox", "service",
 ] as const;
 type Tab = (typeof TABS)[number];
 
@@ -124,6 +125,7 @@ export function InternalCandidatePage() {
     { id: "runs", label: `Runs (${runsCount})` },
     { id: "portals", label: "Portals" },
     { id: "mailbox", label: "Mailbox" },
+    { id: "service", label: "Service mode" },
   ];
 
   return (
@@ -278,6 +280,7 @@ export function InternalCandidatePage() {
 
       {tab === "portals" && <PortalsPanel candidateId={id} candidateName={personName(c)} />}
       {tab === "mailbox" && <MailboxPanel candidateId={id} candidateName={personName(c)} />}
+      {tab === "service" && <ServiceModePanel candidateId={id} />}
 
       {tab === "runs" && (
         <div className="space-y-6">

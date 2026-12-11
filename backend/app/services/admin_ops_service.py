@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import csv
 import io
+import logging
 import uuid
 from datetime import datetime, timezone
 
@@ -15,11 +16,14 @@ from sqlalchemy.orm import Session
 
 from backend.app.core.errors import AppError
 from backend.app.models import (
-    CompanyAiReview, CompanyDirectoryProfile, Entitlement, EntitlementStatus, Job, Payment, SearchConfig, User,
+    CompanyAiReview, CompanyDirectoryProfile, CompanyTrust, EmployerPortal, Entitlement, EntitlementStatus,
+    Job, JobSource, Payment, SearchConfig, User,
 )
-from backend.app.services import company_directory_service, entitlement_service
+from backend.app.services import company_directory_service, entitlement_service, job_discovery
 from backend.app.services.admin_service import _audit, _iso, _like
 from backend.app.services.notification_service import notify
+
+logger = logging.getLogger("applyxai.admin_ops")
 
 REFUNDABLE = {"captured", "paid", "succeeded"}
 REMOVED = "removed"
@@ -78,6 +82,12 @@ def refund_payment(db: Session, admin: User, payment_id: uuid.UUID, *, amount_ce
     notify(db, payment.user_id, "billing", "A refund was issued",
            f"{amount / 100:.2f} {payment.currency} was refunded for {payment.description or 'your payment'}.", "/app/billing")
     db.flush()
+    try:
+        from backend.app.services import finance_ledger_service
+
+        finance_ledger_service.post_payment_refund(db, payment, amount, actor=admin)
+    except Exception:
+        logger.exception("Finance ledger refund post failed for payment %s", payment.id)
     from backend.app.services import billing_service
 
     return {**billing_service.payment_out(payment), "provider": payment.provider, "reference": reference}
@@ -117,31 +127,114 @@ def export_jobs(db: Session, *, q: str | None = None, source: str | None = None,
 
 
 # ------------------------------------------------------------------------------------------ companies
-def update_company(db: Session, admin: User, name: str, *, company_name: str | None = None, website: str | None = None,
-                   location: str | None = None, industry: str | None = None, about: str | None = None) -> dict:
+def update_company(
+    db: Session,
+    admin: User,
+    name: str,
+    *,
+    company_name: str | None = None,
+    website: str | None = None,
+    location: str | None = None,
+    industry: str | None = None,
+    about: str | None = None,
+    logo_url: str | None = None,
+    intelligence: dict | None = None,
+) -> dict:
+    from sqlalchemy.orm.attributes import flag_modified
+
+    from backend.app.services import company_intelligence
+
     key = company_directory_service.company_key(name)
     if not key:
         raise AppError("NOT_FOUND", "Company not found", 404)
     profile = company_directory_service.get_or_create_profile(db, name)
     changes = {}
-    for field, value in (("company_name", company_name), ("website", website), ("location", location), ("industry", industry), ("about", about)):
+    for field, value, limit in (
+        ("company_name", company_name, 255),
+        ("website", website, 512),
+        ("location", location, 255),
+        ("industry", industry, 255),
+        ("about", about, 5000),
+        ("logo_url", logo_url, 1024),
+    ):
         if value is None:
             continue
         cleaned = value.strip()
         if field == "company_name" and not cleaned:
             raise AppError("VALIDATION_ERROR", "A company needs a name.", 422)
         if getattr(profile, field) != cleaned:
-            changes[field] = [getattr(profile, field), cleaned[:2000]]
-            setattr(profile, field, cleaned[:2000])
+            changes[field] = [getattr(profile, field), cleaned[:limit]]
+            setattr(profile, field, cleaned[:limit])
     if "website" in changes and changes["website"][1] and not changes["website"][1].lower().startswith(("http://", "https://")):
         raise AppError("VALIDATION_ERROR", "The website must start with http:// or https://.", 422)
-    _audit(db, admin, "company.update", None, target_label=profile.company_name[:300], **changes)
+    if "logo_url" in changes and changes["logo_url"][1] and not changes["logo_url"][1].lower().startswith(("http://", "https://")):
+        raise AppError("VALIDATION_ERROR", "The logo URL must start with http:// or https://.", 422)
+
+    if intelligence is not None:
+        if not isinstance(intelligence, dict):
+            raise AppError("VALIDATION_ERROR", "Intelligence must be an object.", 422)
+        prev = profile.intelligence if isinstance(profile.intelligence, dict) else {}
+        if isinstance(intelligence, dict) and not intelligence.get("collected_at") and prev.get("collected_at"):
+            intelligence = {**intelligence, "collected_at": prev.get("collected_at")}
+        normalized = company_intelligence.normalize_intelligence(intelligence)
+        profile.intelligence = normalized
+        flag_modified(profile, "intelligence")
+        changes["intelligence"] = True
+        # Keep directory scalars aligned with intelligence when those fields were not sent.
+        basic = normalized.get("basic") if isinstance(normalized.get("basic"), dict) else {}
+        locs = normalized.get("locations") if isinstance(normalized.get("locations"), dict) else {}
+        if website is None and str(basic.get("website") or "").strip():
+            profile.website = str(basic.get("website") or "").strip()[:512]
+        if industry is None and str(basic.get("industry") or "").strip():
+            profile.industry = str(basic.get("industry") or "").strip()[:255]
+        if about is None and str(basic.get("description") or "").strip():
+            profile.about = str(basic.get("description") or "").strip()[:5000]
+        if location is None:
+            loc = str(locs.get("city") or locs.get("headquarters_address") or basic.get("headquarters") or "").strip()
+            if loc:
+                profile.location = loc[:255]
+        if logo_url is None and str(basic.get("logo_url") or "").strip():
+            profile.logo_url = str(basic.get("logo_url") or "").strip()[:1024]
+
+    # Keep company_key aligned with the display name so later enrich/detail lookups hit this row.
+    display = str(profile.company_name or name).strip()
+    new_key = company_directory_service.company_key(display)
+    if new_key and new_key != profile.company_key:
+        other = company_directory_service.get_profile(db, display)
+        if other is not None and other.id != profile.id:
+            for field in ("website", "location", "industry", "about", "logo_url"):
+                if not str(getattr(profile, field) or "").strip() and str(getattr(other, field) or "").strip():
+                    setattr(profile, field, getattr(other, field))
+            if not (profile.contacts or []) and (other.contacts or []):
+                profile.contacts = list(other.contacts or [])
+            if not (profile.source_pages or []) and (other.source_pages or []):
+                profile.source_pages = list(other.source_pages or [])
+            if not (profile.job_links or []) and (other.job_links or []):
+                profile.job_links = list(other.job_links or [])
+            if not (profile.intelligence or {}) and (other.intelligence or {}):
+                profile.intelligence = dict(other.intelligence or {})
+            company_directory_service.clear_stale_firecrawl_error(other)
+            db.delete(other)
+            db.flush()
+        changes["company_key"] = [profile.company_key, new_key]
+        profile.company_key = new_key
+        profile.company_name = display[:255]
+
+    company_directory_service.clear_stale_firecrawl_error(profile)
+    audit_payload = {k: v for k, v in changes.items() if k != "intelligence"}
+    if changes.get("intelligence"):
+        audit_payload["intelligence_updated"] = True
+    _audit(db, admin, "company.update", None, target_label=profile.company_name[:300], **audit_payload)
     db.flush()
-    # A new website is the best seed for HR profiling — queue it when Firecrawl is configured.
-    if "website" in changes and changes["website"][1]:
-        company_directory_service.schedule_enrichment(profile.company_name, force=False)
-    return {"company": profile.company_name, "website": profile.website, "location": profile.location,
-            "industry": profile.industry, "about": profile.about}
+    return {
+        "company": profile.company_name,
+        "website": profile.website,
+        "location": profile.location,
+        "industry": profile.industry,
+        "about": profile.about,
+        "logo_url": profile.logo_url or "",
+        "intelligence": profile.intelligence if isinstance(profile.intelligence, dict) else {},
+    }
 
 
 def merge_companies(db: Session, admin: User, source: str, target: str) -> dict:
@@ -190,6 +283,89 @@ def merge_companies(db: Session, admin: User, source: str, target: str) -> dict:
     _audit(db, admin, "company.merge", None, target_label=f"{source.strip()} -> {target_name}"[:300], jobs=len(jobs), search_filters=filters)
     db.flush()
     return {"company": target_name, "jobs_moved": len(jobs), "search_filters_updated": filters}
+
+
+def delete_company(db: Session, admin: User, name: str, *, confirm_name: str) -> dict:
+    """Permanently remove a company: directory profile, career job source, sourced jobs, and related trust data."""
+    display = (name or "").strip()
+    confirm = (confirm_name or "").strip()
+    if not display:
+        raise AppError("VALIDATION_ERROR", "Company name is required.", 422)
+    if confirm.casefold() != display.casefold():
+        raise AppError(
+            "VALIDATION_ERROR",
+            "Type the company name exactly to confirm deletion.",
+            422,
+        )
+    key = company_directory_service.company_key(display)
+    if not key:
+        raise AppError("NOT_FOUND", "Company not found", 404)
+
+    profile = company_directory_service.get_profile(db, display)
+    source = job_discovery.find_job_source_for_company(db, (profile.company_name if profile else None) or display)
+    jobs = list(
+        db.scalars(
+            select(Job).where(
+                or_(
+                    Job.company_key == key,
+                    func.lower(func.trim(Job.company)) == key,
+                )
+            )
+        ).all()
+    )
+    if profile is None and source is None and not jobs:
+        raise AppError("NOT_FOUND", "Company not found", 404)
+
+    job_ids = [job.id for job in jobs]
+    for job in jobs:
+        db.delete(job)
+
+    source_key = ""
+    if source is not None:
+        source_key = str(source.key or "")
+        db.delete(source)
+
+    for review in db.scalars(select(CompanyAiReview).where(CompanyAiReview.company_key == key)).all():
+        db.delete(review)
+    for trust in db.scalars(select(CompanyTrust).where(CompanyTrust.company_key == key)).all():
+        db.delete(trust)
+    portals_removed = 0
+    for portal in db.scalars(select(EmployerPortal).where(EmployerPortal.company_key == key)).all():
+        db.delete(portal)
+        portals_removed += 1
+
+    filters = 0
+    for config in db.scalars(select(SearchConfig)).all():
+        names = list(config.companies) if isinstance(config.companies, list) else []
+        kept = [n for n in names if str(n).strip().lower() != key]
+        if len(kept) != len(names):
+            config.companies = kept
+            filters += 1
+
+    if profile is not None:
+        db.delete(profile)
+
+    _audit(
+        db,
+        admin,
+        "company.delete",
+        None,
+        target_label=display[:300],
+        jobs_deleted=len(job_ids),
+        source_key=source_key,
+        search_filters_updated=filters,
+        portals_removed=portals_removed,
+    )
+    db.flush()
+    return {
+        "company": display,
+        "jobs_deleted": len(job_ids),
+        "source_deleted": bool(source_key),
+        "source_key": source_key,
+        "search_filters_updated": filters,
+        "portals_removed": portals_removed,
+        "profile_deleted": profile is not None,
+    }
 
 
 # ------------------------------------------------------------------------------------------ entitlements

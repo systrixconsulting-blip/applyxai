@@ -1,0 +1,1 @@
+{"success":true,"data":{"workspace":"internal_agent","role":"internal_agent","permissions":["candidates.assigned.read","candidates.service_mode.read","candidates.service_mode.write","crm.accounts.read","crm.leads.read","crm.leads.write","fulfilment.tasks","orders.read"]}}

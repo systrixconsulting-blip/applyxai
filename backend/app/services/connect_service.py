@@ -24,24 +24,37 @@ def _slugify(name: str) -> str:
     return f"{base}-{uuid.uuid4().hex[:6]}"
 
 
-def channel_out(ch: ConnectChannel, *, member_count: int = 0) -> dict:
+def _user_label(user: User | None) -> str | None:
+    if user is None:
+        return None
+    name = f"{(user.first_name or '').strip()} {(user.last_name or '').strip()}".strip()
+    return name or (user.email or None)
+
+
+def channel_out(ch: ConnectChannel, *, member_count: int = 0, created_by: User | None = None) -> dict:
     return {
         "id": str(ch.id),
         "slug": ch.slug,
         "name": ch.name,
         "kind": ch.kind,
         "candidate_user_id": str(ch.candidate_user_id) if ch.candidate_user_id else None,
+        "created_by_user_id": str(ch.created_by_user_id) if ch.created_by_user_id else None,
+        "created_by": _user_label(created_by),
         "is_archived": bool(ch.is_archived),
         "member_count": member_count,
         "created_at": ch.created_at.isoformat() if ch.created_at else None,
     }
 
 
-def message_out(msg: ConnectMessage) -> dict:
+def message_out(msg: ConnectMessage, *, author: User | None = None) -> dict:
+    label = _user_label(author)
+    if label is None and msg.is_ai:
+        label = "AI"
     return {
         "id": str(msg.id),
         "channel_id": str(msg.channel_id),
         "author_user_id": str(msg.author_user_id) if msg.author_user_id else None,
+        "author": label,
         "body": msg.body,
         "is_ai": bool(msg.is_ai),
         "is_internal_note": bool(msg.is_internal_note),
@@ -98,7 +111,7 @@ def create_channel(
             )
         )
     db.flush()
-    return channel_out(ch, member_count=len(members))
+    return channel_out(ch, member_count=len(members), created_by=actor)
 
 
 def list_channels(db: Session, user: User) -> list[dict]:
@@ -118,10 +131,15 @@ def list_channels(db: Session, user: User) -> list[dict]:
                 .order_by(ConnectChannel.created_at.desc())
             )
         )
+    creator_ids = {ch.created_by_user_id for ch in rows if ch.created_by_user_id}
+    creators = {
+        u.id: u
+        for u in (list(db.scalars(select(User).where(User.id.in_(creator_ids)))) if creator_ids else [])
+    }
     out = []
     for ch in rows:
         count = len(_member_ids(db, ch.id))
-        out.append(channel_out(ch, member_count=count))
+        out.append(channel_out(ch, member_count=count, created_by=creators.get(ch.created_by_user_id)))
     return out
 
 
@@ -155,7 +173,20 @@ def post_message(
     )
     db.add(msg)
     db.flush()
-    return message_out(msg)
+    return message_out(msg, author=user)
+
+
+def archive_channel(db: Session, actor: User, channel_id: uuid.UUID) -> dict:
+    """Soft-archive a channel (admin only). Listed channels exclude archived rows."""
+    _require_connect()
+    if not getattr(actor, "is_admin", False):
+        raise AppError("FORBIDDEN", "Only admins can archive channels.", 403)
+    ch = db.get(ConnectChannel, channel_id)
+    if ch is None:
+        raise AppError("NOT_FOUND", "Channel not found.", 404)
+    ch.is_archived = True
+    db.flush()
+    return channel_out(ch, member_count=len(_member_ids(db, ch.id)), created_by=actor)
 
 
 def list_messages(db: Session, user: User, channel_id: uuid.UUID, *, limit: int = 100) -> list[dict]:
@@ -174,4 +205,9 @@ def list_messages(db: Session, user: User, channel_id: uuid.UUID, *, limit: int 
     # Hide internal notes from the candidate on private threads.
     if ch.kind == "candidate_private" and ch.candidate_user_id == user.id:
         rows = [r for r in rows if not r.is_internal_note]
-    return [message_out(r) for r in rows]
+    author_ids = {r.author_user_id for r in rows if r.author_user_id}
+    authors = {
+        u.id: u
+        for u in (list(db.scalars(select(User).where(User.id.in_(author_ids)))) if author_ids else [])
+    }
+    return [message_out(r, author=authors.get(r.author_user_id)) for r in rows]

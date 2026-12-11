@@ -115,6 +115,7 @@ def register(
     organization: str = "",
     referral_code: str = "",
     candidate_referral_code: str = "",
+    preferred_subdomain: str = "",
     agreed: bool = False,
 ) -> tuple[User | None, str | None]:
     """
@@ -146,6 +147,7 @@ def register(
             phone=phone, gstin=gstin, pan_number=pan_number,
             partner_id=partner.id if partner else None,
             source="partner" if partner else "direct",
+            preferred_subdomain=preferred_subdomain,
         )
     elif account_type == "partner":
         from backend.app.services.partner_service import register as register_partner

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -10,6 +12,8 @@ from backend.app.core.errors import AppError
 from backend.app.models.ai_workforce import AiWorker
 
 # Stable logical IDs — exactly eleven. Interview coaching is intentionally absent.
+# implementation_status is the single source of truth for registry rows and
+# provider_capability_matrix() (via capability_matrix_from_registry()).
 WORKER_SPECS: tuple[dict, ...] = (
     {
         "worker_key": "career_manager",
@@ -19,6 +23,13 @@ WORKER_SPECS: tuple[dict, ...] = (
         "allowed_tools": ["pipeline", "task_engine", "job_brief"],
         "timeout_seconds": 60,
         "max_retries": 2,
+        "implementation_status": "LIVE_INTEGRATED",
+        "matrix_key": "career_manager_planning",
+        "matrix": {
+            "adapter": "career_plan",
+            "validated_live": False,
+            "note": "Gated LIVE JSON via workforce provider",
+        },
     },
     {
         "worker_key": "career_analyst",
@@ -28,6 +39,13 @@ WORKER_SPECS: tuple[dict, ...] = (
         "allowed_tools": ["career_ai_service", "job_brief_suggest", "conversation"],
         "timeout_seconds": 45,
         "max_retries": 1,
+        "implementation_status": "LIVE_INTEGRATED",
+        "matrix_key": "career_analyst_conversation",
+        "matrix": {
+            "adapter": "career_analyst_chat",
+            "validated_live": False,
+            "note": "Gated LIVE JSON via workforce provider",
+        },
     },
     {
         "worker_key": "profile_analyst",
@@ -37,6 +55,13 @@ WORKER_SPECS: tuple[dict, ...] = (
         "allowed_tools": ["master_profile_service", "profile_ai_enhance"],
         "timeout_seconds": 90,
         "max_retries": 1,
+        "implementation_status": "LIVE_INTEGRATED",
+        "matrix_key": "profile_analysis",
+        "matrix": {
+            "adapter": "profile_analysis",
+            "validated_live": False,
+            "note": "Gated LIVE JSON via workforce provider",
+        },
     },
     {
         "worker_key": "job_discovery",
@@ -46,6 +71,14 @@ WORKER_SPECS: tuple[dict, ...] = (
         "allowed_tools": ["job_discovery", "brief_search"],
         "timeout_seconds": 120,
         "max_retries": 1,
+        "implementation_status": "SERVICE_INTEGRATED",
+        "matrix_key": "job_discovery",
+        "matrix": {
+            "adapter": "deterministic",
+            "ai_optional": False,
+            "validated_live": False,
+            "note": "Deterministic sources; AI optional",
+        },
     },
     {
         "worker_key": "job_matching",
@@ -55,6 +88,13 @@ WORKER_SPECS: tuple[dict, ...] = (
         "allowed_tools": ["job_match", "job_ranker_service"],
         "timeout_seconds": 30,
         "max_retries": 1,
+        "implementation_status": "LIVE_INTEGRATED",
+        "matrix_key": "job_match_explanations",
+        "matrix": {
+            "adapter": "job_match_explain",
+            "validated_live": False,
+            "note": "Gated LIVE JSON explanations; ranking remains service-integrated",
+        },
     },
     {
         "worker_key": "account_creation",
@@ -64,6 +104,14 @@ WORKER_SPECS: tuple[dict, ...] = (
         "allowed_tools": ["portal_service", "job_signup_service", "mock_portal_adapter"],
         "timeout_seconds": 300,
         "max_retries": 0,
+        "implementation_status": "FUNCTIONAL_MOCK",
+        "matrix_key": "account_creation",
+        "matrix": {
+            "adapter": "ledger+mock_portal",
+            "ai_optional": False,
+            "validated_live": False,
+            "note": "Mock portal registration only; live external signup gated off",
+        },
     },
     {
         "worker_key": "resume_specialist",
@@ -73,6 +121,13 @@ WORKER_SPECS: tuple[dict, ...] = (
         "allowed_tools": ["resume_ai_service", "resume_service"],
         "timeout_seconds": 120,
         "max_retries": 1,
+        "implementation_status": "LIVE_INTEGRATED",
+        "matrix_key": "resume_tailoring",
+        "matrix": {
+            "adapter": "resume_tailor",
+            "validated_live": False,
+            "note": "Gated LIVE JSON via workforce provider",
+        },
     },
     {
         "worker_key": "cover_letter_specialist",
@@ -82,6 +137,13 @@ WORKER_SPECS: tuple[dict, ...] = (
         "allowed_tools": ["resume_ai_cover", "screening_ai_service"],
         "timeout_seconds": 60,
         "max_retries": 1,
+        "implementation_status": "LIVE_INTEGRATED",
+        "matrix_key": "cover_letter_generation",
+        "matrix": {
+            "adapter": "cover_letter_gen",
+            "validated_live": False,
+            "note": "Gated LIVE JSON via workforce provider",
+        },
     },
     {
         "worker_key": "application_manager",
@@ -91,6 +153,14 @@ WORKER_SPECS: tuple[dict, ...] = (
         "allowed_tools": ["application_preparation_service", "execution_orchestrator", "mock_destination"],
         "timeout_seconds": 180,
         "max_retries": 1,
+        "implementation_status": "FUNCTIONAL_MOCK",
+        "matrix_key": "application_manager",
+        "matrix": {
+            "adapter": "ledger+mock_apply",
+            "ai_optional": False,
+            "validated_live": False,
+            "note": "Mock apply + ledger; live destination submit gated separately",
+        },
     },
     {
         "worker_key": "mail_manager",
@@ -100,6 +170,13 @@ WORKER_SPECS: tuple[dict, ...] = (
         "allowed_tools": ["mailbox_service", "mail_apply_service"],
         "timeout_seconds": 60,
         "max_retries": 1,
+        "implementation_status": "FUNCTIONAL_MOCK",
+        "matrix_key": "mail_classification_drafting",
+        "matrix": {
+            "adapter": "mail_classify",
+            "validated_live": False,
+            "note": "Classify/draft fixtures only; outbound external send remains gated/mock",
+        },
     },
     {
         "worker_key": "quality_control",
@@ -109,10 +186,37 @@ WORKER_SPECS: tuple[dict, ...] = (
         "allowed_tools": ["job_verification_service", "company_trust", "prep_validation"],
         "timeout_seconds": 60,
         "max_retries": 0,
+        "implementation_status": "LIVE_INTEGRATED",
+        "matrix_key": "semantic_quality_control",
+        "matrix": {
+            "adapter": "semantic_qc",
+            "validated_live": False,
+            "note": "Deterministic gates + gated LIVE semantic QC JSON",
+        },
     },
 )
 
 EXPECTED_WORKER_COUNT = 11
+
+
+def capability_matrix_from_registry() -> dict[str, Any]:
+    """Derive provider capability entries from WORKER_SPECS (single source of truth)."""
+    capabilities: dict[str, Any] = {}
+    for spec in WORKER_SPECS:
+        matrix_key = spec.get("matrix_key")
+        if not matrix_key:
+            continue
+        entry: dict[str, Any] = {
+            "class": spec["implementation_status"],
+            "worker_key": spec["worker_key"],
+            "validated_live": False,
+        }
+        extra = spec.get("matrix") or {}
+        entry.update(extra)
+        # Status always wins over any stale matrix.class copy.
+        entry["class"] = spec["implementation_status"]
+        capabilities[str(matrix_key)] = entry
+    return capabilities
 
 
 def assert_workforce_enabled() -> None:
@@ -141,6 +245,7 @@ def ensure_registry(db: Session) -> list[AiWorker]:
             row.allowed_tools = list(spec["allowed_tools"])
             row.timeout_seconds = int(spec["timeout_seconds"])
             row.max_retries = int(spec["max_retries"])
+            row.implementation_status = spec.get("implementation_status", "REGISTRY_ONLY")
             continue
         row = AiWorker(
             worker_key=key,
@@ -150,6 +255,7 @@ def ensure_registry(db: Session) -> list[AiWorker]:
             allowed_tools=list(spec["allowed_tools"]),
             timeout_seconds=int(spec["timeout_seconds"]),
             max_retries=int(spec["max_retries"]),
+            implementation_status=spec.get("implementation_status", "REGISTRY_ONLY"),
             config_version="1",
             enabled=True,
         )
@@ -179,6 +285,7 @@ def worker_out(row: AiWorker) -> dict:
         "allowed_tools": list(row.allowed_tools or []),
         "timeout_seconds": row.timeout_seconds,
         "max_retries": row.max_retries,
+        "implementation_status": row.implementation_status or "REGISTRY_ONLY",
         # Activity is empty until durable tasks exist for the candidate — never fabricate.
         "activity": [],
     }

@@ -20,8 +20,19 @@ router = APIRouter(prefix="/automation", tags=["automation"])
 def _resolve_desktop_app_installer():
     """Single product installer: ApplyXAI Desktop (automation worker bundled inside)."""
     settings = get_settings()
-    if settings.DESKTOP_APP_SETUP_PATH.is_file():
-        return settings.DESKTOP_APP_SETUP_PATH, "ApplyXAI-Desktop-Setup.exe"
+    stable = settings.DESKTOP_APP_SETUP_PATH
+    if stable.is_file():
+        return stable, "ApplyXAI-Desktop-Setup.exe"
+    # Prefer newest versioned NSIS artifact from electron-builder (ApplyXAI-Desktop-Setup-vX.Y.Z.exe).
+    dist_dir = stable.parent
+    if dist_dir.is_dir():
+        versioned = sorted(
+            dist_dir.glob("ApplyXAI-Desktop-Setup-v*.exe"),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        if versioned:
+            return versioned[0], versioned[0].name
     return None, None
 
 
@@ -30,17 +41,17 @@ def overview(user: User = Depends(get_current_user), db: Session = Depends(get_d
     return ok(automation_service.overview(db, user.id))
 
 
-@router.post("/start", status_code=201, summary="Queue a run for your desktop agent")
+@router.post("/start", status_code=201, summary="Start server-side career automation (central browser)")
 def start(body: StartRunIn | None = None, user: User = Depends(get_current_user), db: Session = Depends(get_db),
           limiter: RateLimiter = Depends(get_rate_limiter)):
     limiter.hit("30/hour", "automation-start", str(user.id))
     payload = body or StartRunIn()
-    run = automation_service.start_run(
+    result = automation_service.start_run(
         db, user, dry_run=payload.dry_run, resume_mode=payload.resume_mode,
         sources=list(payload.sources), switch_after=payload.switch_after,
     )
     db.commit()
-    return ok(run_out(run))
+    return ok(result)
 
 
 @router.get("/profile-sync/readiness", summary="Whether Master Profile is ready to sync to LinkedIn")
@@ -48,7 +59,7 @@ def profile_sync_readiness(user: User = Depends(get_current_user), db: Session =
     return ok(automation_service.profile_sync_readiness(db, user.id))
 
 
-@router.post("/profile-sync/start", status_code=201, summary="Queue a LinkedIn profile sync for your desktop agent")
+@router.post("/profile-sync/start", status_code=201, summary="Queue LinkedIn profile sync on the server browser")
 def profile_sync_start(body: StartProfileSyncIn | None = None, user: User = Depends(get_current_user),
                        db: Session = Depends(get_db), limiter: RateLimiter = Depends(get_rate_limiter)):
     limiter.hit("10/hour", "profile-sync-start", str(user.id))

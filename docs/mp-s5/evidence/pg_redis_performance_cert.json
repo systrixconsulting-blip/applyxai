@@ -1,0 +1,191 @@
+{
+  "started_at": "2026-12-08T10:27:08.335382+00:00",
+  "base": "http://127.0.0.1:8010",
+  "thresholds": {
+    "max_error_rate": 0.05,
+    "p95_api_ms": 3000,
+    "p99_api_ms": 8000
+  },
+  "hardware_note": "Local Windows lab against PostgreSQL:5435 / Redis:6380 / HTTP API \u2014 not hosted capacity.",
+  "stages": [
+    {
+      "stage": 10,
+      "mode": "STANDARD",
+      "wall_sec": 0.117,
+      "p50_ms": 72.78,
+      "p95_ms": 123.45,
+      "p99_ms": 123.45,
+      "error_rate": 0.0,
+      "errors": 0,
+      "completion_rate": 1.0,
+      "passed": true,
+      "infra": "postgresql+redis+http_api"
+    },
+    {
+      "stage": 25,
+      "mode": "STANDARD",
+      "wall_sec": 0.252,
+      "p50_ms": 175.71,
+      "p95_ms": 223.23,
+      "p99_ms": 237.8,
+      "error_rate": 0.0,
+      "errors": 0,
+      "completion_rate": 1.0,
+      "passed": true,
+      "infra": "postgresql+redis+http_api"
+    },
+    {
+      "stage": 50,
+      "mode": "STANDARD",
+      "wall_sec": 0.608,
+      "p50_ms": 402.0,
+      "p95_ms": 544.35,
+      "p99_ms": 571.14,
+      "error_rate": 0.0,
+      "errors": 0,
+      "completion_rate": 1.0,
+      "passed": true,
+      "infra": "postgresql+redis+http_api"
+    },
+    {
+      "stage": 100,
+      "mode": "STANDARD",
+      "wall_sec": 0.839,
+      "p50_ms": 299.91,
+      "p95_ms": 433.26,
+      "p99_ms": 473.42,
+      "error_rate": 0.0,
+      "errors": 0,
+      "completion_rate": 1.0,
+      "passed": true,
+      "infra": "postgresql+redis+http_api"
+    },
+    {
+      "stage": 10,
+      "mode": "HYBRID",
+      "wall_sec": 0.129,
+      "p50_ms": 71.4,
+      "p95_ms": 131.16,
+      "p99_ms": 131.16,
+      "error_rate": 0.0,
+      "errors": 0,
+      "completion_rate": 1.0,
+      "passed": true,
+      "infra": "postgresql+redis+http_api"
+    },
+    {
+      "stage": 25,
+      "mode": "HYBRID",
+      "wall_sec": 0.305,
+      "p50_ms": 219.72,
+      "p95_ms": 274.25,
+      "p99_ms": 292.38,
+      "error_rate": 0.0,
+      "errors": 0,
+      "completion_rate": 1.0,
+      "passed": true,
+      "infra": "postgresql+redis+http_api"
+    },
+    {
+      "stage": 50,
+      "mode": "HYBRID",
+      "wall_sec": 0.565,
+      "p50_ms": 349.79,
+      "p95_ms": 487.44,
+      "p99_ms": 525.53,
+      "error_rate": 0.0,
+      "errors": 0,
+      "completion_rate": 1.0,
+      "passed": true,
+      "infra": "postgresql+redis+http_api"
+    },
+    {
+      "stage": 100,
+      "mode": "HYBRID",
+      "wall_sec": 1.157,
+      "p50_ms": 437.44,
+      "p95_ms": 568.26,
+      "p99_ms": 615.26,
+      "error_rate": 0.0,
+      "errors": 0,
+      "completion_rate": 1.0,
+      "passed": true,
+      "infra": "postgresql+redis+http_api"
+    },
+    {
+      "stage": 10,
+      "mode": "WORKFORCE",
+      "wall_sec": 0.126,
+      "p50_ms": 87.36,
+      "p95_ms": 131.16,
+      "p99_ms": 131.16,
+      "error_rate": 0.0,
+      "errors": 0,
+      "completion_rate": 1.0,
+      "passed": true,
+      "infra": "postgresql+redis+http_api"
+    },
+    {
+      "stage": 25,
+      "mode": "WORKFORCE",
+      "wall_sec": 0.299,
+      "p50_ms": 223.15,
+      "p95_ms": 282.36,
+      "p99_ms": 286.86,
+      "error_rate": 0.0,
+      "errors": 0,
+      "completion_rate": 1.0,
+      "passed": true,
+      "infra": "postgresql+redis+http_api"
+    },
+    {
+      "stage": 50,
+      "mode": "WORKFORCE",
+      "wall_sec": 0.544,
+      "p50_ms": 338.03,
+      "p95_ms": 494.31,
+      "p99_ms": 516.96,
+      "error_rate": 0.0,
+      "errors": 0,
+      "completion_rate": 1.0,
+      "passed": true,
+      "infra": "postgresql+redis+http_api"
+    },
+    {
+      "stage": 100,
+      "mode": "WORKFORCE",
+      "wall_sec": 1.276,
+      "p50_ms": 403.78,
+      "p95_ms": 748.26,
+      "p99_ms": 820.22,
+      "error_rate": 0.0,
+      "errors": 0,
+      "completion_rate": 1.0,
+      "passed": true,
+      "infra": "postgresql+redis+http_api"
+    }
+  ],
+  "deferred": [],
+  "resources": {
+    "cpu_count": 8
+  },
+  "resources_after": {
+    "cpu_count": 8
+  },
+  "finished_at": "2026-12-08T10:27:14.864522+00:00",
+  "passed_stages": 12,
+  "local_certification": "PASS",
+  "redis_utilization": {
+    "used_memory_human": "4.65M",
+    "connected_clients": 2,
+    "instantaneous_ops_per_sec": 0,
+    "keyspace_hits": 573,
+    "keyspace_misses": 22
+  },
+  "database_connection_utilization": {
+    "active": 1,
+    "total": 6,
+    "waiting": 5
+  },
+  "database_name": "applyxainew_test"
+}

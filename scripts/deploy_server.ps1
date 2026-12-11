@@ -1,8 +1,8 @@
 # Push the current branch to GitHub, then update the EC2 checkout.
 $ErrorActionPreference = "Stop"
 
-$Key = Join-Path $env:USERPROFILE ".ssh\new-applyxai-key.pem"
-$Target = "ubuntu@ec2-32-237-22-143.ap-southeast-2.compute.amazonaws.com"
+$Key = if ($env:APPLYXAI_SSH_KEY) { $env:APPLYXAI_SSH_KEY } else { Join-Path $env:USERPROFILE "Documents\applyxai.pem" }
+$Target = if ($env:APPLYXAI_SSH_TARGET) { $env:APPLYXAI_SSH_TARGET } else { "ubuntu@52.63.211.116" }
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 
 if (-not (Test-Path -LiteralPath $Key)) {

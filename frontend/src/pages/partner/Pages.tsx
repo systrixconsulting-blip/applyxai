@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useSession, useSetSession } from "../../auth/session";
 import { TextArea, TextInput } from "../../components/form";
 import { ConfirmDialog } from "../../components/Modal";
@@ -48,6 +48,41 @@ export function PartnerDashboardPage() {
         <Card><p className="text-sm text-slate-500">Institutes</p><p className="mt-1 text-2xl font-semibold">{data.institutes}</p></Card>
         <Card><p className="text-sm text-slate-500">Clicks</p><p className="mt-1 text-2xl font-semibold">{data.partner.click_count}</p></Card>
         <Card><p className="text-sm text-slate-500">Available</p><p className="mt-1 text-2xl font-semibold">{formatMoney(data.partner.wallet.available_cents, "INR")}</p></Card>
+      </div>
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        <Card>
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-slate-900">Recent institutes</h2>
+            <Link to="/partner/institutes" className="text-sm font-medium text-brand-700 hover:underline">View all</Link>
+          </div>
+          {!data.recent_institutes.length ? (
+            <EmptyState title="No institutes yet" />
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {data.recent_institutes.map((i) => (
+                <li key={i.id} className="flex justify-between gap-3 py-3 text-sm">
+                  <p className="font-medium">{i.name}</p>
+                  <Badge>{i.status}</Badge>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+        <Card>
+          <h2 className="mb-3 text-sm font-semibold text-slate-900">Recent commissions</h2>
+          {!data.recent_commissions.length ? (
+            <EmptyState title="No commissions yet" />
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {data.recent_commissions.map((c) => (
+                <li key={c.id} className="flex justify-between gap-3 py-3 text-sm">
+                  <span>{formatDate(c.created_at)}{c.institute_name ? ` · ${c.institute_name}` : ""}</span>
+                  <span>{formatMoney(c.amount_cents, c.currency)} <Badge>{c.status}</Badge></span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
       </div>
       <Card className="mt-6">
         <p className="text-sm text-slate-600">Referral link</p>
@@ -239,9 +274,20 @@ export function PartnerMarketingPage() {
   const { data, isLoading, error } = useQuery({ queryKey: ["partner", "marketing"], queryFn: partner.marketing });
   if (error) return <Alert kind="error">{errorMessage(error)}</Alert>;
   if (isLoading) return <Spinner />;
+  const main = referralUrl(data?.referral_path ?? "");
   return (
     <>
-      <PageHeader title="Marketing" />
+      <PageHeader
+        title="Marketing"
+        description="Share your referral link and short blurbs with institutes. Commissions follow verified per-student campus payments."
+      />
+      <Card className="mb-4">
+        <p className="text-sm font-medium text-slate-700">Your referral link</p>
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+          <p className="font-mono text-sm break-all">{main || "—"}</p>
+          <Button size="sm" variant="secondary" disabled={!main} onClick={() => void copyOrToast(toast, main)}>Copy link</Button>
+        </div>
+      </Card>
       <div className="grid gap-4 sm:grid-cols-2">
         {(data?.assets ?? []).map((a) => (
           <Card key={a.title}>

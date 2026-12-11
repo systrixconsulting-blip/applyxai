@@ -1,47 +1,16 @@
-"""Profile sync agent path with stand-in engine."""
+"""Server LinkedIn profile sync path (desktop no longer claims these runs)."""
 
-from pathlib import Path
+import uuid
 
-import pytest
-from fastapi.testclient import TestClient
+from sqlalchemy import select
 
-import automation.runner as runner_module
-from agent.client import ApiClient
-from agent.supervisor import Supervisor
-from backend.app.models import User
+from backend.app.models import AutomationJob, JobSiteLogin, User
+from backend.app.services.platform_settings_service import encrypt_secret
 from backend.tests.conftest import csrf_headers
 from backend.tests.test_automation_api import pair
 
-PROFILE_STANDIN = '''
-import os, sys
-sys.path.insert(0, os.getcwd())
-from modules import run_hooks
-run_hooks.emit("profile_sync_started", sections=["headline"])
-run_hooks.emit("profile_section_updated", section="headline", field="headline", detail="standin")
-run_hooks.emit("profile_sync_finished", updated=1, skipped=0, failed=0, stopped=False, error="")
-'''
 
-
-@pytest.fixture
-def profile_engine_script(tmp_path, monkeypatch):
-    script = tmp_path / "profile_engine.py"
-    script.write_text(PROFILE_STANDIN, encoding="utf-8")
-    monkeypatch.setattr(runner_module, "PROFILE_SYNC_SCRIPT", script)
-    return script
-
-
-class AgentHttp:
-    def __init__(self, app):
-        self._client = TestClient(app)
-
-    def request(self, method, url, timeout=None, **kwargs):
-        kwargs.pop("verify", None)
-        kwargs.pop("timeout", None)
-        return self._client.request(method, url, **kwargs)
-
-
-@pytest.fixture
-def profile_ready(make_user):
+def test_profile_sync_queued_server_not_claimed_by_desktop(app, db, make_user):
     alice = make_user("profilesync@example.com")
     h = csrf_headers(alice)
     alice.put(
@@ -61,29 +30,38 @@ def profile_ready(make_user):
         json={"data": {"linkedin_url": "https://www.linkedin.com/in/me/"}},
         headers=h,
     )
-    return alice
 
+    user = db.scalar(select(User).where(User.email == "profilesync@example.com"))
+    db.add(JobSiteLogin(
+        user_id=user.id,
+        site_key="linkedin",
+        site_name="LinkedIn",
+        username="ada@example.com",
+        password_ciphertext=encrypt_secret("secret-pass-1"),
+        added_by="candidate",
+    ))
+    db.commit()
 
-def test_profile_sync_dry_run_e2e(app, db, profile_ready, profile_engine_script, tmp_path):
-    alice = profile_ready
-    agent_http = AgentHttp(app)
-    agent = pair(app, alice)
-    token = agent.headers["Authorization"].split(" ", 1)[1]
-    agent_client = ApiClient("http://testserver", token=token, session=agent_http)
+    ready = alice.get("/api/automation/profile-sync/readiness")
+    assert ready.status_code == 200
+    assert ready.json()["data"]["ready"] is True, ready.json()
 
-    run_id = alice.post(
+    started = alice.post(
         "/api/automation/profile-sync/start",
         json={"dry_run": True},
-        headers=csrf_headers(alice),
-    ).json()["data"]["id"]
+        headers=h,
+    )
+    assert started.status_code == 201, started.text
+    run_id = started.json()["data"]["id"]
 
-    user = db.query(User).filter_by(email="profilesync@example.com").one()
-    home = tmp_path / "agent_home"
-    sup = Supervisor(agent_client, home, str(user.id))
-    poll = agent_client.poll()
-    assert poll["run"]["id"] == run_id
-    assert poll["run"]["run_kind"] == "linkedin_profile_sync"
-    sup.execute(poll["run"])
+    # Desktop poll must not claim server profile sync.
+    agent = pair(app, alice)
+    poll = agent.post("/api/agent/poll", json={})
+    assert poll.status_code == 200
+    data = poll.json()["data"]
+    assert data.get("run") is None
 
-    run = alice.get(f"/api/automation/{run_id}").json()["data"]
-    assert run["status"] in ("completed", "failed")
+    run = db.get(AutomationJob, uuid.UUID(run_id))
+    assert run is not None
+    assert (run.run_options or {}).get("execution") == "server_playwright"
+    assert run.device_id is None

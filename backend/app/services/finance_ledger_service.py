@@ -1,4 +1,4 @@
-"""Finance ledger MVP — idempotent double-entry postings for paid orders and manual adjustments."""
+"""Finance ledger MVP — idempotent double-entry postings for paid orders, payments, refunds, and manual adjustments."""
 
 from __future__ import annotations
 
@@ -10,9 +10,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.app.core.errors import AppError
+from backend.app.models.billing import Payment
 from backend.app.models.finance_ledger import FinanceLedgerEntry
 from backend.app.models.orders import Order
 from backend.app.models import User
+
+_CAPTURED = frozenset({"captured", "paid", "succeeded", "refunded"})
 
 
 def _now() -> datetime:
@@ -98,6 +101,54 @@ def post_order_payment(db: Session, order: Order, *, actor: User | None = None) 
         source_type="order",
         source_id=str(order.id),
         idempotency_key=f"order-paid:{order.id}",
+        actor=actor,
+    )
+
+
+def post_subscription_payment(db: Session, payment: Payment, *, actor: User | None = None) -> FinanceLedgerEntry | None:
+    """Cash debit / revenue credit when a subscription payment is captured (idempotent)."""
+    amount = int(payment.amount_cents or 0)
+    if amount <= 0:
+        return None
+    status = (payment.status or "").lower()
+    if status not in _CAPTURED:
+        return None
+    return post_entry(
+        db,
+        debit_account="cash",
+        credit_account="revenue",
+        amount_cents=amount,
+        currency=payment.currency or "INR",
+        memo=payment.description or f"Payment {payment.id}",
+        source_type="payment",
+        source_id=str(payment.id),
+        idempotency_key=f"payment-captured:{payment.id}",
+        actor=actor,
+    )
+
+
+def post_payment_refund(
+    db: Session,
+    payment: Payment,
+    amount_cents: int,
+    *,
+    actor: User | None = None,
+) -> FinanceLedgerEntry | None:
+    """Reverse of payment capture: revenue debit / cash credit (idempotent per cumulative refunded)."""
+    amount = int(amount_cents or 0)
+    if amount <= 0:
+        return None
+    refunded_total = int(payment.refunded_cents or 0)
+    return post_entry(
+        db,
+        debit_account="revenue",
+        credit_account="cash",
+        amount_cents=amount,
+        currency=payment.currency or "INR",
+        memo=f"Refund for {payment.description or payment.id}",
+        source_type="refund",
+        source_id=str(payment.id),
+        idempotency_key=f"payment-refund:{payment.id}:{refunded_total}",
         actor=actor,
     )
 

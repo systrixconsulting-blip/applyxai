@@ -52,6 +52,8 @@ class InstituteLead(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     completeness_score: Mapped[int] = mapped_column(Integer, default=0)
     whatsapp_phone: Mapped[str] = mapped_column(String(32), default="", index=True)
+    hold_until: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True, index=True)
+    next_send_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True, index=True)
 
     job: Mapped[InstituteScrapeJob | None] = relationship(back_populates="leads")
     profile: Mapped["InstituteLeadProfile | None"] = relationship(back_populates="lead", uselist=False)

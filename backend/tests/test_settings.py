@@ -9,6 +9,8 @@ STRONG = "x" * 40
 def test_development_defaults_need_no_environment(monkeypatch):
     # Isolate from shell/CI APP_ENV pollution (e.g. APP_ENV=test left by a prior pytest run).
     monkeypatch.delenv("APP_ENV", raising=False)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("REDIS_URL", raising=False)
     s = Settings(_env_file=None)
     assert s.APP_ENV == "development"
     assert s.is_sqlite
@@ -20,6 +22,8 @@ def test_env_example_works_as_a_dev_env_file(monkeypatch):
     from backend.app.core.config import PROJECT_ROOT
 
     monkeypatch.delenv("APP_ENV", raising=False)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("REDIS_URL", raising=False)
     s = Settings(_env_file=PROJECT_ROOT / ".env.example")
     assert s.APP_ENV == "development"
     assert s.DATABASE_URL.startswith("sqlite:///") and s.DATABASE_URL.endswith("storage/applyxai.db")
@@ -80,7 +84,8 @@ def test_production_allows_null_payments_when_monetization_off():
     assert s.ENABLE_MONETIZATION_CHECKOUT_V2 is False
 
 
-def test_cookies_are_not_secure_in_development():
+def test_cookies_are_not_secure_in_development(monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
     assert Settings(_env_file=None).cookie_secure is False
 
 
@@ -89,6 +94,7 @@ def test_app_version_defaults_to_repo_version_file(monkeypatch):
     from backend.app.core.config import PROJECT_ROOT, _product_version_from_file
 
     monkeypatch.delenv("APP_VERSION", raising=False)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
     file_version = (PROJECT_ROOT / "VERSION").read_text(encoding="utf-8").strip().splitlines()[0].strip()
     assert file_version == "1.2.27"
     assert _product_version_from_file() == file_version

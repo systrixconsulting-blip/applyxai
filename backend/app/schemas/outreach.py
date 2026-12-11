@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime, timezone
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
@@ -33,6 +34,22 @@ class LeadProfileIn(BaseModel):
     payload: dict = Field(default_factory=dict)
 
 
+class LeadScheduleIn(BaseModel):
+    """Per-lead outreach hold / next-send schedule. Null clears a field."""
+
+    hold_until: datetime | None = None
+    next_send_at: datetime | None = None
+
+    @field_validator("hold_until", "next_send_at")
+    @classmethod
+    def _aware_utc(cls, value: datetime | None) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+
+
 class LeadBulkActionIn(BaseModel):
     lead_ids: list[uuid.UUID] = Field(min_length=1, max_length=25)
     action: Literal["complete", "enhance"]
@@ -53,14 +70,20 @@ class LeadBulkImportIn(BaseModel):
 class LeadChatIn(BaseModel):
     channel: str = "whatsapp"
     text: str = Field(min_length=1, max_length=4000)
+    subject: str = Field(default="", max_length=500)
 
     @field_validator("channel")
     @classmethod
     def _channel(cls, value: str) -> str:
         cleaned = value.strip().lower()
-        if cleaned != "whatsapp":
-            raise ValueError("Only whatsapp is supported.")
+        if cleaned not in {"whatsapp", "email"}:
+            raise ValueError("channel must be whatsapp or email.")
         return cleaned
+
+    @field_validator("subject")
+    @classmethod
+    def _strip_subject(cls, value: str) -> str:
+        return value.strip()
 
     @field_validator("text")
     @classmethod

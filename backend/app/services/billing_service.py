@@ -124,15 +124,33 @@ def plan_out(plan: Plan) -> dict:
             "currency": plan.currency, "interval": plan.interval}
 
 
-def charge_cents(plan: Plan) -> int:
-    """What a new subscriber pays: personal plans as listed; campus plans are price × minimum students."""
+def charge_cents(plan: Plan, db: Session | None = None) -> int:
+    """What a new subscriber pays: personal plans as listed; campus plans are price × minimum students.
+
+    When platform GST is enabled with tax-exclusive pricing, GST is added on top of the
+    plan base (see gst_service.apply_exclusive_gst). Pass `db` when available so the same
+    session's GST settings are used; otherwise a short-lived session is opened.
+    """
     from backend.app.models.enums import PlanKind
+    from backend.app.services import gst_service
+
     seats = int((plan.limits or {}).get("seats") or PLAN_LIMITS.get(plan.code, {}).get("seats") or 1)
     kind = getattr(plan, "kind", None)
     institute = kind == PlanKind.INSTITUTE or getattr(kind, "value", kind) == "institute"
     if not institute:
         institute = PLAN_LIMITS.get(plan.code, {}).get("kind") == "institute"
-    return int(plan.price_cents) * seats if institute and seats > 0 else int(plan.price_cents)
+    base = int(plan.price_cents) * seats if institute and seats > 0 else int(plan.price_cents)
+
+    if db is not None:
+        return int(gst_service.apply_exclusive_gst(db, base)["total_cents"])
+
+    from backend.app.core.database import SessionLocal
+
+    session = SessionLocal()
+    try:
+        return int(gst_service.apply_exclusive_gst(session, base)["total_cents"])
+    finally:
+        session.close()
 
 
 # ----------------------------------------------------------------------------- reading
@@ -327,6 +345,11 @@ def record_payment(db: Session, provider: PaymentProvider, user_id: uuid.UUID, s
     except Exception:
         logger.exception("GST invoice issue failed for payment %s", payment.id)
     try:
+        from backend.app.services import finance_ledger_service
+        finance_ledger_service.post_subscription_payment(db, payment)
+    except Exception:
+        logger.exception("Finance ledger post failed for payment %s", payment.id)
+    try:
         from backend.app.services import candidate_referral_service
         candidate_referral_service.mark_converted(db, user_id)
     except Exception:
@@ -466,13 +489,28 @@ def handle_webhook(db: Session, provider: PaymentProvider, headers: dict[str, st
             record_payment(db, provider, sub.user_id, sub, event.payment)
     else:
         logger.info("Webhook %s (%s) matches no subscription; recorded only", event_id, event.type)
+    catalogue_matched = False
     if event.order_id:
         from backend.app.services.support_service import fulfill_order
-        from backend.app.services import institute_service
+        from backend.app.services import institute_service, order_service
+        from backend.app.models.orders import Order
+        import uuid as _uuid
 
         payment_id = event.payment.id if event.payment is not None else ""
-        if not fulfill_order(db, event.order_id):
-            institute_service.fulfill_student_order(db, event.order_id, payment_id=payment_id)
+        # Catalogue orders v2 (purpose=catalogue_order) — mark paid via order_service.
+        try:
+            catalogue_id = _uuid.UUID(str(event.order_id))
+        except ValueError:
+            catalogue_id = None
+        if catalogue_id is not None:
+            catalogue_order = db.get(Order, catalogue_id)
+            if catalogue_order is not None:
+                order_service.mark_paid(db, catalogue_order, provider_ref=payment_id or event.order_id)
+                record.user_id = catalogue_order.user_id
+                catalogue_matched = True
+        if not catalogue_matched:
+            if not fulfill_order(db, event.order_id):
+                institute_service.fulfill_student_order(db, event.order_id, payment_id=payment_id)
     db.add(record)
     db.flush()
-    return {"duplicate": False, "matched": sub is not None}
+    return {"duplicate": False, "matched": sub is not None or catalogue_matched}

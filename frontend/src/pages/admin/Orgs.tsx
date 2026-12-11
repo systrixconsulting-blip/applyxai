@@ -7,7 +7,7 @@ import { Select, TextInput, Toggle } from "../../components/form";
 import { ConfirmDialog, Modal } from "../../components/Modal";
 import { Pagination } from "../../components/Pagination";
 import { useToast } from "../../components/Toast";
-import { Alert, Badge, Button, ButtonLink, Card, EmptyState, PageHeader, ProgressBar, Spinner, cx } from "../../components/ui";
+import { Alert, Badge, Button, ButtonLink, Card, EmptyState, PageHeader, Spinner, cx } from "../../components/ui";
 import { formatDate, formatDateTime, formatMoney, formatRelative } from "../../lib/format";
 import { sitePageFields } from "../../lib/campusPage";
 import { instituteTheme } from "../../lib/instituteThemes";
@@ -176,7 +176,7 @@ export function AdminInstitutesPage() {
     <>
       <PageHeader
         title="Institutes"
-        description="Campuses that buy seats and invite students. Approve new applications, then open a campus to manage seats."
+        description="Campuses that add candidates and pay per candidate. Approve new applications, then open a campus to review the roster."
         actions={<Button onClick={() => setAdding(true)}>Add institute</Button>}
       />
       <Card>
@@ -212,7 +212,7 @@ export function AdminInstitutesPage() {
               Showing <span className="font-medium text-slate-900">{data.items.length}</span> of{" "}
               <span className="font-medium text-slate-900">{data.total.toLocaleString()}</span> campuses
             </p>
-            <Table head={["Campus", "Seats", "Joined", "Status", "Actions"]} dim={isFetching}>
+            <Table head={["Campus", "Candidates", "Joined", "Status", "Actions"]} dim={isFetching}>
               {data.items.map((i) => (
                 <tr key={i.id} className="hover:bg-slate-50/80">
                   <Td>
@@ -228,7 +228,7 @@ export function AdminInstitutesPage() {
                     </p>
                   </Td>
                   <Td className="tabular-nums text-slate-700">
-                    {i.seats.total ? `${i.seats.available} / ${i.seats.total}` : "None yet"}
+                    {i.seats.assigned > 0 ? i.seats.assigned : "None yet"}
                   </Td>
                   <Td className="whitespace-nowrap text-slate-600">{formatDate(i.created_at)}</Td>
                   <Td>{statusBadge(i.status)}</Td>
@@ -312,7 +312,7 @@ function AddInstituteDialog({ onClose }: { onClose: () => void }) {
         <TextInput label="Password" type="password" required value={form.password} onChange={set("password")}
                    error={errors.password} hint="At least 10 characters. Share this with the campus contact." />
         <Toggle label="Approve now" checked={form.approve} onChange={set("approve")}
-                hint="Approved campuses can invite students and buy seats." />
+                hint="Approved campuses can add candidates and pay per candidate." />
       </div>
     </Modal>
   );
@@ -399,8 +399,8 @@ export function AdminInstitutePage() {
   const seats = data.seats.counts;
   const settings = settingsOf(inst);
   const loginName = [data.login?.first_name, data.login?.last_name].filter(Boolean).join(" ");
-  const assignedPct = seats.total ? Math.round((seats.assigned / seats.total) * 100) : 0;
   const byStatus = data.reports.assignments_by_status;
+  const perStudentBilling = !data.subscription || data.subscription.provider === "per_student" || data.subscription.provider === "admin";
 
   return (
     <>
@@ -449,13 +449,15 @@ export function AdminInstitutePage() {
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat icon={<Users className="h-4 w-4" />} label="Active students" value={data.dashboard.students}
               sub={`${data.dashboard.pending_invites} open invitation${data.dashboard.pending_invites === 1 ? "" : "s"}`} />
-        <Stat icon={<Layers className="h-4 w-4" />} label="Seats available" value={`${seats.available} / ${seats.total}`}
-              sub={seats.total ? `${assignedPct}% assigned` : "No campus plan yet"} />
-        <Stat icon={<GraduationCap className="h-4 w-4" />} label="Campus plan"
-              value={data.subscription?.plan.name ?? "None"}
+        <Stat icon={<Layers className="h-4 w-4" />} label="Candidates billed" value={seats.assigned}
+              sub="Pay per candidate · no seat cap" />
+        <Stat icon={<GraduationCap className="h-4 w-4" />} label="Billing"
+              value={data.subscription?.plan.name ?? "Per candidate"}
               sub={data.subscription
-                ? `${providerLabel(data.subscription.provider)} · ${data.subscription.cancel_at_period_end ? "ends" : "renews"} ${formatDate(data.subscription.current_period_end)}`
-                : "Buy seats from the campus portal"} />
+                ? (perStudentBilling
+                  ? `${providerLabel(data.subscription.provider)} · pay as students are added`
+                  : `${providerLabel(data.subscription.provider)} · ${data.subscription.cancel_at_period_end ? "ends" : "renews"} ${formatDate(data.subscription.current_period_end)}`)
+                : "Add candidates from the campus Students page"} />
         <Stat icon={<Mail className="h-4 w-4" />} label="Login"
               value={data.login ? (data.login.is_active ? "Active" : "Disabled") : "Missing"}
               sub={data.login?.last_login_at ? `Last signed in ${formatRelative(data.login.last_login_at)}` : "Never signed in"} />
@@ -472,42 +474,51 @@ export function AdminInstitutePage() {
           </dl>
         </Card>
 
-        <Card title="Subscription">
+        <Card title="Billing">
           {data.subscription ? (
             <>
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xl font-semibold">{data.subscription.plan.name}</p>
                 {data.subscription.provider === "admin"
                   ? <Badge tone="brand">Complimentary</Badge>
-                  : <SubBadge sub={data.subscription} />}
+                  : data.subscription.provider === "per_student"
+                    ? <Badge tone="brand">Per candidate</Badge>
+                    : <SubBadge sub={data.subscription} />}
               </div>
               <p className="mt-1 text-sm text-slate-600">
-                {formatMoney(data.subscription.plan.price_cents, data.subscription.plan.currency)} / {data.subscription.plan.interval}
+                {formatMoney(data.subscription.plan.price_cents, data.subscription.plan.currency)} per candidate / {data.subscription.plan.interval}
                 {" · "}{providerLabel(data.subscription.provider)}
               </p>
-              <p className="mt-2 text-sm text-slate-600">
-                {data.subscription.cancel_at_period_end
-                  ? `Ends ${formatDate(data.subscription.current_period_end)}.`
-                  : `Renews ${formatDate(data.subscription.current_period_end)}.`}
-              </p>
+              {perStudentBilling ? (
+                <p className="mt-2 text-sm text-slate-600">
+                  No fixed seat package. The campus can add candidates as needed and pays per candidate.
+                </p>
+              ) : (
+                <p className="mt-2 text-sm text-slate-600">
+                  {data.subscription.cancel_at_period_end
+                    ? `Ends ${formatDate(data.subscription.current_period_end)}.`
+                    : `Renews ${formatDate(data.subscription.current_period_end)}.`}
+                </p>
+              )}
             </>
           ) : (
-            <p className="text-sm text-slate-500">No campus plan. Seats are created when the institute buys a campus package.</p>
+            <p className="text-sm text-slate-500">
+              Per-candidate billing. Students are added from the campus Students page; there is no seat inventory to buy in advance.
+            </p>
           )}
         </Card>
 
-        <Card title="Seat inventory">
-          {seats.total === 0 ? (
-            <p className="text-sm text-slate-500">No seats purchased.</p>
-          ) : (
-            <>
-              <ProgressBar label="Assigned" value={seats.assigned} max={seats.total} />
-              <div className="mt-4 flex flex-wrap gap-1">
-                {Object.entries(seats.by_status).filter(([, n]) => n > 0).map(([s, n]) => (
-                  <Badge key={s} tone={SEAT_TONES[s] ?? "slate"}>{SEAT_LABELS[s] ?? s}: {n}</Badge>
-                ))}
-              </div>
-            </>
+        <Card title="Candidates">
+          <p className="text-2xl font-semibold tabular-nums text-slate-900">{seats.assigned}</p>
+          <p className="mt-1 text-sm text-slate-600">
+            On the campus roster. Institutes add as many candidates as they need and pay per candidate — no seat inventory limit.
+          </p>
+          {seats.assigned > 0 && (
+            <div className="mt-4 flex flex-wrap gap-1">
+              {Object.entries(seats.by_status).filter(([, n]) => n > 0).map(([s, n]) => (
+                <Badge key={s} tone={SEAT_TONES[s] ?? "slate"}>{SEAT_LABELS[s] ?? s}: {n}</Badge>
+              ))}
+            </div>
           )}
         </Card>
       </div>
@@ -563,7 +574,6 @@ export function AdminInstitutePage() {
               </>
             )}
             <Row label="Invite expiry">{settings.invite_expiry_days} days</Row>
-            <Row label="Low-seat alert">{settings.low_seat_threshold} remaining</Row>
             <Row label="Email on invite">{settings.notify_invites ? "On" : "Off"}</Row>
             <Row label="Email on accept">{settings.notify_acceptances ? "On" : "Off"}</Row>
             {settings.invite_note && <Row label="Invite note">{settings.invite_note}</Row>}
@@ -671,8 +681,10 @@ export function AdminInstitutePage() {
           )}
         </Card>
 
-        <Card title="Seat list">
-          {data.seats.items.length === 0 ? <p className="text-sm text-slate-500">No seats issued.</p> : (
+        <Card title="Candidate records">
+          {data.seats.items.length === 0 ? (
+            <p className="text-sm text-slate-500">No candidates added yet. Records are created when the campus pays and adds a student.</p>
+          ) : (
             <ul className="divide-y divide-slate-100 text-sm">
               {data.seats.items.map((s) => (
                 <li key={s.id} className="flex items-center justify-between gap-3 py-2">
@@ -1408,7 +1420,7 @@ export function AdminPartnerPage() {
           {data.institute_list.length === 0 ? (
             <p className="text-sm text-slate-500">No institutes referred or enrolled yet.</p>
           ) : (
-            <Table head={["Campus", "Status", "Seats", "Source", "Joined"]}>
+            <Table head={["Campus", "Status", "Candidates", "Source", "Joined"]}>
               {data.institute_list.map((i) => (
                 <tr key={i.id} className="hover:bg-slate-50/80">
                   <Td>
@@ -1416,7 +1428,7 @@ export function AdminPartnerPage() {
                     <p className="text-xs text-slate-500">{i.email}</p>
                   </Td>
                   <Td>{statusBadge(i.status)}</Td>
-                  <Td className="tabular-nums text-slate-600">{i.seats.available} / {i.seats.total}</Td>
+                  <Td className="tabular-nums text-slate-600">{i.seats.assigned}</Td>
                   <Td className="text-slate-600">{SOURCE_LABELS[i.source] ?? i.source}</Td>
                   <Td className="whitespace-nowrap text-slate-600">{formatDate(i.created_at)}</Td>
                 </tr>

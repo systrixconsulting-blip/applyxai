@@ -30,17 +30,18 @@ function renderPanel(agents: { name: string }[]) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("LinkedIn profile sync panel", () => {
-  it("tells candidates with an agent that they do not connect a desktop app", async () => {
+  it("tells candidates with an agent that the agent fills profiles on the server", async () => {
     const paths = renderPanel([{ name: "Asha Rao" }]);
-    expect(await screen.findByText(/Asha Rao handles your LinkedIn profile and job-site work/)).toBeInTheDocument();
+    expect(await screen.findByText(/Asha Rao fills your LinkedIn and job-board profiles/)).toBeInTheDocument();
     expect(screen.queryByText(/connect this computer/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Sync to LinkedIn/ })).not.toBeInTheDocument();
-    expect(paths.some((p) => p.includes("automation"))).toBe(false); // no desktop polling either
+    expect(paths.some((p) => p.includes("automation"))).toBe(false);
   });
 
-  it("keeps the desktop sync for candidates without an agent", async () => {
+  it("offers server LinkedIn sync for candidates without an agent", async () => {
     renderPanel([]);
     expect(await screen.findByRole("button", { name: /Sync to LinkedIn/ })).toBeInTheDocument();
-    expect(await screen.findByText(/connect this computer to sync/)).toBeInTheDocument();
+    expect(await screen.findByText(/central browser/)).toBeInTheDocument();
+    expect(screen.queryByText(/connect this computer to sync/)).not.toBeInTheDocument();
   });
 });

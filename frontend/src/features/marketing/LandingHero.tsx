@@ -22,7 +22,7 @@ const HERO_STATS = [
 /** Prefer punchy marketing copy when CMS still has the old generic titles. */
 function heroTitle(landing: LandingCopy) {
   const t = (landing.hero_title || "").trim();
-  if (!t || /AI-Powered Job Search/i.test(t)) {
+  if (!t || /AI-Powered Job Search/i.test(t) || /Apply on LinkedIn with AI/i.test(t)) {
     return "Find Jobs, Create Applications, and Apply with AI";
   }
   return t;
@@ -30,16 +30,21 @@ function heroTitle(landing: LandingCopy) {
 
 function heroSubtitle(landing: LandingCopy) {
   const t = (landing.hero_subtitle || "").trim();
-  if (!t || /Set your preferences once/i.test(t)) {
-    return "Discover matching roles, tailor resumes, and run LinkedIn Easy Apply from one workspace — under your control.";
+  if (!t || /Set your preferences once/i.test(t) || /Set preferences once/i.test(t)) {
+    return "Discover matching roles, tailor resumes, and apply with AI from one workspace — under your control.";
   }
   return t;
 }
 
 function heroBadge(landing: LandingCopy) {
   const t = (landing.hero_badge || "").trim();
-  if (!t || /under your control/i.test(t) || /job search automation/i.test(t)) {
-    return "AI-powered LinkedIn Easy Apply";
+  if (
+    !t
+    || /under your control/i.test(t)
+    || /job search automation/i.test(t)
+    || /LinkedIn Easy Apply/i.test(t)
+  ) {
+    return "AI-Powered Career Platform";
   }
   return t;
 }
@@ -59,7 +64,16 @@ export function LandingHero({ landing }: { landing: LandingCopy }) {
     <section id="hero" className="ax-hero" aria-labelledby="ax-hero-title">
       <div className="ax-hero__bg" aria-hidden="true">
         <div className="ax-hero__gradient" />
+        <div className="ax-hero__orb ax-hero__orb--a" />
+        <div className="ax-hero__orb ax-hero__orb--b" />
+        <div className="ax-hero__orb ax-hero__orb--c" />
+        <div className="ax-hero__beams" />
         <div className="ax-hero__mesh" />
+        <div className="ax-hero__sparkles">
+          {Array.from({ length: 12 }, (_, i) => (
+            <span key={i} className={`ax-hero__spark ax-hero__spark--${i + 1}`} />
+          ))}
+        </div>
       </div>
 
       <div className="home-wrap ax-hero__frame">

@@ -1,0 +1,33 @@
+{
+  "started_at": "2026-12-08T11:00:04.876176+00:00",
+  "api": "http://127.0.0.1:8010",
+  "containers": {
+    "redis": "applyxainew-dev-redis",
+    "postgres": "applyxainew-dev-postgres"
+  },
+  "cases": [
+    {
+      "case": "03_redis_interrupt_restore",
+      "passed": true,
+      "recovery_ms": 3176.0,
+      "detail": "stop=0 start=0 running=true api=200"
+    },
+    {
+      "case": "04_postgres_interrupt_restore",
+      "passed": true,
+      "recovery_ms": 8103.8,
+      "detail": "pg_down_api=0 pg_ready_ms=157 api_recovery_ms=67"
+    },
+    {
+      "case": "06_backend_available_after_infra_bounce",
+      "passed": true,
+      "recovery_ms": 8.4,
+      "detail": "API health after Redis+PG bounce; full uvicorn kill/restart left to stack script when needed"
+    }
+  ],
+  "classification": "PASS",
+  "note": "Local process-level infra drills \u2014 not hosted production capacity.",
+  "passed": 3,
+  "failed": 0,
+  "finished_at": "2026-12-08T11:00:16.203192+00:00"
+}

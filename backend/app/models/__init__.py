@@ -15,11 +15,12 @@ from backend.app.models.auth_token import AuthToken
 from backend.app.models.preferences import ApplicationPreferences, SearchConfig
 from backend.app.models.resume import Resume
 from backend.app.models.job import Job
-from backend.app.models.discovery import JobDiscoveryRun, JobFieldChange, JobMatch, JobSource
+from backend.app.models.discovery import JobDiscoveryRun, JobFieldChange, JobMatch, JobSource, TelegramChannelPost
 from backend.app.models.job_embedding import CandidateEmbedding, JobEmbedding
 from backend.app.models.job_brief import CandidateJobDismissal, JobBrief, JobSearchRun
 from backend.app.models.job_site_login import JobSiteLogin
 from backend.app.models.job_site_signup import JobSiteSignupJob
+from backend.app.models.job_site_profile import JobSiteProfileCompletion
 from backend.app.models.candidate_pipeline import CandidateInterview, CandidateOffer
 from backend.app.models.agent import AgentDevice
 from backend.app.models.agent_connect import AgentConnectSession
@@ -59,7 +60,9 @@ from backend.app.models.outreach import (
     InstituteLead, InstituteLeadChatMessage, InstituteLeadProfile, InstituteOutreachMessage, InstituteScrapeJob,
     WhatsAppSession,
 )
-from backend.app.models.company_directory import CompanyDirectoryProfile
+from backend.app.models.crm_ops import CrmEntityLink, DomainOutbox, InstituteOutreachSuppression
+from backend.app.models.company_directory import CompanyDirectoryProfile, CompanyMapsScrapeJob
+from backend.app.models.social_media_source import SocialMediaSource
 from backend.app.models.portal import (
     AdminPlatformAccount, ApplicationEmailLog, CompanyAiReview, CompanyTrust, EmployerPortal, JobVerification, PortalAccountTask,
 )
@@ -77,13 +80,30 @@ from backend.app.models.monetization import (
 from backend.app.models.orders import FulfilmentJob, Order, OrderEvent, OrderItem
 from backend.app.models.finance_ledger import FinanceLedgerEntry
 from backend.app.models.connect import ConnectChannel, ConnectChannelMember, ConnectMessage
+from backend.app.models.career_automation import CareerWorkflow, CareerWorkflowStep
 from backend.app.models.ai_workforce import (
+    AiApproval,
     AiAuditEvent,
+    AiBudgetReservation,
+    AiCandidateGoal,
+    AiCandidateMemory,
+    AiCandidateFeedback,
+    AiCandidateServiceAssignment,
+    AiCandidateServiceConfig,
+    AiConversation,
+    AiCoverLetterDocument,
+    AiMessage,
+    AiPortalRegistrationAttempt,
+    AiProviderUsage,
+    AiQualityReview,
+    AiSharedExecutionLedger,
     AiTask,
     AiTaskAttempt,
     AiTaskDependency,
     AiWorker,
     AiWorkflow,
+    AiWorkforceControlPlane,
+    AiWorkforceSchedule,
 )
 
 __all__ = [
@@ -95,8 +115,9 @@ __all__ = [
     "InstituteStatus", "KycStatus", "PartnerCommissionMode", "PartnerStatus", "PayoutStatus", "PlanKind", "SeatStatus",
     "SubscriptionStatus", "TokenPurpose", "InterviewType", "MockInterviewMessageRole", "MockInterviewSessionStatus",
     "User", "UserProfile", "AuthToken", "SearchConfig", "ApplicationPreferences", "Resume", "Job",
-    "JobSource", "JobDiscoveryRun", "JobMatch", "JobFieldChange", "JobEmbedding", "CandidateEmbedding",
-    "JobBrief", "JobSearchRun", "CandidateJobDismissal", "JobSiteLogin", "JobSiteSignupJob", "CandidateInterview", "CandidateOffer", "AgentDevice",
+    "JobSource", "JobDiscoveryRun", "JobMatch", "JobFieldChange", "TelegramChannelPost", "JobEmbedding", "CandidateEmbedding",
+    "JobBrief", "JobSearchRun", "CandidateJobDismissal", "JobSiteLogin", "JobSiteSignupJob", "JobSiteProfileCompletion",
+    "CandidateInterview", "CandidateOffer", "AgentDevice",
     "AgentConnectSession",
     "AutomationJob",
     "AutomationLog",
@@ -113,7 +134,8 @@ __all__ = [
     "InstituteDomain", "InstituteDomainCertificate", "InstituteDomainChallenge", "InstituteDomainEvent",
     "MockInterviewSession", "MockInterviewMessage", "MockInterviewFeedbackJob",
     "InstituteScrapeJob", "InstituteLead", "InstituteLeadProfile", "InstituteOutreachMessage",
-    "InstituteLeadChatMessage", "WhatsAppSession", "CompanyDirectoryProfile", "CandidateReferral",
+    "InstituteLeadChatMessage", "WhatsAppSession", "InstituteOutreachSuppression",
+    "CrmEntityLink", "DomainOutbox", "CompanyDirectoryProfile", "CompanyMapsScrapeJob", "SocialMediaSource", "CandidateReferral",
     "EmployerPortal", "CompanyTrust", "CompanyAiReview", "JobVerification", "PortalAccountTask", "ApplicationEmailLog", "AdminPlatformAccount",
     "ProductStatus", "ProductPriceStatus", "PriceBookStatus", "EntitlementStatus",
     "StaffMemberRole", "StaffMemberStatus", "StaffAssignmentScope", "StaffAssignmentStatus",
@@ -123,4 +145,12 @@ __all__ = [
     "FinanceLedgerEntry",
     "ConnectChannel", "ConnectChannelMember", "ConnectMessage",
     "AiWorker", "AiWorkflow", "AiTask", "AiTaskDependency", "AiTaskAttempt", "AiAuditEvent",
+    "AiQualityReview", "AiApproval", "AiCandidateGoal", "AiCandidateMemory",
+    "AiConversation", "AiMessage", "AiProviderUsage", "AiBudgetReservation",
+    "AiPortalRegistrationAttempt",
+    "AiCandidateServiceConfig", "AiCandidateServiceAssignment", "AiCandidateFeedback",
+    "AiSharedExecutionLedger",
+    "AiWorkforceSchedule", "AiWorkforceControlPlane",
+    "AiCoverLetterDocument",
+    "CareerWorkflow", "CareerWorkflowStep",
 ]

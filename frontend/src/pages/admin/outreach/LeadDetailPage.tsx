@@ -1,16 +1,33 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Pencil, Search, Send, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ConfirmDialog } from "../../../components/Modal";
 import { useToast } from "../../../components/Toast";
 import { Alert, Badge, Button, Card, PageHeader, Spinner, cx } from "../../../components/ui";
+import { formatDateTime } from "../../../lib/format";
 import { errorMessage } from "../../../services/api";
 import { admin } from "../../../services/endpoints";
 import type { OutreachLead } from "../../../types";
 import type { OutreachProfileCompletion } from "../../../types";
 import { LeadChatPanel } from "./LeadChatPanel";
 import { isLeadProfileCompleting, LeadCompletenessScore, ProfileView } from "./shared";
+
+function toDatetimeLocalValue(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function fromDatetimeLocalValue(local: string): string | null {
+  const trimmed = local.trim();
+  if (!trimmed) return null;
+  const d = new Date(trimmed);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toISOString();
+}
 
 function hasDraftProposal(lead: OutreachLead): boolean {
   return lead.messages.some((m) => m.channel === "email" && m.status === "draft");
@@ -66,6 +83,7 @@ export function AdminOutreachLeadDetailPage() {
   const key = ["admin-outreach-lead", id];
   const [completionNote, setCompletionNote] = useState<OutreachProfileCompletion | null>(null);
   const [confirm, setConfirm] = useState<"send" | "convert" | "delete" | null>(null);
+  const [holdUntilLocal, setHoldUntilLocal] = useState("");
 
   const { data: lead, isLoading, error } = useQuery({
     queryKey: key,
@@ -76,6 +94,10 @@ export function AdminOutreachLeadDetailPage() {
       return data && isLeadProfileCompleting(data) ? 3000 : false;
     },
   });
+
+  useEffect(() => {
+    setHoldUntilLocal(toDatetimeLocalValue(lead?.hold_until));
+  }, [lead?.hold_until, lead?.id]);
 
   const completeProfile = useMutation({
     mutationFn: () => admin.outreachCompleteProfile(id),
@@ -147,12 +169,44 @@ export function AdminOutreachLeadDetailPage() {
     onError: (err) => { setConfirm(null); toast.error(errorMessage(err)); },
   });
 
+  const saveSchedule = useMutation({
+    mutationFn: (body: { hold_until?: string | null; next_send_at?: string | null }) =>
+      admin.outreachUpdateLeadSchedule(id, body),
+    onSuccess: (updated) => {
+      qc.setQueryData(key, updated);
+      toast.success("Outreach schedule updated");
+      void qc.invalidateQueries({ queryKey: ["admin-outreach-leads"] });
+    },
+    onError: (err) => toast.error(errorMessage(err)),
+  });
+
+  const suppressLead = useMutation({
+    mutationFn: () => admin.outreachSuppressLead(id),
+    onSuccess: (updated) => {
+      qc.setQueryData(key, updated);
+      toast.success("Contact suppressed for email and WhatsApp");
+      void qc.invalidateQueries({ queryKey: ["admin-outreach-leads"] });
+    },
+    onError: (err) => toast.error(errorMessage(err)),
+  });
+
+  const clearSuppression = useMutation({
+    mutationFn: () => admin.outreachClearSuppression(id),
+    onSuccess: (updated) => {
+      qc.setQueryData(key, updated);
+      toast.success("Suppression cleared");
+      void qc.invalidateQueries({ queryKey: ["admin-outreach-leads"] });
+    },
+    onError: (err) => toast.error(errorMessage(err)),
+  });
+
   if (isLoading) return <Spinner />;
   if (error || !lead) return <Alert kind="error">{errorMessage(error)}</Alert>;
 
   const profileComplete = lead.completeness_score >= 100;
   const proposalReady = hasDraftProposal(lead);
-  const sendReady = canSendOutreach(lead);
+  const sendReady = canSendOutreach(lead) && !lead.suppressed;
+  const holdActive = Boolean(lead.hold_until && new Date(lead.hold_until).getTime() > Date.now());
 
   return (
     <div className="space-y-6">
@@ -182,6 +236,88 @@ export function AdminOutreachLeadDetailPage() {
       )}
 
       <PipelineStepper lead={lead} />
+
+      <Card className="p-4 sm:p-5 space-y-3">
+        <div>
+          <h2 className="text-base font-semibold text-slate-900">Opt-out / suppression</h2>
+          <p className="mt-1 text-sm text-slate-600">
+            Blocks both email and WhatsApp outreach for this contact (OD-18 shared suppression).
+          </p>
+        </div>
+        {lead.suppressed ? (
+          <Alert kind="info">
+            Suppressed{lead.suppression?.reason ? `: ${lead.suppression.reason}` : ""}. Clears when you remove the block.
+          </Alert>
+        ) : null}
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            variant="danger"
+            disabled={Boolean(lead.suppressed)}
+            loading={suppressLead.isPending}
+            onClick={() => suppressLead.mutate()}
+          >
+            Suppress email + WhatsApp
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={!lead.suppressed}
+            loading={clearSuppression.isPending}
+            onClick={() => clearSuppression.mutate()}
+          >
+            Clear suppression
+          </Button>
+        </div>
+      </Card>
+
+      <Card className="p-4 sm:p-5 space-y-3">
+        <div>
+          <h2 className="text-base font-semibold text-slate-900">Outreach schedule</h2>
+          <p className="mt-1 text-sm text-slate-600">
+            Hold sending until a date/time. Automation and manual send skip this lead while held.
+          </p>
+        </div>
+        {holdActive ? (
+          <Alert kind="info">
+            On hold until {lead.hold_until ? formatDateTime(lead.hold_until) : "—"}. Clear the hold to allow outreach.
+          </Alert>
+        ) : null}
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="block text-sm text-slate-700">
+            <span className="mb-1 block font-medium">Hold until</span>
+            <input
+              type="datetime-local"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-200"
+              value={holdUntilLocal}
+              onChange={(e) => setHoldUntilLocal(e.target.value)}
+            />
+          </label>
+          <Button
+            size="sm"
+            loading={saveSchedule.isPending}
+            onClick={() => {
+              const iso = fromDatetimeLocalValue(holdUntilLocal);
+              if (!iso) {
+                toast.error("Pick a valid hold-until date and time");
+                return;
+              }
+              saveSchedule.mutate({ hold_until: iso });
+            }}
+          >
+            Save hold
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={!lead.hold_until}
+            loading={saveSchedule.isPending}
+            onClick={() => saveSchedule.mutate({ hold_until: null })}
+          >
+            Clear hold
+          </Button>
+        </div>
+      </Card>
 
       {lead.status === "skipped_incomplete" && (
         <Alert kind="info">
@@ -233,9 +369,15 @@ export function AdminOutreachLeadDetailPage() {
         </Button>
         <Button
           loading={send.isPending}
-          disabled={!sendReady || lead.status === "sent" || lead.status === "replied"}
+          disabled={!sendReady || holdActive || Boolean(lead.suppressed) || lead.status === "sent" || lead.status === "replied"}
           onClick={() => setConfirm("send")}
-          title={!sendReady ? "Generate proposal and ensure email + phone are present" : undefined}
+          title={
+            holdActive
+              ? "Clear the outreach hold before sending"
+              : !sendReady
+                ? "Generate proposal and ensure email + phone are present"
+                : undefined
+          }
         >
           <Send className="h-4 w-4 mr-1" aria-hidden />
           Send email + WhatsApp

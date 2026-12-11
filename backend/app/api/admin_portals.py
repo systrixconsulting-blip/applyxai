@@ -10,10 +10,11 @@ from sqlalchemy.orm import Session
 
 from backend.app.api.deps import require_admin, require_platform_host
 from backend.app.core.database import get_db
-from backend.app.core.errors import ok
+from backend.app.core.errors import AppError, ok
 from backend.app.models import AdminPlatformAccount, ApplicationDestination, ApplicationEmailLog, PortalAccountTask, User
 from backend.app.services.admin_service import _audit as audit_action
 from backend.app.services import browser_pool_service, company_trust_service, job_discovery, portal_service, telegram_service
+from backend.app.services.platform_settings_service import encrypt_secret
 
 router = APIRouter(prefix="/admin/portals", tags=["admin"], dependencies=[Depends(require_platform_host), Depends(require_admin)])
 
@@ -31,6 +32,34 @@ class RejectIn(BaseModel):
 
 class BreakerIn(BaseModel):
     host: str = Field(min_length=3, max_length=255)
+
+
+class PlatformAccountCreateIn(BaseModel):
+    platform: str = Field(min_length=1, max_length=32)
+    username: str = Field(min_length=1, max_length=255)
+    password: str | None = Field(default=None, max_length=500)
+    notes: str | None = Field(default=None, max_length=2000)
+    is_active: bool = True
+
+
+class PlatformAccountUpdateIn(BaseModel):
+    platform: str | None = Field(default=None, min_length=1, max_length=32)
+    username: str | None = Field(default=None, min_length=1, max_length=255)
+    password: str | None = Field(default=None, max_length=500)
+    notes: str | None = Field(default=None, max_length=2000)
+    is_active: bool | None = None
+
+
+def _platform_account_out(row: AdminPlatformAccount) -> dict:
+    """Public shape — never includes decrypted secrets or ciphertext."""
+    return {
+        "id": str(row.id),
+        "platform": row.platform,
+        "username": row.username,
+        "is_active": row.is_active,
+        "last_used_at": row.last_used_at.isoformat() if row.last_used_at else None,
+        "has_password": bool(row.password_ciphertext),
+    }
 
 
 @router.get("")
@@ -114,15 +143,117 @@ def job_sources_view(admin: User = Depends(require_admin), db: Session = Depends
 
 @router.get("/telegram")
 def telegram_view(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
-    del admin, db
-    return ok(telegram_service.new_bot_session())
+    del admin
+    from sqlalchemy import select
+
+    from backend.app.models import JobSource
+
+    from backend.app.services import telegram_user_client
+
+    payload = telegram_service.new_bot_session()
+    try:
+        payload["user_account"] = telegram_user_client.public_status()
+    except Exception:
+        payload["user_account"] = {"status": "disconnected", "api_configured": False}
+    tg_sources = list(
+        db.scalars(select(JobSource).where(JobSource.access_method == "telegram_channel").order_by(JobSource.key)).all()
+    )
+    payload["sources"] = [
+        {
+            "key": s.key,
+            "name": s.name,
+            "enabled": s.enabled,
+            "crawl_tier": getattr(s, "crawl_tier", None) or "normal",
+            "channel": (s.settings or {}).get("channel") or "",
+            "authorization_status": s.authorization_status,
+            "next_crawl_at": getattr(s, "next_crawl_at", None),
+            "discovered_count": s.discovered_count,
+        }
+        for s in tg_sources
+    ]
+    return ok(payload)
 
 
 @router.get("/platform-accounts")
 def platform_accounts(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     del admin
     rows = db.scalars(select(AdminPlatformAccount).order_by(AdminPlatformAccount.platform)).all()
-    return ok({"items": [{"id": str(r.id), "platform": r.platform, "username": r.username, "is_active": r.is_active, "last_used_at": r.last_used_at.isoformat() if r.last_used_at else None} for r in rows]})
+    return ok({"items": [_platform_account_out(r) for r in rows]})
+
+
+@router.post("/platform-accounts")
+def create_platform_account(body: PlatformAccountCreateIn, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    platform = body.platform.strip().lower()
+    existing = db.scalar(select(AdminPlatformAccount).where(AdminPlatformAccount.platform == platform))
+    if existing is not None:
+        raise AppError("CONFLICT", f"A platform account for {platform} already exists.", 409)
+    username = body.username.strip()
+    password = (body.password or "").strip()
+    _ = body.notes  # accepted for API shape; AdminPlatformAccount has no notes column yet
+    row = AdminPlatformAccount(
+        platform=platform,
+        username=username,
+        username_ciphertext=encrypt_secret(username) if username else "",
+        password_ciphertext=encrypt_secret(password) if password else "",
+        is_active=body.is_active,
+    )
+    db.add(row)
+    audit_action(db, admin, "portal.platform_account_create", target_label=platform, username=username)
+    db.commit()
+    db.refresh(row)
+    return ok(_platform_account_out(row))
+
+
+@router.patch("/platform-accounts/{account_id}")
+def update_platform_account(
+    account_id: uuid.UUID,
+    body: PlatformAccountUpdateIn,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    row = db.get(AdminPlatformAccount, account_id)
+    if row is None:
+        raise AppError("NOT_FOUND", "Platform account not found.", 404)
+    if body.platform is not None:
+        platform = body.platform.strip().lower()
+        clash = db.scalar(
+            select(AdminPlatformAccount).where(
+                AdminPlatformAccount.platform == platform,
+                AdminPlatformAccount.id != row.id,
+            )
+        )
+        if clash is not None:
+            raise AppError("CONFLICT", f"A platform account for {platform} already exists.", 409)
+        row.platform = platform
+    if body.username is not None:
+        username = body.username.strip()
+        row.username = username
+        row.username_ciphertext = encrypt_secret(username) if username else ""
+    if body.password is not None and body.password.strip():
+        row.password_ciphertext = encrypt_secret(body.password.strip())
+    if body.is_active is not None:
+        row.is_active = body.is_active
+    _ = body.notes  # accepted for API shape; no notes column yet
+    audit_action(db, admin, "portal.platform_account_update", target_label=row.platform)
+    db.commit()
+    db.refresh(row)
+    return ok(_platform_account_out(row))
+
+
+@router.post("/platform-accounts/{account_id}/deactivate")
+def deactivate_platform_account(
+    account_id: uuid.UUID,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    row = db.get(AdminPlatformAccount, account_id)
+    if row is None:
+        raise AppError("NOT_FOUND", "Platform account not found.", 404)
+    row.is_active = False
+    audit_action(db, admin, "portal.platform_account_deactivate", target_label=row.platform)
+    db.commit()
+    db.refresh(row)
+    return ok(_platform_account_out(row))
 
 
 @router.get("/tasks/global")

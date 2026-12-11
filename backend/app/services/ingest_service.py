@@ -101,14 +101,6 @@ def _record_discovered(db: Session, user_id: uuid.UUID, event: dict, details: di
         automation_job_id=run.id if run else None,
         count_usage=count_usage,
     )
-    try:
-        from backend.app.services import company_directory_service
-
-        company_directory_service.schedule_enrichment(company)
-    except Exception:
-        pass
-
-
 def _record_outcome(db: Session, user_id: uuid.UUID, event: dict, details: dict,
                     run: AutomationJob | None, count_usage: bool) -> None:
     job_id = _text(event["job_id"], 64)

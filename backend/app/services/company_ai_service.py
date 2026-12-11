@@ -272,7 +272,6 @@ def review_directory_company(db, name: str, *, force: bool = False) -> CompanyAi
         website=f"https://{domains[0]}" if domains else "",
         location="",
     )
-    company_directory_service.schedule_enrichment(display)
     db.flush()
     return row
 
@@ -334,7 +333,6 @@ def review_companies(db, jobs: list[Job], *, max_new: int = 12, force: bool = Fa
             website=f"https://{domains[0]}" if domains else "",
             location=(job.location or job.city or "") if job else "",
         )
-        company_directory_service.schedule_enrichment(names[k])
     if results:
         db.flush()
     return have, set(results)

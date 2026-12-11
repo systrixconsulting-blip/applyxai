@@ -1,0 +1,39 @@
+{
+  "gate": "MP-S5 ACCEPTANCE CLOSURE + OPENAI INTEGRATION",
+  "finished_at": "2026-12-08T12:25:00+00:00",
+  "version_file": "1.2.27",
+  "proposed_release": "1.3.0",
+  "version_bumped": false,
+  "alembic_head": "0079",
+  "backend_reconciliation": {
+    "prior_passed": 1154,
+    "interim_passed": 1152,
+    "interim_skipped": 11,
+    "latest_passed": 1168,
+    "latest_skipped": 2,
+    "latest_failed": 0,
+    "skip_resolution": "process_recovery now runs on isolated db fixture; remaining 2 skips are PG-optional"
+  },
+  "openai_integration": {
+    "status": "IMPLEMENTED_GATED",
+    "credential_source": "platform_settings.api_key_encrypted",
+    "billable_calls_this_session": 0,
+    "pilot_executed": false,
+    "automated_fixture_tests": "passed"
+  },
+  "full_regression": {
+    "backend_passed": 1168,
+    "backend_skipped": 2,
+    "backend_failed": 0,
+    "frontend_vitest_passed": 244,
+    "typescript": "PASS"
+  },
+  "prior_gate_retained": {
+    "playwright_passed": 8,
+    "pg_redis_perf_stages": 12,
+    "backup_restore": "PASS"
+  },
+  "verdict": "LOCAL CONDITIONAL GO",
+  "version_authorization": "NOT APPLIED",
+  "pilot_authorization": "REQUIRED BEFORE BILLABLE USE"
+}

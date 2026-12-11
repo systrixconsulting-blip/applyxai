@@ -83,6 +83,28 @@ describe("agent view of job site logins", () => {
     expect(screen.queryByRole("link", { name: "Career page" })).not.toBeInTheDocument();
   });
 
+  it("marks no-registration sources ready to apply without a vault login", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ok({
+      items: [{
+        ...site("careerjet-india", "Careerjet", false),
+        signup_exact: false,
+        registration_required: false,
+        registration_category: "not_required" as const,
+        ready_to_apply: true,
+        website_url: "https://www.careerjet.co.in",
+        career_page_url: "",
+      }],
+    })));
+    wrap(<AgentLoginsPanel candidateId="c1" candidateName="Asha" onChat={() => undefined} />);
+    await userEvent.click(await screen.findByRole("button", { name: /No account needed \(1\)/i }));
+    const row = (await screen.findByText("Careerjet")).closest("tr")!;
+    expect(within(row).getByText("No account needed")).toBeInTheDocument();
+    expect(within(row).getByText("No account · Ready to apply")).toBeInTheDocument();
+    expect(within(row).queryByRole("link", { name: /Create account/i })).not.toBeInTheDocument();
+    expect(within(row).queryByRole("button", { name: /Auto create/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/1 ready to apply/i)).toBeInTheDocument();
+  });
+
   it("lists the sign-up link, then adds and tests the agent-created login until it shows Connected", async () => {
     const calls: string[] = [];
     let state = [site("linkedin", "LinkedIn", false), site("naukri", "Naukri", false)];

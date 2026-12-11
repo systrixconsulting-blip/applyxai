@@ -1,10 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, BarChart3, Briefcase, CalendarDays, Layers } from "lucide-react";
+import {
+  ArrowRight, Briefcase, CalendarCheck, FileText, Gift, Headphones, Mic, Sparkles,
+} from "lucide-react";
 import { Link } from "react-router-dom";
 import { useSession } from "../auth/session";
 import { Alert, Spinner } from "../components/ui";
+import { formatDate, formatRelative, STATUS_LABELS, STATUS_TONES } from "../lib/format";
 import { errorMessage } from "../services/api";
-import { dashboard, jobs } from "../services/endpoints";
+import { applications, dashboard, jobs } from "../services/endpoints";
+import type { Application, ApplicationStatus } from "../types";
 
 function greetingForHour(hour: number): string {
   if (hour < 12) return "Good morning";
@@ -18,6 +22,7 @@ function companyInitial(name: string): string {
 
 export function HomeDashboard() {
   const { data: user } = useSession();
+  const hideBilling = Boolean(user?.institute_managed);
   const { data, isLoading, error } = useQuery({
     queryKey: ["dashboard"],
     queryFn: dashboard.stats,
@@ -25,7 +30,17 @@ export function HomeDashboard() {
   });
   const forYou = useQuery({
     queryKey: ["jobs", "for-you", "dashboard"],
-    queryFn: () => jobs.forYou({ page: 1, page_size: 3, sort: "score" }),
+    queryFn: () => jobs.forYou({ page: 1, page_size: 4, sort: "score" }),
+    retry: false,
+  });
+  const interviewSchedules = useQuery({
+    queryKey: ["applications", "interviews", "dashboard"],
+    queryFn: applications.interviews,
+    retry: false,
+  });
+  const offers = useQuery({
+    queryKey: ["applications", "offers", "dashboard"],
+    queryFn: applications.offers,
     retry: false,
   });
 
@@ -35,8 +50,9 @@ export function HomeDashboard() {
   const firstName = user?.first_name?.trim() || "there";
   const hour = new Date().getHours();
   const matchedJobs = data.usage.jobs_discovered ?? 0;
-  const applications = data.total_applied ?? data.usage.applications.used ?? 0;
-  const interviews = data.mock_interviews?.total ?? 0;
+  const applicationCount = data.total_applied ?? data.usage.applications.used ?? 0;
+  const interviewCount = interviewSchedules.data?.length ?? data.mock_interviews?.total ?? 0;
+  const offerCount = offers.data?.length ?? 0;
   const profileScore =
     data.mock_interviews?.average_score != null
       ? Math.round(data.mock_interviews.average_score)
@@ -45,15 +61,14 @@ export function HomeDashboard() {
         : null;
 
   const applied = data.applications_by_status.applied ?? data.total_applied ?? 0;
-  const shortlisted = data.applications_by_status.queued ?? 0;
-  const interviewCount = data.applications_by_status.running ?? interviews;
-
   const recommended = forYou.data?.items ?? [];
+  const recent = (data.recent_applications ?? []).slice(0, 4);
+  const activeRun = data.automation?.active;
 
   return (
     <div className="ax-dash">
-      {data.usage.limit_reached ? (
-        <div className="mb-4">
+      {data.usage.limit_reached && !hideBilling ? (
+        <div className="ax-dash__alert">
           <Alert kind="info">
             You&apos;ve used all applications this month.{" "}
             <Link to="/app/billing" className="font-medium underline">Upgrade for more</Link>.
@@ -61,115 +76,184 @@ export function HomeDashboard() {
         </div>
       ) : null}
 
-      <div className="ax-dash-greeting">
-        <h1>
-          {greetingForHour(hour)}, <span className="text-slate-900">{firstName}</span>
-        </h1>
-        <p>Ready to take the next step in your career?</p>
-      </div>
-
-      <div className="ax-dash-stats">
-        <div className="ax-dash-stat">
-          <span className="ax-dash-stat__icon is-blue" aria-hidden><Briefcase className="h-5 w-5" /></span>
-          <div>
+      <section className="ax-dash__hero" aria-labelledby="ax-dash-greeting">
+        <div className="ax-dash__hero-copy">
+          <p className="ax-dash__eyebrow">Student workspace</p>
+          <h1 id="ax-dash-greeting">
+            {greetingForHour(hour)}, <span>{firstName}</span>
+          </h1>
+          <p className="ax-dash__lede">Ready to take the next step in your career?</p>
+          <div className="ax-dash__cta-row">
+            <Link to="/app/jobs" className="ax-dash__cta">
+              Explore matches <ArrowRight className="h-4 w-4" aria-hidden />
+            </Link>
+            <Link to="/app/job-setup" className="ax-dash__cta-ghost">
+              <Sparkles className="h-4 w-4" aria-hidden /> AI Job Match
+            </Link>
+          </div>
+        </div>
+        <div className="ax-dash__pulse" aria-label="Career snapshot">
+          <Link to="/app/jobs" className="ax-dash__pulse-item">
             <strong>{matchedJobs.toLocaleString()}</strong>
             <span>Matched Jobs</span>
-          </div>
-        </div>
-        <div className="ax-dash-stat">
-          <span className="ax-dash-stat__icon is-violet" aria-hidden><Layers className="h-5 w-5" /></span>
-          <div>
-            <strong>{applications.toLocaleString()}</strong>
+          </Link>
+          <Link to="/app/applications" className="ax-dash__pulse-item">
+            <strong>{applicationCount.toLocaleString()}</strong>
             <span>Applications</span>
-          </div>
-        </div>
-        <div className="ax-dash-stat">
-          <span className="ax-dash-stat__icon is-cyan" aria-hidden><CalendarDays className="h-5 w-5" /></span>
-          <div>
-            <strong>{interviews.toLocaleString()}</strong>
+          </Link>
+          <Link to="/app/interview-schedules" className="ax-dash__pulse-item">
+            <strong>{interviewCount.toLocaleString()}</strong>
             <span>Interviews</span>
-          </div>
-        </div>
-        <div className="ax-dash-stat">
-          <span className="ax-dash-stat__icon is-green" aria-hidden><BarChart3 className="h-5 w-5" /></span>
-          <div>
+          </Link>
+          <div className="ax-dash__pulse-item is-static" aria-label="Profile score">
             <strong>{profileScore == null ? "—" : `${profileScore}%`}</strong>
             <span>Profile Score</span>
           </div>
         </div>
-      </div>
-
-      <section className="ax-dash-hero">
-        <h2>
-          Your next <em>opportunity</em> awaits
-        </h2>
-        <Link to="/app/jobs" className="ax-dash-hero__cta">
-          Explore matches <ArrowRight className="h-4 w-4" aria-hidden />
-        </Link>
       </section>
 
-      <div className="ax-dash-grid">
-        <section className="ax-dash-panel">
-          <div className="ax-dash-panel__head">
-            <h3>Recommended jobs for you</h3>
+      <div className="ax-dash__grid">
+        <section className="ax-dash__panel ax-dash__panel--jobs" aria-labelledby="ax-dash-jobs">
+          <div className="ax-dash__panel-head">
+            <div>
+              <h2 id="ax-dash-jobs">Recommended jobs for you</h2>
+              <p>Roles ranked from your preferences and profile.</p>
+            </div>
             <Link to="/app/jobs">View all</Link>
           </div>
           {recommended.length === 0 ? (
-            <p className="text-sm text-slate-500">
-              Matched roles will appear here after job search.{" "}
-              <Link to="/app/job-setup" className="font-medium text-brand-600 underline">Set preferences</Link>
-            </p>
+            <div className="ax-dash__empty">
+              <Briefcase className="h-8 w-8" aria-hidden />
+              <p>
+                Matched roles appear after job search.{" "}
+                <Link to="/app/job-setup">Set preferences</Link>
+              </p>
+            </div>
           ) : (
-            recommended.map((job) => (
-              <div key={job.id} className="ax-dash-job">
-                <span className="ax-dash-job__logo" aria-hidden>{companyInitial(job.company)}</span>
-                <div className="ax-dash-job__body">
-                  <strong>{job.title}</strong>
-                  <span>
-                    {job.company}
-                    {job.location ? ` · ${job.location}` : ""}
-                  </span>
-                </div>
-                {job.score != null ? (
-                  <span className="ax-dash-job__match">{Math.round(job.score)}% Match</span>
-                ) : null}
-                <Link to={`/app/jobs`} className="ax-dash-job__view" state={{ jobId: job.id }}>
-                  View job
-                </Link>
-              </div>
-            ))
+            <ul className="ax-dash__jobs">
+              {recommended.map((job, index) => (
+                <li key={job.id} style={{ animationDelay: `${index * 60}ms` }}>
+                  <span className="ax-dash__job-mark" aria-hidden>{companyInitial(job.company)}</span>
+                  <div className="ax-dash__job-body">
+                    <strong>{job.title}</strong>
+                    <span>
+                      {job.company}
+                      {job.location ? ` · ${job.location}` : ""}
+                    </span>
+                  </div>
+                  {job.score != null ? (
+                    <span className="ax-dash__job-match">{Math.round(job.score)}% Match</span>
+                  ) : null}
+                  <Link to="/app/jobs" state={{ jobId: job.id }} className="ax-dash__job-view">
+                    View job
+                  </Link>
+                </li>
+              ))}
+            </ul>
           )}
         </section>
 
-        <section className="ax-dash-panel">
-          <div className="ax-dash-panel__head">
-            <h3>Application tracker</h3>
-            <Link to="/app/applications">Open</Link>
-          </div>
-          <div className="ax-dash-tracker">
-            <div className="ax-dash-tracker__item">
-              <strong>{applied}</strong>
-              <span>Applied</span>
+        <aside className="ax-dash__side">
+          <section className="ax-dash__panel" aria-labelledby="ax-dash-tracker">
+            <div className="ax-dash__panel-head">
+              <div>
+                <h2 id="ax-dash-tracker">Application tracker</h2>
+                <p>Where your pipeline stands today.</p>
+              </div>
+              <Link to="/app/applications">Open</Link>
             </div>
-            <div className="ax-dash-tracker__item">
-              <strong>{shortlisted}</strong>
-              <span>Shortlisted</span>
+            <div className="ax-dash__tracker">
+              <Link to="/app/applications" className="ax-dash__tracker-item">
+                <strong>{applied.toLocaleString()}</strong>
+                <span>Applied</span>
+              </Link>
+              <Link to="/app/interview-schedules" className="ax-dash__tracker-item">
+                <strong>{interviewCount.toLocaleString()}</strong>
+                <span>Interviews</span>
+              </Link>
+              <Link to="/app/offers" className="ax-dash__tracker-item">
+                <strong>{offerCount.toLocaleString()}</strong>
+                <span>Offers</span>
+              </Link>
             </div>
-            <div className="ax-dash-tracker__item">
-              <strong>{interviewCount}</strong>
-              <span>Interview</span>
+            <div className="ax-dash__nudge">
+              <strong>
+                {activeRun
+                  ? "A run is in progress"
+                  : interviewCount === 0 && offerCount === 0
+                    ? "Waiting for a schedule or offer"
+                    : data.applied_today > 0
+                      ? "Keep your pipeline moving"
+                      : "Start building momentum"}
+              </strong>
+              <span>
+                {activeRun
+                  ? `${activeRun.status.replace(/_/g, " ")} · ${data.usage.plan_name} plan`
+                  : interviewCount === 0 && offerCount === 0
+                    ? `Your career team will add interview dates and offers here when they come in · ${data.usage.plan_name} plan`
+                    : data.applied_today > 0
+                      ? `${data.applied_today} application${data.applied_today === 1 ? "" : "s"} today · ${data.usage.plan_name} plan`
+                      : `Explore matches or refine AI Job Match · ${data.usage.plan_name} plan`}
+              </span>
             </div>
-          </div>
-          <div className="ax-dash-drive">
-            <strong>Keep your pipeline moving</strong>
-            <span>
-              {data.applied_today > 0
-                ? `${data.applied_today} application${data.applied_today === 1 ? "" : "s"} today · ${data.usage.plan_name} plan`
-                : `Start Auto Apply to grow your tracker · ${data.usage.plan_name} plan`}
-            </span>
-          </div>
-        </section>
+          </section>
+
+          <section className="ax-dash__panel ax-dash__shortcuts" aria-label="Quick actions">
+            <Link to="/app/mock-interview" className="ax-dash__shortcut">
+              <Mic className="h-4 w-4" aria-hidden /> Interview Prep
+            </Link>
+            <Link to="/app/live-interviews" className="ax-dash__shortcut">
+              <Headphones className="h-4 w-4" aria-hidden /> Live Interviews
+            </Link>
+            <Link to="/app/resumes" className="ax-dash__shortcut">
+              <FileText className="h-4 w-4" aria-hidden /> Resume Studio
+            </Link>
+            <Link to="/app/interview-schedules" className="ax-dash__shortcut">
+              <CalendarCheck className="h-4 w-4" aria-hidden /> Schedules
+            </Link>
+            <Link to="/app/offers" className="ax-dash__shortcut">
+              <Gift className="h-4 w-4" aria-hidden /> Offers
+            </Link>
+          </section>
+        </aside>
       </div>
+
+      {recent.length > 0 ? (
+        <section className="ax-dash__panel ax-dash__recent" aria-labelledby="ax-dash-recent">
+          <div className="ax-dash__panel-head">
+            <div>
+              <h2 id="ax-dash-recent">Recent applications</h2>
+              <p>Latest activity across your applications.</p>
+            </div>
+            <Link to="/app/applications">See all</Link>
+          </div>
+          <ul className="ax-dash__recent-list">
+            {recent.map((app) => (
+              <RecentApplicationRow key={app.id} app={app} />
+            ))}
+          </ul>
+        </section>
+      ) : null}
     </div>
+  );
+}
+
+function RecentApplicationRow({ app }: { app: Application }) {
+  const status = app.status as ApplicationStatus;
+  const tone = STATUS_TONES[status] ?? "slate";
+  const company = app.job?.company || "Company";
+  const title = app.job?.title || "Untitled role";
+  return (
+    <li>
+      <span className="ax-dash__job-mark" aria-hidden>{companyInitial(company)}</span>
+      <div className="ax-dash__job-body">
+        <strong>{title}</strong>
+        <span>
+          {company}
+          {app.applied_at ? ` · ${formatRelative(app.applied_at) || formatDate(app.applied_at)}` : ""}
+        </span>
+      </div>
+      <span className={`ax-dash__status is-${tone}`}>{STATUS_LABELS[status] ?? status}</span>
+    </li>
   );
 }

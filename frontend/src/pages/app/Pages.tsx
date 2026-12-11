@@ -16,10 +16,7 @@ import { CustomApplicationQuestions } from "../../features/CustomApplicationQues
 import { MasterProfileDashboard } from "../../features/MasterProfileDashboard";
 import { SearchPreferencesForm } from "../../features/SearchPreferencesForm";
 import { TwoFactorSettings } from "../../features/TwoFactorSettings";
-import { AgentCredentialsPanel } from "../../components/AgentCredentialsPanel";
-import { JobLoginsCard } from "../../features/JobLoginsCard";
 import { ResumesDashboard } from "../../features/ResumesDashboard";
-import { isDesktop } from "../../lib/desktop";
 import { formatDate, formatDateTime, formatRelative } from "../../lib/format";
 import { errorMessage } from "../../services/api";
 import { auth, notifications, referrals } from "../../services/endpoints";
@@ -71,38 +68,6 @@ export function AutomationSettingsPage() {
           Turn this on after onboarding so auto-apply can fill questions that are not already in Master Profile or Custom Questions.
         </p>
         <ApplicationPreferencesForm variant="ai" submitLabel="Save application AI" />
-      </div>
-    </>
-  );
-}
-
-export function JobLoginsPage() {
-  if (!isDesktop) {
-    return (
-      <>
-        <PageHeader
-          title="Job site logins"
-          description="Server vault for approved job boards. LinkedIn/Naukri browser passwords stay on ApplyXAI Desktop only."
-        />
-        <JobLoginsCard />
-        <Card className="mt-4">
-          <p className="text-sm text-slate-600">
-            For LinkedIn Easy Apply and Naukri browser automation, install <strong>ApplyXAI Desktop</strong> and save
-            those passwords under Job logins there — they never upload to our servers.
-          </p>
-        </Card>
-      </>
-    );
-  }
-  return (
-    <>
-      <PageHeader
-        title="Job site logins"
-        description="Desktop passwords stay on this computer. Board vault credentials sync to the server for your agent."
-      />
-      <JobLoginsCard />
-      <div className="mt-4">
-        <AgentCredentialsPanel />
       </div>
     </>
   );

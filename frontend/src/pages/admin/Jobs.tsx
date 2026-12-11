@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Database, ExternalLink, Eye, FileDown, RefreshCw, Search, Sparkles, Trash2, Undo2 } from "lucide-react";
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Select, TextInput } from "../../components/form";
 import { ConfirmDialog, Modal } from "../../components/Modal";
 import { Pagination } from "../../components/Pagination";
@@ -137,8 +137,9 @@ function AdminJobModal({ jobId, onClose }: { jobId: string | null; onClose: () =
 }
 
 export function AdminJobsPage() {
+  const [searchParams] = useSearchParams();
   const [term, setTerm] = useState("");
-  const [source, setSource] = useState("");
+  const [source, setSource] = useState(() => searchParams.get("source")?.trim() || "");
   const [verdict, setVerdict] = useState("");
   const [listing, setListing] = useState("listed");
   const [sort, setSort] = useState("newest");

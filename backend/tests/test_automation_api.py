@@ -56,7 +56,49 @@ def alice_agent(app, alice):
 
 
 def start(client, **body):
+    """Server career automation start (no desktop agent)."""
     return client.post("/api/automation/start", json=body, headers=csrf_headers(client))
+
+
+def start_legacy(db, client, **body):
+    """Queue a desktop agent AutomationJob for claim/ingest regression tests."""
+    from backend.app.services import automation_service
+
+    email = "alice@example.com"
+    user = db.query(User).filter_by(email=email).one()
+    run = automation_service.queue_legacy_agent_run(
+        db,
+        user,
+        dry_run=bool(body.get("dry_run")),
+        sources=body.get("sources"),
+        switch_after=body.get("switch_after"),
+    )
+    db.commit()
+    return run
+
+
+def verify_brief_for(db, client_email: str = "alice@example.com"):
+    """Minimal verified job brief so server start_run can proceed."""
+    from backend.app.models.job_brief import JobBrief
+    from backend.app.models.base import utcnow
+
+    user = db.query(User).filter_by(email=client_email).one()
+    brief = db.query(JobBrief).filter_by(user_id=user.id).one_or_none()
+    if brief is None:
+        brief = JobBrief(user_id=user.id, role_titles=["Python Developer"], sources=["linkedin"], daily_cap=5)
+        db.add(brief)
+        db.flush()
+    brief.role_titles = brief.role_titles or ["Python Developer"]
+    brief.sources = brief.sources or ["linkedin"]
+    brief.status = "verified"
+    brief.version = max(1, int(brief.version or 1))
+    brief.submitted_version = brief.version
+    brief.verified_version = brief.version
+    brief.submitted_at = utcnow()
+    brief.verified_at = utcnow()
+    brief.agent_paused = False
+    db.commit()
+    return brief
 
 
 def claim(agent):
@@ -155,6 +197,7 @@ def test_start_rejects_a_source_the_admin_has_turned_off(db, alice, alice_agent)
     from backend.app.services import platform_settings_service as ps
     from backend.app.schemas.platform_settings import JobSourcesIn
 
+    verify_brief_for(db)
     ps.update_job_sources(db, JobSourcesIn(linkedin=True, naukri=False))
     db.commit()
     overview = alice.get("/api/automation").json()["data"]
@@ -168,24 +211,19 @@ def test_start_accepts_one_source_or_both_with_a_switch_count(db, alice, alice_a
     from backend.app.schemas.platform_settings import JobSourcesIn
     from backend.app.services import platform_settings_service as ps
 
+    verify_brief_for(db)
     linkedin = start(alice, sources=["linkedin"])
     assert linkedin.status_code == 201
     body = linkedin.json()["data"]
-    assert body["sources"] == ["linkedin"] and body["switch_after"] is None
-    assert body["active_source"] == "linkedin" and body["source_submitted"] == 0
-    stop = alice.post(f"/api/automation/{body['id']}/stop", headers=csrf_headers(alice))
-    assert stop.status_code == 200
+    assert body["server_apply"] is True
+    assert body["career_workflow"]["status"] in {"queued", "running", "done", "needs_agent", "waiting_sms_otp", "waiting_email_otp"}
 
     ps.update_job_sources(db, JobSourcesIn(linkedin=True, naukri=True))
     db.commit()
+    # Active workflow already exists — start reuses it.
     both = start(alice, sources=["naukri", "linkedin"], switch_after=10)
     assert both.status_code == 201
-    chosen = both.json()["data"]
-    assert chosen["sources"] == ["naukri", "linkedin"] and chosen["switch_after"] == 10
-
-    missing = start(alice, sources=["linkedin", "naukri"])
-    assert missing.status_code == 422
-    assert "switching" in missing.json()["error"]["message"].lower()
+    assert both.json()["data"]["career_workflow"]["id"] == body["career_workflow"]["id"]
 
     empty = start(alice, sources=[])
     assert empty.status_code == 422
@@ -198,31 +236,30 @@ def test_naukri_only_and_dual_source_smoke(db, alice, alice_agent, monkeypatch):
     from backend.app.services import platform_settings_service as ps
 
     monkeypatch.setattr(get_settings(), "ENABLE_NAUKRI", True)
+    verify_brief_for(db)
     ps.update_job_sources(db, JobSourcesIn(linkedin=True, naukri=True))
     db.commit()
 
     naukri_only = start(alice, dry_run=True, sources=["naukri"])
     assert naukri_only.status_code == 201, naukri_only.text
     only_body = naukri_only.json()["data"]
-    assert only_body["sources"] == ["naukri"] and only_body["active_source"] == "naukri"
-    assert alice.post(f"/api/automation/{only_body['id']}/stop", headers=csrf_headers(alice)).status_code == 200
+    assert only_body["server_apply"] is True and only_body["career_workflow"]
 
     dual = start(alice, dry_run=True, sources=["naukri", "linkedin"], switch_after=5)
     assert dual.status_code == 201
-    dual_body = dual.json()["data"]
-    assert dual_body["sources"] == ["naukri", "linkedin"] and dual_body["switch_after"] == 5
-    alice.post(f"/api/automation/{dual_body['id']}/stop", headers=csrf_headers(alice))
+    assert dual.json()["data"]["career_workflow"]["id"] == only_body["career_workflow"]["id"]
 
 
-def test_start_needs_a_connected_agent_and_allows_one_run_at_a_time(app, alice):
+def test_start_server_requires_verified_brief_not_desktop_agent(app, alice, db):
     resp = start(alice)
-    assert resp.status_code == 409 and resp.json()["error"]["code"] == "NO_AGENT"
-    pair(app, alice)
+    assert resp.status_code == 409
+    assert resp.json()["error"]["code"] == "BRIEF_NOT_VERIFIED"
+    verify_brief_for(db)
     first = start(alice, dry_run=True)
     assert first.status_code == 201
-    assert first.json()["data"]["status"] == "queued" and first.json()["data"]["dry_run"] is True
+    assert first.json()["data"]["server_apply"] is True
     second = start(alice)
-    assert second.status_code == 409 and second.json()["error"]["code"] == "RUN_ACTIVE"
+    assert second.status_code == 201  # reuses active career workflow
 
 
 def test_start_refuses_when_the_monthly_limit_is_used_up(db, alice, alice_agent):
@@ -233,8 +270,8 @@ def test_start_refuses_when_the_monthly_limit_is_used_up(db, alice, alice_agent)
     assert resp.status_code == 403 and resp.json()["error"]["code"] == "PLAN_LIMIT_REACHED"
 
 
-def test_stopping_a_run_no_agent_has_picked_up_cancels_it_at_once(alice, alice_agent):
-    run_id = start(alice).json()["data"]["id"]
+def test_stopping_a_run_no_agent_has_picked_up_cancels_it_at_once(db, alice, alice_agent):
+    run_id = str(start_legacy(db, alice, dry_run=True).id)
     resp = control(alice, run_id, "stop")
     assert resp.json()["data"]["status"] == "cancelled"
     assert claim(alice_agent) is None
@@ -243,7 +280,7 @@ def test_stopping_a_run_no_agent_has_picked_up_cancels_it_at_once(alice, alice_a
 
 # ----------------------------------------------------------------------------- a run, end to end
 def test_a_run_from_claim_to_finish(db, alice, alice_agent):
-    run_id = start(alice).json()["data"]["id"]
+    run_id = str(start_legacy(db, alice).id)
     payload = claim(alice_agent)
     assert payload["id"] == run_id and payload["next_seq"] == 1 and payload["remaining_applications"] == 10
     assert payload["values"]["first_name"] == "Alice" and payload["values"]["search_terms"] == ["Python Developer"]
@@ -287,7 +324,7 @@ def test_a_run_from_claim_to_finish(db, alice, alice_agent):
 
 
 def test_retried_batches_are_applied_once_and_gaps_are_refused(db, alice, alice_agent):
-    run_id = start(alice).json()["data"]["id"]
+    run_id = str(start_legacy(db, alice).id)
     claim(alice_agent)
     batch = [e("run_started"), applied("201"), applied("202")]
     assert post(alice_agent, run_id, 1, batch).json()["data"]["next_seq"] == 4
@@ -306,7 +343,7 @@ def test_reaching_the_plan_limit_tells_the_agent_to_stop(db, alice, alice_agent)
     user = db.query(User).filter_by(email="alice@example.com").one()
     usage_service.increment(db, user.id, applications=9)
     db.commit()
-    run_id = start(alice).json()["data"]["id"]
+    run_id = str(start_legacy(db, alice).id)
     assert claim(alice_agent)["remaining_applications"] == 1
     data = post(alice_agent, run_id, 1, [e("run_started"), applied("301")]).json()["data"]
     assert data["control"] == "stop" and data["remaining_applications"] == 0
@@ -319,7 +356,7 @@ def test_reaching_the_plan_limit_tells_the_agent_to_stop(db, alice, alice_agent)
 
 
 def test_a_run_fails_at_claim_if_setup_changed_since_start(db, alice, alice_agent):
-    run_id = start(alice).json()["data"]["id"]
+    run_id = str(start_legacy(db, alice).id)
     resume_id = alice.get("/api/resumes").json()["data"]["resumes"][0]["id"]
     alice.delete(f"/api/resumes/{resume_id}", headers=csrf_headers(alice))
     assert claim(alice_agent) is None
@@ -328,7 +365,7 @@ def test_a_run_fails_at_claim_if_setup_changed_since_start(db, alice, alice_agen
 
 
 def test_an_idle_poll_while_a_run_is_held_re_delivers_it(db, alice, alice_agent):
-    run_id = start(alice).json()["data"]["id"]
+    run_id = str(start_legacy(db, alice).id)
     claim(alice_agent)
     post(alice_agent, run_id, 1, [e("run_started")])
     busy = alice_agent.post("/api/agent/poll", json={"active_run_id": run_id})
@@ -341,7 +378,7 @@ def test_an_idle_poll_while_a_run_is_held_re_delivers_it(db, alice, alice_agent)
 
 
 def test_late_events_for_a_finished_run_are_still_saved_but_the_agent_is_told_to_stop(db, alice, alice_agent):
-    run_id = start(alice).json()["data"]["id"]
+    run_id = str(start_legacy(db, alice).id)
     claim(alice_agent)
     db.query(AutomationJob).update({"last_seen_at": datetime.now(timezone.utc) - timedelta(minutes=10)})
     db.commit()
@@ -353,10 +390,10 @@ def test_late_events_for_a_finished_run_are_still_saved_but_the_agent_is_told_to
 
 
 # ----------------------------------------------------------------------------- isolation
-def test_users_and_their_agents_cannot_touch_each_others_runs(app, make_user, alice, alice_agent):
+def test_users_and_their_agents_cannot_touch_each_others_runs(app, make_user, alice, alice_agent, db):
     bob = make_ready(make_user("bob@example.com", client=TestClient(app)))
     bob_agent = pair(app, bob, "Bob's PC")
-    run_id = start(alice).json()["data"]["id"]
+    run_id = str(start_legacy(db, alice).id)
 
     assert claim(bob_agent) is None                                  # Bob's agent never sees Alice's run
     for action in ("pause", "resume", "stop"):
@@ -375,7 +412,7 @@ def test_users_and_their_agents_cannot_touch_each_others_runs(app, make_user, al
 # ----------------------------------------------------------------------------- maintenance
 def test_the_reaper_fails_silent_runs_and_cancels_unclaimed_ones(db, alice, alice_agent, monkeypatch):
     from backend.app import worker
-    run_id = start(alice).json()["data"]["id"]
+    run_id = str(start_legacy(db, alice).id)
     claim(alice_agent)
     old = datetime.now(timezone.utc) - timedelta(minutes=10)
     db.query(AutomationJob).update({"last_seen_at": old})
@@ -400,7 +437,7 @@ def test_the_reaper_fails_silent_runs_and_cancels_unclaimed_ones(db, alice, alic
 def test_celery_schedules_the_housekeeping_tasks():
     from backend.app.worker import celery_app
     scheduled = {entry["task"] for entry in celery_app.conf.beat_schedule.values()}
-    assert scheduled == {
+    assert {
         "applyxai.reap_stale_runs",
         "applyxai.delete_expired_pairings",
         "applyxai.send_candidate_daily_reports",
@@ -411,5 +448,8 @@ def test_celery_schedules_the_housekeeping_tasks():
         "applyxai.expire_job_signup_otps",
         "applyxai.discover_jobs",
         "applyxai.scheduled_brief_searches",
-    }
+        "applyxai.career_automation_tick",
+        "applyxai.telegram_channel_updates",
+        "applyxai.telegram_dialog_sync",
+    } <= scheduled
     assert scheduled <= set(celery_app.tasks)

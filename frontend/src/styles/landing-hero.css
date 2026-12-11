@@ -36,19 +36,97 @@
   top: -20%;
   left: -20%;
   background:
-    radial-gradient(ellipse 60% 50% at 25% 50%, rgba(15, 118, 110, 0.08), transparent 60%),
-    radial-gradient(ellipse 50% 60% at 80% 20%, rgba(56, 189, 248, 0.06), transparent 60%);
+    radial-gradient(ellipse 60% 50% at 25% 50%, rgba(15, 118, 110, 0.1), transparent 60%),
+    radial-gradient(ellipse 50% 60% at 80% 20%, rgba(56, 189, 248, 0.08), transparent 60%),
+    radial-gradient(ellipse 40% 40% at 60% 80%, rgba(15, 118, 110, 0.05), transparent 70%);
+  animation: ax-bg-breathe 14s ease-in-out infinite alternate;
+}
+
+.ax-hero__orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(48px);
+  opacity: 0.55;
+  will-change: transform;
+}
+
+.ax-hero__orb--a {
+  width: min(46vw, 420px);
+  height: min(46vw, 420px);
+  top: -12%;
+  left: -8%;
+  background: radial-gradient(circle at 35% 35%, rgba(20, 184, 166, 0.45), rgba(15, 118, 110, 0.08) 55%, transparent 72%);
+  animation: ax-orb-drift-a 22s ease-in-out infinite alternate;
+}
+
+.ax-hero__orb--b {
+  width: min(38vw, 340px);
+  height: min(38vw, 340px);
+  top: 8%;
+  right: -6%;
+  background: radial-gradient(circle at 60% 40%, rgba(56, 189, 248, 0.38), rgba(14, 165, 233, 0.06) 58%, transparent 74%);
+  animation: ax-orb-drift-b 26s ease-in-out infinite alternate;
+}
+
+.ax-hero__orb--c {
+  width: min(32vw, 280px);
+  height: min(32vw, 280px);
+  bottom: -16%;
+  left: 38%;
+  background: radial-gradient(circle at 50% 40%, rgba(45, 212, 191, 0.28), rgba(15, 118, 110, 0.05) 60%, transparent 75%);
+  animation: ax-orb-drift-c 18s ease-in-out infinite alternate;
+}
+
+.ax-hero__beams {
+  position: absolute;
+  inset: -20%;
+  background:
+    conic-gradient(from 210deg at 30% 40%, transparent 0deg, rgba(15, 118, 110, 0.05) 28deg, transparent 64deg),
+    conic-gradient(from 40deg at 78% 28%, transparent 0deg, rgba(56, 189, 248, 0.045) 24deg, transparent 58deg);
+  animation: ax-beams-rotate 48s linear infinite;
+  opacity: 0.9;
+  mask-image: radial-gradient(ellipse 75% 65% at 50% 45%, #000 15%, transparent 78%);
 }
 
 .ax-hero__mesh {
   position: absolute;
-  inset: 0;
+  inset: -40px;
   background-image:
-    linear-gradient(rgba(15, 23, 42, 0.03) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(15, 23, 42, 0.03) 1px, transparent 1px);
+    linear-gradient(rgba(15, 23, 42, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(15, 23, 42, 0.035) 1px, transparent 1px);
   background-size: 72px 72px;
   mask-image: radial-gradient(ellipse 70% 60% at 50% 40%, #000 20%, transparent 80%);
+  animation: ax-mesh-drift 40s linear infinite;
 }
+
+.ax-hero__sparkles {
+  position: absolute;
+  inset: 0;
+}
+
+.ax-hero__spark {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(15, 118, 110, 0.55);
+  box-shadow: 0 0 10px rgba(20, 184, 166, 0.35);
+  opacity: 0;
+  animation: ax-spark 7s ease-in-out infinite;
+}
+
+.ax-hero__spark--1 { top: 18%; left: 12%; animation-delay: 0.2s; }
+.ax-hero__spark--2 { top: 28%; left: 42%; animation-delay: 1.1s; width: 4px; height: 4px; }
+.ax-hero__spark--3 { top: 22%; left: 68%; animation-delay: 2.4s; background: rgba(56, 189, 248, 0.55); }
+.ax-hero__spark--4 { top: 48%; left: 18%; animation-delay: 0.8s; width: 3px; height: 3px; }
+.ax-hero__spark--5 { top: 62%; left: 55%; animation-delay: 3.1s; }
+.ax-hero__spark--6 { top: 70%; left: 78%; animation-delay: 1.7s; background: rgba(45, 212, 191, 0.5); }
+.ax-hero__spark--7 { top: 36%; left: 86%; animation-delay: 4.2s; width: 4px; height: 4px; }
+.ax-hero__spark--8 { top: 78%; left: 30%; animation-delay: 2.8s; }
+.ax-hero__spark--9 { top: 14%; left: 52%; animation-delay: 5.1s; width: 3px; height: 3px; }
+.ax-hero__spark--10 { top: 54%; left: 8%; animation-delay: 3.6s; background: rgba(56, 189, 248, 0.45); }
+.ax-hero__spark--11 { top: 42%; left: 74%; animation-delay: 0.5s; width: 3px; height: 3px; }
+.ax-hero__spark--12 { top: 84%; left: 62%; animation-delay: 4.8s; }
 
 .ax-hero__frame {
   position: relative;
@@ -442,6 +520,43 @@
   50% { box-shadow: 0 0 0 8px rgba(20, 184, 166, 0.08); }
 }
 
+@keyframes ax-bg-breathe {
+  from { transform: scale(1) translate(0, 0); }
+  to { transform: scale(1.06) translate(1.5%, -1%); }
+}
+
+@keyframes ax-orb-drift-a {
+  from { transform: translate(0, 0) scale(1); }
+  to { transform: translate(8%, 10%) scale(1.12); }
+}
+
+@keyframes ax-orb-drift-b {
+  from { transform: translate(0, 0) scale(1); }
+  to { transform: translate(-10%, 8%) scale(1.08); }
+}
+
+@keyframes ax-orb-drift-c {
+  from { transform: translate(0, 0) scale(1); }
+  to { transform: translate(6%, -12%) scale(1.15); }
+}
+
+@keyframes ax-beams-rotate {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes ax-mesh-drift {
+  from { transform: translate(0, 0); }
+  to { transform: translate(36px, 36px); }
+}
+
+@keyframes ax-spark {
+  0%, 100% { opacity: 0; transform: scale(0.6) translateY(0); }
+  20% { opacity: 0.85; transform: scale(1) translateY(-4px); }
+  55% { opacity: 0.35; transform: scale(0.9) translateY(-10px); }
+  80% { opacity: 0; transform: scale(0.5) translateY(-14px); }
+}
+
 /* ─── Responsive ─── */
 @media (max-width: 639px) {
   .ax-hero {
@@ -483,7 +598,18 @@
   .ax-hero__stats,
   .ax-hero__visual,
   .ax-hero__dash-live,
-  .ax-hero__dash-live li.live i {
+  .ax-hero__dash-live li.live i,
+  .ax-hero__gradient,
+  .ax-hero__orb,
+  .ax-hero__beams,
+  .ax-hero__mesh,
+  .ax-hero__spark {
     animation: none !important;
+  }
+
+  .ax-hero__orb,
+  .ax-hero__beams,
+  .ax-hero__sparkles {
+    opacity: 0.45;
   }
 }

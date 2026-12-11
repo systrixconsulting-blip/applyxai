@@ -13,7 +13,6 @@ import { agentServerUrl } from "../../lib/config";
 import { isDesktopAutomationHost, isDesktopHost } from "../../lib/desktop";
 import { AUTOMATION_LIVE_POLL_MS, useActiveRunLive, useAutomationOverview } from "../../hooks/useAutomationOverview";
 import { useDesktopAutoLink } from "../../hooks/useDesktopAutoLink";
-import { wakeDesktopAgent } from "../../lib/wakeDesktopAgent";
 import { formatDateTime, formatRelative } from "../../lib/format";
 import { errorMessage } from "../../services/api";
 import { automation, preferences } from "../../services/endpoints";
@@ -144,12 +143,11 @@ export function AutomationPage() {
 // ------------------------------------------------------------------------------------------ start
 function StartCard({
   overview,
-  onConnect,
   desktopLinking,
   desktopLinkError,
 }: {
   overview: AutomationOverview;
-  onConnect: () => void;
+  onConnect?: () => void;
   desktopLinking?: boolean;
   desktopLinkError?: string | null;
 }) {
@@ -194,8 +192,7 @@ function StartCard({
       ...(bothSources ? { switch_after: switchAfter } : {}),
     }),
     onSuccess: () => {
-      toast.success(dryRun ? "Practice run queued." : "Run queued.");
-      wakeDesktopAgent();
+      toast.success(dryRun ? "Practice automation started on the server." : "Server career automation started.");
       setConfirmOpen(false);
       void client.invalidateQueries({ queryKey: ["automation"] });
       void client.invalidateQueries({ queryKey: ["preferences", "search"] });
@@ -204,7 +201,7 @@ function StartCard({
   });
   const { readiness, devices, usage } = overview;
   const computerReady = devices.length > 0;
-  const canStart = readiness.ready && computerReady && !usage.limit_reached && sourcesValid && !desktopLinking;
+  const canStart = readiness.ready && !usage.limit_reached && sourcesValid;
   const aiReady = tailorSnap?.resume_ai_available ?? false;
   const skillsReady = tailorSnap?.master_skills_ready ?? false;
   const canPickTailor = tailorSnap?.can_tailor ?? false;
@@ -215,20 +212,27 @@ function StartCard({
   };
 
   return (
-    <Card title="Start a run">
+    <Card title="Start server automation">
       <div className="space-y-4 text-sm text-slate-600">
         <div className="flex gap-3">
-          <Laptop className="h-6 w-6 shrink-0 text-brand-600" aria-hidden />
+          <Bot className="h-6 w-6 shrink-0 text-brand-600" aria-hidden />
           <p>
-            The run happens in a browser on <strong>your own computer</strong>, using your saved preferences, answers,
-            and default resume. You sign in to LinkedIn and Naukri there (or save logins on this PC in Desktop), so
-            ApplyXAI never receives your passwords.
+            Applications run on ApplyXAI&apos;s <strong>central browser</strong> after your Internal Agent verifies your
+            job brief. Desktop is only for viewing the workspace, interviews, and chat — not for applying.
           </p>
         </div>
         <div className="flex gap-3">
           <ShieldCheck className="h-6 w-6 shrink-0 text-brand-600" aria-hidden />
-          <p>You can watch every step, and pause or stop at any time. Results appear here as they happen.</p>
+          <p>
+            SMS OTPs are requested in chat; email OTPs use your connected Gmail vault. Hard captchas pause for an agent.
+          </p>
         </div>
+        {overview.career_workflow && (
+          <Alert kind="info">
+            Career workflow: <strong>{overview.career_workflow.status}</strong>
+            {" · "}applied {overview.career_workflow.applied_count}/{overview.career_workflow.daily_cap}
+          </Alert>
+        )}
 
         {!readiness.ready && (
           <Alert kind="error">
@@ -251,46 +255,13 @@ function StartCard({
             linkError={desktopLinkError}
           />
         )}
-        {isDesktopAutomationHost() && (
-          <p className="text-sm text-slate-600">
-            LinkedIn / Naukri passwords: save them under{" "}
-            <Link className="font-medium text-brand-600 underline" to="/app/job-logins">
-              Job logins
-            </Link>{" "}
-            (stored only on this PC). Automation opens an isolated Chrome window — not your personal Chrome profiles.
+        <Alert kind="info">
+          <p>
+            Desktop is optional here (live interview / viewing). Applying uses the server browser after your job brief
+            is verified. Configure Gmail vault for email OTPs and reply in chat for SMS OTPs. Portal logins live in{" "}
+            <Link className="font-medium underline" to="/app/vault">Vault</Link>.
           </p>
-        )}
-        {devices.length === 0 && (
-          <Alert kind={desktopLinkError ? "error" : "info"}>
-            {isDesktopHost ? (
-              <p>
-                {desktopLinkError
-                  ? desktopLinkError
-                  : desktopLinking
-                    ? "Linking this computer to your account… Start run will unlock when linking finishes."
-                    : "This computer links to your account automatically after sign-in."}
-              </p>
-            ) : (
-              <>
-                <p>
-                  Install <strong>ApplyXAI Desktop</strong> on this computer (one installer), sign in, and connect it to this account.
-                </p>
-                <div className="mt-3">
-                  <AgentDownloadPanel />
-                </div>
-                <p className="mt-3">
-                  Already installed?{" "}
-                  <button type="button" onClick={onConnect} className="font-medium underline">Connect a computer</button>
-                </p>
-              </>
-            )}
-          </Alert>
-        )}
-        {devices.length > 0 && !overview.agent_online && (
-          <Alert kind="info">
-            None of your computers is online. You can still queue a run — open <strong>ApplyXAI Desktop</strong> on this PC to pick it up.
-          </Alert>
-        )}
+        </Alert>
         {usage.limit_reached && (
           <Alert kind="error">
             You've used all {usage.applications.limit} applications for this month.{" "}

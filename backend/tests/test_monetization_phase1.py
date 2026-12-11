@@ -263,7 +263,10 @@ def test_catalogue_flag_off_returns_empty(app, alice, monkeypatch):
     monkeypatch.setattr(get_settings(), "ENABLE_MONETIZATION_CATALOGUE", False)
     r = alice.get("/api/catalogue/products")
     assert r.status_code == 200
-    assert r.json()["data"]["items"] == []
+    data = r.json()["data"]
+    assert data["items"] == []
+    assert data["enabled"] is False
+    assert data["reason"] == "monetization_catalogue_disabled"
 
 
 def test_staff_api_requires_membership(alice):

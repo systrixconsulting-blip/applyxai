@@ -13,7 +13,7 @@ const MANUAL_CHECKLIST = [
   "Complete identity or workplace verification if LinkedIn prompts you",
 ];
 
-/** Candidates with an Internal Agent never connect a desktop app: the agent handles LinkedIn work for them. */
+/** Server Playwright LinkedIn sync — Internal Agent or candidate self-serve; no desktop required. */
 export function LinkedInProfileSyncPanel({ profile }: { profile: Profile }) {
   const agent = useQuery({ queryKey: ["job-brief", "agent"], queryFn: jobBrief.agent });
   if (agent.isLoading) return null;
@@ -23,16 +23,16 @@ export function LinkedInProfileSyncPanel({ profile }: { profile: Profile }) {
       <Card className="space-y-2 border-indigo-100 bg-indigo-50/40">
         <h2 className="text-lg font-semibold text-slate-900">LinkedIn and job sites</h2>
         <p className="text-sm text-slate-600">
-          {name} handles your LinkedIn profile and job-site work for you. You do not need to install or connect ApplyXAI
-          Desktop. Keep this Master Profile complete and your agent uses it, and you can message them in Chat &amp; support.
+          {name} fills your LinkedIn and job-board profiles from this Master Profile on ApplyXAI&apos;s servers.
+          Keep the profile complete and message them in Chat &amp; support if a board asks for OTP or captcha help.
         </p>
       </Card>
     );
   }
-  return <DesktopSyncPanel profile={profile} />;
+  return <ServerSyncPanel profile={profile} />;
 }
 
-function DesktopSyncPanel({ profile }: { profile: Profile }) {
+function ServerSyncPanel({ profile }: { profile: Profile }) {
   const toast = useToast();
   const qc = useQueryClient();
   const readiness = useQuery({ queryKey: ["profile-sync-readiness"], queryFn: automation.profileSyncReadiness });
@@ -73,7 +73,7 @@ function DesktopSyncPanel({ profile }: { profile: Profile }) {
     onSuccess: (run) => {
       setRunId(run.id);
       setLogAfter(0);
-      toast.success(run.dry_run ? "Preview run queued." : "LinkedIn sync queued.");
+      toast.success(run.dry_run ? "Preview run queued on the server." : "LinkedIn sync queued on the server.");
       overview.refetch();
     },
     onError: (e) => toast.error(errorMessage(e)),
@@ -93,17 +93,17 @@ function DesktopSyncPanel({ profile }: { profile: Profile }) {
     if (finished) overview.refetch();
   }, [logs.data, overview]);
 
-  const agentOnline = overview.data?.agent_online;
   const active = overview.data?.active;
   const completion = profile.completion?.percent ?? 0;
+  const busy = !!active && active.run_kind === "linkedin_profile_sync";
 
   return (
     <Card className="space-y-4 border-indigo-100 bg-indigo-50/40">
       <div>
         <h2 className="text-lg font-semibold text-slate-900">LinkedIn profile sync</h2>
         <p className="mt-1 text-sm text-slate-600">
-          Fill empty sections on your LinkedIn profile from this Master Profile using ApplyXAI Desktop (local Chrome,
-          same sign-in as Easy Apply). LinkedIn may still ask you to complete social steps manually.
+          Fill empty sections on LinkedIn from this Master Profile using ApplyXAI&apos;s central browser.
+          Add your LinkedIn login in Vault first. LinkedIn may still ask for social or verification steps manually.
         </p>
       </div>
       {readiness.isLoading ? (
@@ -137,23 +137,24 @@ function DesktopSyncPanel({ profile }: { profile: Profile }) {
         <Button
           type="button"
           variant="secondary"
-          disabled={!agentOnline || !!active}
+          disabled={busy}
           loading={startSync.isPending}
           onClick={() => startSync.mutate(true)}
         >
-          Preview on LinkedIn (dry run)
+          Preview sync (dry run)
         </Button>
         <Button
           type="button"
-          disabled={!agentOnline || !!active || !(readiness.data?.ready ?? false)}
+          disabled={busy || !(readiness.data?.ready ?? false)}
           loading={startSync.isPending}
           onClick={() => startSync.mutate(false)}
         >
           Sync to LinkedIn
         </Button>
       </div>
-      {!agentOnline && <p className="text-sm text-amber-800">Open ApplyXAI Desktop and connect this computer to sync.</p>}
-      {active && <p className="text-sm text-slate-600">Run in progress: {active.run_kind === "linkedin_profile_sync" ? "profile sync" : "job apply"}.</p>}
+      {busy && (
+        <p className="text-sm text-slate-600">Server profile sync in progress…</p>
+      )}
       <div>
         <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Manual steps on LinkedIn</p>
         <ul className="mt-1 list-inside list-disc text-sm text-slate-600">

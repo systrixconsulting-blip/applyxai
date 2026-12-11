@@ -25,6 +25,17 @@ function upsertLink(rel: string, href: string) {
   el.href = href;
 }
 
+const BRAND_TITLE = "ApplyXAI — AI-Powered Career Platform";
+const BRAND_DESCRIPTION =
+  "ApplyXAI — AI-Powered Career Platform. Discover jobs, tailor resumes, and apply with AI from one workspace.";
+
+function modernizeBrandCopy(text: string, fallback: string) {
+  const value = text.trim();
+  if (!value) return fallback;
+  if (/LinkedIn Easy Apply automation|ApplyXAI automates LinkedIn/i.test(value)) return fallback;
+  return value;
+}
+
 function resolveCopy(
   seo: SiteSeoSettings,
   page: SeoPageKey,
@@ -41,6 +52,8 @@ function resolveCopy(
     title = `${title}${seo.title_suffix}`;
   }
   if (!description) description = seo.default_description;
+  title = modernizeBrandCopy(title, BRAND_TITLE);
+  description = modernizeBrandCopy(description, BRAND_DESCRIPTION);
   return { title, description, noindex: Boolean(pageMeta?.noindex) };
 }
 

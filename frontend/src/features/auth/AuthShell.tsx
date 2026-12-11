@@ -47,7 +47,7 @@ export function AuthShell({
                 <img src="/mascot.png" alt="" width={48} height={48} />
                 <span>
                   <strong>Apply X Ai</strong>
-                  <small>AI Job Application Assistant</small>
+                  <small>AI-Powered Career Platform</small>
                 </span>
               </Link>
               <div className="auth-dual-story-content">{story}</div>

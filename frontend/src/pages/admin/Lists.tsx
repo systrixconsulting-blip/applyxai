@@ -1,15 +1,15 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bot, Building, Download, ExternalLink, FileDown, Globe, Image, IndianRupee, Laptop, ListChecks, Pencil, Receipt, Search, Undo2 } from "lucide-react";
-import { useState } from "react";
+import { Bot, Building, CheckCircle2, Clock3, Download, ExternalLink, FileDown, GitMerge, Image, IndianRupee, Laptop, ListChecks, Pencil, Radar, Receipt, Search, Sparkles, Square, Trash2, Undo2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Select, TextInput } from "../../components/form";
 import { ConfirmDialog, Modal } from "../../components/Modal";
 import { Pagination } from "../../components/Pagination";
 import { useToast } from "../../components/Toast";
 import { Alert, Badge, Button, ButtonLink, Card, EmptyState, PageHeader, Spinner, cx } from "../../components/ui";
-import { formatDate, formatDateTime, formatMoney, safeExternalUrl, STATUS_LABELS, STATUS_TONES } from "../../lib/format";
+import { formatDate, formatDateTime, formatMoney, formatRelative, safeExternalUrl, STATUS_LABELS, STATUS_TONES } from "../../lib/format";
 import { useDebounced } from "../../lib/useDebounced";
-import { buildUrl, errorMessage } from "../../services/api";
+import { ApiError, buildUrl, errorMessage } from "../../services/api";
 import { admin, plans as plansApi } from "../../services/endpoints";
 import { APPLICATION_STATUSES, type AdminPayment, type AdminRun, type ApplicationStatus, type SubscriptionStatus } from "../../types";
 import { CompanyEditModal, CompanyMergeModal } from "./CompanyModals";
@@ -642,54 +642,166 @@ const COMPANY_SORTS = [
 ] as const;
 
 type CompanyListFilter = "" | "applied" | "search" | "jobs" | "ai_genuine" | "ai_doubt" | "ai_scam" | "ai_unchecked";
+type CompanyApprovalTab = "pending" | "approved";
 
 const COMPANY_FILTER_LABELS: Record<CompanyListFilter, string> = {
-  "": "All companies",
-  applied: "Has applications",
-  search: "In search filters",
-  jobs: "Has jobs from automation",
+  "": "All",
+  applied: "Applications",
+  search: "Search filters",
+  jobs: "Jobs",
   ai_genuine: "AI: genuine",
   ai_doubt: "AI: doubt",
   ai_scam: "AI: scam",
-  ai_unchecked: "Not checked by AI",
+  ai_unchecked: "Unchecked",
 };
 
-const AI_TONES = { genuine: "green", doubt: "amber", scam: "red" } as const;
-const AI_LABELS = { genuine: "Genuine", doubt: "Doubt", scam: "Likely scam" } as const;
+function companyHostname(website?: string): string {
+  if (!website) return "";
+  return website.replace(/^https?:\/\//i, "").replace(/\/$/, "");
+}
 
-function CompanyListLogo({ name, logoUrl }: { name: string; logoUrl?: string }) {
+function companyInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return `${parts[0]![0] ?? ""}${parts[1]![0] ?? ""}`.toUpperCase();
+  return name.trim().slice(0, 2).toUpperCase() || "?";
+}
+
+function CompanyListLogo({ name, logoUrl, size = "md" }: { name: string; logoUrl?: string; size?: "md" | "lg" }) {
   const [failed, setFailed] = useState(false);
+  const showImg = Boolean(logoUrl) && !failed;
+  const box = size === "lg" ? "h-11 w-11 rounded-xl text-xs" : "h-9 w-9 rounded-lg text-[11px]";
   return (
-    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white ring-1 ring-slate-200/80">
-      {logoUrl && !failed ? (
+    <span
+      className={cx(
+        "inline-flex shrink-0 items-center justify-center overflow-hidden bg-slate-100 font-semibold tracking-wide text-slate-600 ring-1 ring-slate-200/80",
+        box,
+      )}
+      title={name}
+    >
+      {showImg ? (
         <img
           src={logoUrl}
           alt=""
-          title={name}
-          className="h-5 w-5 object-contain"
+          className="h-full w-full object-contain p-1"
           loading="lazy"
+          referrerPolicy="no-referrer"
           onError={() => setFailed(true)}
         />
       ) : (
-        <Building className="h-4 w-4 text-slate-400" aria-hidden />
+        <span aria-hidden>{companyInitials(name)}</span>
       )}
     </span>
   );
 }
 
+function CompanySourceBadge({ verified }: { verified?: boolean }) {
+  if (verified) {
+    return (
+      <Badge tone="green">
+        <span className="inline-flex items-center gap-1">
+          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> Verified
+        </span>
+      </Badge>
+    );
+  }
+  return (
+    <Badge tone="amber">
+      <span className="inline-flex items-center gap-1">
+        <Clock3 className="h-3.5 w-3.5" aria-hidden /> Pending
+      </span>
+    </Badge>
+  );
+}
+
+const MAPS_SCRAPE_LIMITS = [100, 500, 1000, 5000] as const;
+
+/** Human labels used as Maps search queries (aligned with company classification taxonomy). */
+const MAPS_SCRAPE_INDUSTRIES = [
+  "Information Technology",
+  "IT Services & Consulting",
+  "Software Products",
+  "Banking & Financial Services",
+  "Healthcare & Pharma",
+  "Manufacturing & Industrial",
+  "Engineering & Construction",
+  "Automotive",
+  "Telecom",
+  "E-commerce & Retail",
+  "Media & Entertainment",
+  "Education & EdTech",
+  "Staffing & HR",
+  "Energy & Utilities",
+  "Travel & Hospitality",
+  "Logistics & Supply Chain",
+  "Government & Public Sector",
+  "Professional Services",
+] as const;
+
+const INDIA_STATES = [
+  "Andhra Pradesh",
+  "Arunachal Pradesh",
+  "Assam",
+  "Bihar",
+  "Chhattisgarh",
+  "Goa",
+  "Gujarat",
+  "Haryana",
+  "Himachal Pradesh",
+  "Jharkhand",
+  "Karnataka",
+  "Kerala",
+  "Madhya Pradesh",
+  "Maharashtra",
+  "Manipur",
+  "Meghalaya",
+  "Mizoram",
+  "Nagaland",
+  "Odisha",
+  "Punjab",
+  "Rajasthan",
+  "Sikkim",
+  "Tamil Nadu",
+  "Telangana",
+  "Tripura",
+  "Uttar Pradesh",
+  "Uttarakhand",
+  "West Bengal",
+  "Andaman and Nicobar Islands",
+  "Chandigarh",
+  "Dadra and Nagar Haveli and Daman and Diu",
+  "Delhi",
+  "Jammu and Kashmir",
+  "Ladakh",
+  "Lakshadweep",
+  "Puducherry",
+] as const;
+
 export function AdminCompaniesPage() {
   const [editing, setEditing] = useState<string | null>(null);
   const [merging, setMerging] = useState<string | null>(null);
-  const [confirmBulkProfile, setConfirmBulkProfile] = useState(false);
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<string>("-last_seen");
+  const [approval, setApproval] = useState<CompanyApprovalTab>("pending");
   const [scope, setScope] = useState<CompanyListFilter>("");
   const [page, setPage] = useState(1);
+  const [scrapeOpen, setScrapeOpen] = useState(false);
+  const [bulkProfileOpen, setBulkProfileOpen] = useState(false);
+  const [maintainOpen, setMaintainOpen] = useState(false);
+  const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [scrapeForm, setScrapeForm] = useState({
+    industry: "",
+    city: "",
+    state: "",
+    country: "India",
+    limit: 100 as (typeof MAPS_SCRAPE_LIMITS)[number],
+    attest: false,
+  });
   const search = useDebounced(q.trim());
   const query = {
     q: search || undefined,
     sort,
     filter: scope || undefined,
+    status: approval,
     page,
     page_size: PAGE_SIZE,
   };
@@ -698,23 +810,102 @@ export function AdminCompaniesPage() {
   });
   const hasFilters = Boolean(search || scope || sort !== "-last_seen");
   const resetPage = () => setPage(1);
+  const pendingN = data?.counts?.pending;
+  const approvedN = data?.counts?.approved;
+  const pendingLabel = pendingN == null ? "Pending" : `Pending (${pendingN.toLocaleString()})`;
+  const approvedLabel = approvedN == null ? "Approved" : `Approved (${approvedN.toLocaleString()})`;
   const client = useQueryClient();
   const toast = useToast();
-  const importing = useMutation({
-    mutationFn: () => admin.importCompanies(),
+  const syncAbortRef = useRef<AbortController | null>(null);
+
+  const activeJob = useQuery({
+    queryKey: ["admin", "companies", "maps-scrape", activeJobId],
+    queryFn: () => admin.companyMapsScrape(activeJobId!),
+    enabled: Boolean(activeJobId),
+    refetchInterval: (q) => {
+      const status = q.state.data?.status;
+      return status === "queued" || status === "running" ? 3000 : false;
+    },
+  });
+
+  useEffect(() => {
+    const job = activeJob.data;
+    if (!job) return;
+    if (job.status === "completed" || job.status === "completed_with_errors") {
+      toast.success(
+        `Maps scrape finished: ${job.stats?.created ?? 0} added, ${job.stats?.updated ?? 0} updated.`,
+      );
+      void client.invalidateQueries({ queryKey: ["admin", "companies"] });
+      setActiveJobId(null);
+    } else if (job.status === "failed") {
+      toast.error(job.error_message || "Maps scrape failed.");
+      setActiveJobId(null);
+    } else if (job.status === "cancelled") {
+      toast.success("Maps scrape stopped.");
+      void client.invalidateQueries({ queryKey: ["admin", "companies"] });
+      setActiveJobId(null);
+    }
+  }, [activeJob.data, client, toast]);
+
+  const startMapsScrape = useMutation({
+    mutationFn: () =>
+      admin.startCompanyMapsScrape({
+        industry: scrapeForm.industry.trim(),
+        city: scrapeForm.city.trim(),
+        state: scrapeForm.state.trim() || undefined,
+        country: "India",
+        limit: scrapeForm.limit,
+        public_listing_attestation: scrapeForm.attest,
+      }),
+    onSuccess: (job) => {
+      setScrapeOpen(false);
+      setActiveJobId(job.id);
+      toast.success("Maps scrape started.");
+      void client.invalidateQueries({ queryKey: ["admin", "companies"] });
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+
+  const cancelMapsScrape = useMutation({
+    mutationFn: (id: string) => admin.cancelCompanyMapsScrape(id),
+    onSuccess: () => {
+      toast.success("Stop requested.");
+      void client.invalidateQueries({ queryKey: ["admin", "companies", "maps-scrape", activeJobId] });
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+
+  const syncFromJobs = useMutation({
+    mutationFn: () => {
+      syncAbortRef.current?.abort();
+      const ac = new AbortController();
+      syncAbortRef.current = ac;
+      return admin.importCompanies({ signal: ac.signal });
+    },
     onSuccess: (r) => {
       const msg = (r as { message?: string }).message;
       toast.success(
         msg
           || (r.created
-            ? `Synced ${r.created} new ${r.created === 1 ? "company" : "companies"} from jobs and job sources (${r.already_listed} already listed).`
+            ? `Synced ${r.created} new ${r.created === 1 ? "company" : "companies"} from jobs and career sources.`
             : `Nothing new: all ${r.found} companies are already listed.`),
       );
       client.invalidateQueries({ queryKey: ["admin", "companies"] });
       window.setTimeout(() => client.invalidateQueries({ queryKey: ["admin", "companies"] }), 15_000);
     },
-    onError: (e) => toast.error(errorMessage(e)),
+    onError: (e) => {
+      if (e instanceof ApiError && e.code === "ABORTED") {
+        toast.success("Sync stopped.");
+        void client.invalidateQueries({ queryKey: ["admin", "companies"] });
+        return;
+      }
+      toast.error(errorMessage(e));
+    },
+    onSettled: () => {
+      syncAbortRef.current = null;
+    },
   });
+
   const importLogos = useMutation({
     mutationFn: () => admin.importCompanyLogos(false),
     onSuccess: (r) => {
@@ -723,253 +914,567 @@ export function AdminCompaniesPage() {
     },
     onError: (e) => toast.error(errorMessage(e)),
   });
-  const aiCheck = useMutation({
-    mutationFn: () =>
-      admin.runCompanyAiCheck({
-        q: search || undefined,
-        filter: scope || undefined,
-        limit: 24,
-        force: scope === "ai_genuine" || scope === "ai_doubt" || scope === "ai_scam",
-      }),
+  const maintainPending = useMutation({
+    mutationFn: () => admin.maintainPendingCompanies({
+      purge_incomplete: true,
+      enrich: true,
+      enrich_limit: 500,
+      force_enrich: false,
+    }),
     onSuccess: (r) => {
-      toast.success(r.message || `Checked ${r.reviewed} compan${r.reviewed === 1 ? "y" : "ies"}.`);
+      setMaintainOpen(false);
+      toast.success(r.message || `Cleaned pending companies (removed ${r.purged}, queued ${r.enrich_queued}).`);
       client.invalidateQueries({ queryKey: ["admin", "companies"] });
-      if ((r.queued ?? 0) > 0 || (r.pending ?? 0) > 0) {
-        window.setTimeout(() => client.invalidateQueries({ queryKey: ["admin", "companies"] }), 8000);
-      }
     },
     onError: (e) => toast.error(errorMessage(e)),
   });
   const bulkProfile = useMutation({
-    mutationFn: () =>
-      admin.enrichCompaniesBulk({
-        q: search || undefined,
-        filter: scope || undefined,
-        force: false,
-      }),
+    mutationFn: () => admin.enrichCompaniesBulk({
+      q: search || undefined,
+      filter: scope || undefined,
+      status: approval,
+      limit: 10000,
+      force: false,
+    }),
     onSuccess: (r) => {
-      setConfirmBulkProfile(false);
-      toast.success(r.message || `HR profiling started in the background for ${r.queued} companies.`);
-      client.invalidateQueries({ queryKey: ["admin", "companies"] });
-      window.setTimeout(() => client.invalidateQueries({ queryKey: ["admin", "companies"] }), 10_000);
-      window.setTimeout(() => client.invalidateQueries({ queryKey: ["admin", "companies"] }), 30_000);
+      setBulkProfileOpen(false);
+      toast.success(r.message || "Bulk profiling started in the background.");
+      void client.invalidateQueries({ queryKey: ["admin", "companies", "enrich-bulk-status"] });
+      void client.invalidateQueries({ queryKey: ["admin", "companies"] });
     },
     onError: (e) => toast.error(errorMessage(e)),
   });
-  const bulkTargetLabel = scope ? COMPANY_FILTER_LABELS[scope].toLowerCase() : "all companies";
-  const bulkTargetCount = data?.total ?? 0;
+  const enrichProgress = useQuery({
+    queryKey: ["admin", "companies", "enrich-bulk-status"],
+    queryFn: () => admin.enrichCompaniesBulkStatus(),
+    refetchInterval: (q) => {
+      const status = q.state.data?.status;
+      const active = q.state.data?.active;
+      return active || status === "queuing" || status === "running" ? 2500 : 15_000;
+    },
+  });
   const sortLabel = COMPANY_SORTS.find((s) => s.value === sort)?.label ?? sort;
   const activityFilters = ["", "jobs", "applied", "search"] as const;
   const aiFilters = ["ai_genuine", "ai_doubt", "ai_scam", "ai_unchecked"] as const;
-  const busy = aiCheck.isPending || bulkProfile.isPending || importing.isPending || importLogos.isPending;
+  const aiScope = (aiFilters as readonly string[]).includes(scope) ? scope : "";
+  const mapsRunning = Boolean(activeJobId) && ["queued", "running"].includes(activeJob.data?.status || "queued");
+  const enrichRunning = Boolean(
+    enrichProgress.data?.active
+    || enrichProgress.data?.status === "queuing"
+    || enrichProgress.data?.status === "running"
+    || bulkProfile.isPending,
+  );
+  const busy = mapsRunning || syncFromJobs.isPending || importLogos.isPending || startMapsScrape.isPending || maintainPending.isPending || bulkProfile.isPending;
+  const canStartMaps =
+    scrapeForm.industry.trim().length >= 2
+    && scrapeForm.city.trim().length >= 2
+    && scrapeForm.country === "India"
+    && scrapeForm.attest
+    && !startMapsScrape.isPending;
+
+  const chipClass = (active: boolean, brand?: boolean) =>
+    cx(
+      "rounded-md px-2 py-0.5 text-xs font-medium ring-1 ring-inset transition-colors",
+      active
+        ? brand
+          ? "bg-brand-600 text-white ring-brand-600"
+          : "bg-slate-900 text-white ring-slate-900"
+        : "bg-white text-slate-600 ring-slate-300 hover:bg-slate-50",
+    );
 
   return (
     <>
       <PageHeader
         title="Companies"
-        description="Every listed company is AI-checked once added. Use Run AI check to finish any still pending, or re-check a filter."
+        description="Approve employers as job sources, review AI checks, and manage crawl."
         actions={(
-          <a
-            href={buildUrl("/admin/export/companies", { q: search || undefined, filter: scope || undefined })}
-            className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50"
-          >
-            <FileDown className="h-4 w-4" aria-hidden /> Export CSV
-          </a>
+          <div className="flex flex-wrap items-center gap-2">
+            {mapsRunning ? (
+              <>
+                <Button
+                  size="sm"
+                  loading
+                  disabled
+                  title={`Maps scrape ${activeJob.data?.status || "running"}`}
+                >
+                  <Radar className="h-3.5 w-3.5" aria-hidden /> Running
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  loading={cancelMapsScrape.isPending}
+                  onClick={() => activeJobId && cancelMapsScrape.mutate(activeJobId)}
+                  title="Stop the in-progress Maps scrape"
+                >
+                  <Square className="h-3.5 w-3.5" aria-hidden /> Stop
+                </Button>
+              </>
+            ) : (
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() => setScrapeOpen(true)}
+                title="Discover companies from public Google Maps listings"
+              >
+                <Radar className="h-3.5 w-3.5" aria-hidden /> Scrape companies
+              </Button>
+            )}
+            {enrichRunning ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                loading
+                disabled
+                title={enrichProgress.data?.message || "Company profiling running in the background"}
+              >
+                <Sparkles className="h-3.5 w-3.5" aria-hidden />
+                {enrichProgress.data?.status === "queuing"
+                  ? "Queuing…"
+                  : enrichProgress.data?.total
+                    ? `Profiling ${enrichProgress.data.done}/${enrichProgress.data.total}`
+                    : "Profiling…"}
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={bulkProfile.isPending}
+                disabled={busy && !bulkProfile.isPending}
+                onClick={() => setBulkProfileOpen(true)}
+                title="Queue website profiling for companies in the current tab that still need it"
+              >
+                <Sparkles className="h-3.5 w-3.5" aria-hidden />
+                Bulk profiling
+              </Button>
+            )}
+            <a
+              href={buildUrl("/admin/export/companies", {
+                q: search || undefined,
+                filter: scope || undefined,
+                status: approval,
+              })}
+              className="inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50"
+            >
+              <FileDown className="h-4 w-4" aria-hidden /> Export CSV
+            </a>
+          </div>
         )}
       />
-      <Card>
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,16rem)] lg:items-end">
-          <div className="relative">
-            <TextInput
-              label="Search"
-              value={q}
-              onChange={(v) => { setQ(v); resetPage(); }}
-              placeholder="Company name or user email"
-              maxLength={200}
-              className="pl-9"
-            />
-            <Search className="pointer-events-none absolute bottom-2.5 left-3 h-4 w-4 text-slate-400" aria-hidden />
-          </div>
-          <Select
-            label="Sort by"
-            value={sort}
-            onChange={(v) => { setSort(v); resetPage(); }}
-            options={COMPANY_SORTS.map((s) => ({ value: s.value, label: s.label }))}
-          />
-        </div>
 
-        <div className="mt-4 space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="mr-1 text-xs font-medium uppercase tracking-wide text-slate-500">Activity</span>
-            {activityFilters.map((key) => (
-              <FilterChip key={key || "all"} active={scope === key} onClick={() => { setScope(key); resetPage(); }}>
-                {COMPANY_FILTER_LABELS[key]}
-              </FilterChip>
-            ))}
+      {mapsRunning && activeJob.data ? (
+        <Alert kind="info">
+          Maps scrape {activeJob.data.status}: {activeJob.data.stats?.created ?? 0} added ·{" "}
+          {activeJob.data.stats?.parsed ?? 0} parsed · {activeJob.data.industry} in {activeJob.data.city}
+        </Alert>
+      ) : null}
+
+      {enrichRunning && enrichProgress.data ? (
+        <Alert kind={enrichProgress.data.status === "failed" ? "error" : "info"}>
+          {enrichProgress.data.message || "Company profiling running in the background."}
+          {enrichProgress.data.total > 0 ? (
+            <>
+              {" "}
+              <span className="font-medium tabular-nums">
+                {enrichProgress.data.percent}%
+              </span>
+              {enrichProgress.data.failed > 0 ? ` · ${enrichProgress.data.failed} failed` : null}
+            </>
+          ) : null}
+        </Alert>
+      ) : null}
+
+      {!enrichRunning && enrichProgress.data?.status === "completed" && enrichProgress.data.message ? (
+        <Alert kind="info">{enrichProgress.data.message}</Alert>
+      ) : null}
+
+      <Card className={cx("overflow-hidden !p-0", isFetching && data && "opacity-70 transition-opacity")}>
+        <div className="space-y-2.5 border-b border-slate-100 bg-slate-50/40 px-3 py-3 sm:px-4">
+          <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Company approval">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={approval === "pending"}
+              onClick={() => { setApproval("pending"); resetPage(); }}
+              className={chipClass(approval === "pending", true)}
+            >
+              {pendingLabel}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={approval === "approved"}
+              onClick={() => { setApproval("approved"); resetPage(); }}
+              className={chipClass(approval === "approved", true)}
+            >
+              {approvedLabel}
+            </button>
           </div>
+
           <div className="flex flex-wrap items-center gap-2">
-            <span className="mr-1 text-xs font-medium uppercase tracking-wide text-slate-500">AI</span>
-            {aiFilters.map((key) => (
-              <FilterChipBrand key={key} active={scope === key} onClick={() => { setScope(scope === key ? "" : key); resetPage(); }}>
+            <div className="relative min-w-[12rem] flex-1">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" aria-hidden />
+              <input
+                type="search"
+                aria-label="Search companies"
+                value={q}
+                onChange={(e) => { setQ(e.target.value); resetPage(); }}
+                placeholder="Search company or email"
+                maxLength={200}
+                className="block w-full rounded-lg border-0 bg-white py-1.5 pl-8 pr-3 text-sm text-slate-900 shadow-sm ring-1 ring-inset ring-slate-300 placeholder:text-slate-400 focus:ring-2 focus:ring-inset focus:ring-brand-600"
+              />
+            </div>
+            <select
+              aria-label="Sort by"
+              value={sort}
+              onChange={(e) => { setSort(e.target.value); resetPage(); }}
+              className="w-full rounded-lg border-0 bg-white py-1.5 pl-3 pr-8 text-sm text-slate-900 shadow-sm ring-1 ring-inset ring-slate-300 focus:ring-2 focus:ring-inset focus:ring-brand-600 sm:w-auto sm:min-w-[12.5rem]"
+            >
+              {COMPANY_SORTS.map((s) => (
+                <option key={s.value} value={s.value}>{s.label}</option>
+              ))}
+            </select>
+            <div className="flex flex-wrap items-center gap-1.5 sm:ml-auto">
+              {approval === "pending" ? (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  loading={maintainPending.isPending}
+                  disabled={busy && !maintainPending.isPending}
+                  onClick={() => setMaintainOpen(true)}
+                  title="Remove incomplete pending companies, then scrape full details for the rest"
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                  {maintainPending.isPending ? "Cleaning…" : "Clean & profile"}
+                </Button>
+              ) : null}
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={syncFromJobs.isPending}
+                disabled={busy && !syncFromJobs.isPending}
+                onClick={() => syncFromJobs.mutate()}
+                title="Import employers from the Jobs catalogue and company career sources"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden /> Sync from jobs
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={importLogos.isPending}
+                disabled={busy && !importLogos.isPending}
+                onClick={() => importLogos.mutate()}
+                title="Fill missing logos from each company's website domain"
+              >
+                <Image className="h-3.5 w-3.5" aria-hidden />
+                {importLogos.isPending ? "Importing logos…" : "Import logos"}
+              </Button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Activity</span>
+            {activityFilters.map((key) => (
+              <button
+                key={key || "all"}
+                type="button"
+                aria-pressed={scope === key}
+                onClick={() => { setScope(key); resetPage(); }}
+                className={chipClass(scope === key)}
+              >
                 {COMPANY_FILTER_LABELS[key]}
-              </FilterChipBrand>
+              </button>
             ))}
+            <label className="ml-1 inline-flex items-center gap-1.5">
+              <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">AI</span>
+              <select
+                aria-label="AI check filter"
+                value={aiScope}
+                onChange={(e) => {
+                  const next = e.target.value as CompanyListFilter;
+                  setScope(next);
+                  resetPage();
+                }}
+                className="rounded-md border-0 bg-white py-0.5 pl-2 pr-7 text-xs font-medium text-slate-700 shadow-sm ring-1 ring-inset ring-slate-300 focus:ring-2 focus:ring-inset focus:ring-brand-600"
+              >
+                <option value="">Any AI result</option>
+                {aiFilters.map((key) => (
+                  <option key={key} value={key}>{COMPANY_FILTER_LABELS[key]}</option>
+                ))}
+              </select>
+            </label>
             {hasFilters && (
               <button
                 type="button"
-                className="ml-1 text-sm font-medium text-brand-700 hover:underline"
+                className="ml-1 text-xs font-medium text-brand-700 hover:underline"
                 onClick={() => { setQ(""); setScope(""); setSort("-last_seen"); resetPage(); }}
               >
-                Clear all
+                Clear
               </button>
             )}
           </div>
         </div>
 
-        <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
-          <Button
-            variant="primary"
-            loading={aiCheck.isPending}
-            disabled={busy && !aiCheck.isPending}
-            onClick={() => aiCheck.mutate()}
-            title={
-              scope.startsWith("ai_") && scope !== "ai_unchecked"
-                ? "Ask the AI again about companies in this filter"
-                : "Finish AI checks for companies that are still pending (new companies are checked automatically)"
-            }
-          >
-            <Bot className="h-4 w-4" aria-hidden />
-            {aiCheck.isPending ? "Running AI check…" : "Run AI check"}
-          </Button>
-          <Button
-            variant="secondary"
-            loading={bulkProfile.isPending}
-            disabled={(busy && !bulkProfile.isPending) || bulkTargetCount === 0}
-            onClick={() => setConfirmBulkProfile(true)}
-            title="Start Firecrawl HR profiling in the background for every company in this filter that still needs it"
-          >
-            <Globe className="h-4 w-4" aria-hidden />
-            {bulkProfile.isPending ? "Starting…" : "Bulk HR profiling"}
-          </Button>
-          <Button
-            variant="secondary"
-            loading={importing.isPending}
-            disabled={busy && !importing.isPending}
-            onClick={() => importing.mutate()}
-            title="Sync employers from the Jobs catalogue and career-page job sources into this list"
-          >
-            <Download className="h-4 w-4" aria-hidden /> Sync companies
-          </Button>
-          <Button
-            variant="secondary"
-            loading={importLogos.isPending}
-            disabled={busy && !importLogos.isPending}
-            onClick={() => importLogos.mutate()}
-            title="Fill missing logos from each company's website domain"
-          >
-            <Image className="h-4 w-4" aria-hidden />
-            {importLogos.isPending ? "Importing logos…" : "Import logos"}
-          </Button>
-          {scope && (
-            <span className="text-xs text-slate-500">
-              Actions apply to: {COMPANY_FILTER_LABELS[scope]}
-              {search ? ` · “${search}”` : ""}
-            </span>
-          )}
-        </div>
-      </Card>
-      <div className="mt-6">
-        {isLoading ? <Spinner /> : error || !data ? <Alert kind="error">{errorMessage(error)}</Alert> : data.total === 0 ? (
-          <Card>
-            <EmptyState icon={<Building className="h-10 w-10" />} title="No companies yet">
-              {hasFilters ? "Try a different search or filter." : "Run automation or set a company search filter — each job the engine opens adds the company here."}
+        {isLoading ? (
+          <Spinner />
+        ) : error || !data ? (
+          <div className="p-4"><Alert kind="error">{errorMessage(error)}</Alert></div>
+        ) : data.total === 0 ? (
+          <div className="p-6">
+            <EmptyState
+              icon={<Building className="h-10 w-10" />}
+              title={approval === "pending" ? "No pending companies" : "No approved companies"}
+            >
+              {hasFilters
+                ? "Try a different search or filter."
+                : approval === "pending"
+                  ? "New employers from sync, maps scrape, and jobs land here until you approve them as career sources."
+                  : "Approve a company from its profile to list it here."}
             </EmptyState>
-          </Card>
+          </div>
         ) : (
-          <Card className={cx(isFetching && "opacity-70 transition-opacity")}>
-            <p className="mb-4 text-sm text-slate-600">
-              Showing <span className="font-medium text-slate-900">{data.items.length}</span> of{" "}
-              <span className="font-medium text-slate-900">{data.total.toLocaleString()}</span> companies
-              <span className="text-slate-400"> · sorted by {sortLabel.toLowerCase()}</span>
-            </p>
-            <Table head={["Company", "AI check", "Website", "Location", "Users", "Jobs found", "Applied", "In search filters", "Last seen", ""]} dim={isFetching}>
-              {data.items.map((c) => (
-                <tr key={c.company} className="hover:bg-slate-50/80">
-                  <Td>
-                    <Link
-                      to={`/admin/companies/${encodeURIComponent(c.company)}`}
-                      className="inline-flex max-w-[16rem] items-center gap-2.5 font-medium text-brand-800 hover:text-brand-700 hover:underline"
-                    >
-                      <CompanyListLogo name={c.company} logoUrl={c.logo_url} />
-                      <span className="truncate">{c.company}</span>
-                    </Link>
-                  </Td>
-                  <Td>
-                    {c.ai ? (
-                      <span title={c.ai.summary || undefined}>
-                        <Badge tone={AI_TONES[c.ai.verdict]}>{AI_LABELS[c.ai.verdict]}</Badge>
-                        <span className="mt-1 block text-xs text-slate-500">
-                          {c.ai.confidence}% sure{c.ai.company_type && c.ai.company_type !== "unknown" ? ` · ${c.ai.company_type.replace(/_/g, " ")}` : ""}
-                        </span>
-                      </span>
-                    ) : <span className="text-xs text-amber-700">Checking…</span>}
-                  </Td>
-                  <Td>
-                    {c.website ? (
-                      <span className="inline-flex max-w-[12rem] items-center gap-1">
-                        <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden />
-                        <a href={c.website} target="_blank" rel="noopener noreferrer" className="truncate text-brand-700 hover:underline">
-                          {c.website.replace(/^https?:\/\//, "").replace(/\/$/, "")}
-                        </a>
-                      </span>
-                    ) : <span className="text-slate-400">—</span>}
-                  </Td>
-                  <Td className="max-w-[10rem] text-slate-600">{c.location || "—"}</Td>
-                  <Td>
-                    <p>{c.users.toLocaleString()}</p>
-                    {c.user_emails.length > 0 && (
-                      <p className="mt-1 max-w-[16rem] text-xs text-slate-500" title={c.user_emails.join(", ")}>
-                        {c.user_emails.join(", ")}{c.users > c.user_emails.length ? ` +${c.users - c.user_emails.length}` : ""}
-                      </p>
-                    )}
-                  </Td>
-                  <Td className="tabular-nums">{c.jobs.toLocaleString()}</Td>
-                  <Td className="tabular-nums font-medium text-emerald-800">{c.applied.toLocaleString()}</Td>
-                  <Td className="tabular-nums">{c.search_filters.toLocaleString()}</Td>
-                  <Td className="whitespace-nowrap text-slate-600">{c.last_seen ? formatDateTime(c.last_seen) : "—"}</Td>
-                  <Td className="whitespace-nowrap">
-                    <span className="inline-flex gap-1.5">
-                      <ButtonLink to={`/admin/companies/${encodeURIComponent(c.company)}`} size="sm" variant="secondary">View</ButtonLink>
-                      <Button size="sm" variant="secondary" aria-label={`Edit ${c.company}`} onClick={() => setEditing(c.company)}><Pencil className="h-4 w-4" aria-hidden /></Button>
-                      <Button size="sm" variant="secondary" onClick={() => setMerging(c.company)}>Merge</Button>
-                    </span>
-                  </Td>
-                </tr>
-              ))}
-            </Table>
-            <Pagination page={data.page} pageSize={data.page_size} total={data.total} onPage={setPage} />
-          </Card>
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-3 py-2 sm:px-4">
+              <p className="text-xs text-slate-500">
+                <span className="font-semibold text-slate-800">{data.items.length}</span>
+                {" of "}
+                <span className="font-semibold text-slate-800">{data.total.toLocaleString()}</span>
+                {" · "}
+                {approval === "pending" ? "Pending" : "Approved"}
+                {" · "}
+                {sortLabel}
+              </p>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[72rem] text-sm">
+                <thead>
+                  <tr className="border-b border-slate-100 bg-white text-left text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                    <th className="px-4 py-2.5 font-semibold">Company</th>
+                    <th className="px-3 py-2.5 font-semibold">Website</th>
+                    <th className="px-3 py-2.5 font-semibold">Location</th>
+                    <th className="px-3 py-2.5 font-semibold">Users</th>
+                    <th className="px-3 py-2.5 text-right font-semibold">Jobs</th>
+                    <th className="px-3 py-2.5 text-right font-semibold">Applied</th>
+                    <th className="px-3 py-2.5 text-right font-semibold">Filters</th>
+                    <th className="px-3 py-2.5 font-semibold">Seen</th>
+                    <th className="px-4 py-2.5 text-right font-semibold"><span className="sr-only">Actions</span></th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {data.items.map((c) => {
+                    const emails = c.user_emails.length
+                      ? `${c.user_emails.join(", ")}${c.users > c.user_emails.length ? ` +${c.users - c.user_emails.length}` : ""}`
+                      : undefined;
+                    const host = companyHostname(c.website);
+                    const siteUrl = safeExternalUrl(c.website || "");
+                    return (
+                      <tr key={c.company} className="group hover:bg-slate-50/70">
+                        <td className="px-4 py-2.5 align-middle">
+                          <div className="flex min-w-0 max-w-md items-center gap-2.5">
+                            <Link
+                              to={`/admin/companies/${encodeURIComponent(c.company)}`}
+                              className="flex min-w-0 items-center gap-2.5 font-medium text-brand-800 hover:text-brand-700"
+                            >
+                              <CompanyListLogo name={c.company} logoUrl={c.logo_url} />
+                              <span className="truncate group-hover:underline">{c.company}</span>
+                            </Link>
+                            <CompanySourceBadge verified={c.verified_source} />
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5 align-middle">
+                          {host && siteUrl ? (
+                            <a
+                              href={siteUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex max-w-[11rem] items-center gap-1 text-brand-700 hover:underline"
+                            >
+                              <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden />
+                              <span className="truncate">{host}</span>
+                            </a>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
+                        <td className="max-w-[10rem] px-3 py-2.5 align-middle">
+                          <span className="block truncate text-slate-600" title={c.location || undefined}>
+                            {c.location || "—"}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5 align-middle">
+                          <p className="tabular-nums text-slate-800">{c.users.toLocaleString()}</p>
+                          {emails ? (
+                            <p className="mt-0.5 max-w-[14rem] truncate text-xs text-slate-500" title={emails}>
+                              {emails}
+                            </p>
+                          ) : null}
+                        </td>
+                        <td className="px-3 py-2.5 text-right align-middle tabular-nums text-slate-700">
+                          {c.jobs.toLocaleString()}
+                        </td>
+                        <td className="px-3 py-2.5 text-right align-middle tabular-nums font-semibold text-emerald-800">
+                          {c.applied.toLocaleString()}
+                        </td>
+                        <td className="px-3 py-2.5 text-right align-middle tabular-nums text-slate-500">
+                          {c.search_filters.toLocaleString()}
+                        </td>
+                        <td
+                          className="px-3 py-2.5 align-middle whitespace-nowrap text-slate-500"
+                          title={c.last_seen ? formatDateTime(c.last_seen) : undefined}
+                        >
+                          {c.last_seen ? formatRelative(c.last_seen) : "—"}
+                        </td>
+                        <td className="px-4 py-2.5 align-middle">
+                          <span className="inline-flex items-center justify-end gap-1">
+                            <ButtonLink to={`/admin/companies/${encodeURIComponent(c.company)}`} size="sm" variant="secondary">
+                              View
+                            </ButtonLink>
+                            <Button size="sm" variant="secondary" aria-label={`Edit ${c.company}`} onClick={() => setEditing(c.company)}>
+                              <Pencil className="h-3.5 w-3.5" aria-hidden />
+                            </Button>
+                            <Button size="sm" variant="secondary" aria-label={`Merge ${c.company}`} onClick={() => setMerging(c.company)}>
+                              <GitMerge className="h-3.5 w-3.5" aria-hidden />
+                            </Button>
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="border-t border-slate-100 px-3 py-3 sm:px-4">
+              <Pagination page={data.page} pageSize={data.page_size} total={data.total} onPage={setPage} />
+            </div>
+          </>
         )}
-      </div>
-      <CompanyEditModal company={editing} onClose={() => setEditing(null)} />
-      <CompanyMergeModal company={merging} onClose={() => setMerging(null)} />
+      </Card>
+
       <ConfirmDialog
-        open={confirmBulkProfile}
-        onClose={() => !bulkProfile.isPending && setConfirmBulkProfile(false)}
-        title="Start HR profiling in the background?"
-        confirmLabel={bulkProfile.isPending ? "Starting…" : "Start in background"}
-        loading={bulkProfile.isPending}
-        onConfirm={() => bulkProfile.mutate()}
+        open={maintainOpen}
+        title="Clean & profile pending companies?"
+        danger
+        confirmLabel="Clean & profile"
+        loading={maintainPending.isPending}
+        onClose={() => !maintainPending.isPending && setMaintainOpen(false)}
+        onConfirm={() => maintainPending.mutate()}
         message={(
           <p className="text-sm text-slate-600">
-            Firecrawl HR profiling starts immediately in the background for every company under{" "}
-            <strong>{bulkTargetLabel}</strong>
-            {search ? <> matching “{search}”</> : null}
-            {bulkTargetCount > 0 ? <> ({bulkTargetCount.toLocaleString()} in the list)</> : null}. Already-profiled
-            companies are skipped. You can keep using the page — refresh later to see contacts and job links.
+            This removes pending directory companies that are missing a real name or website, backfills websites from
+            job listings when possible, then queues a full scrape for up to 500 remaining companies. Verified career
+            sources are never removed. Profiling continues in the background.
           </p>
         )}
       />
+
+      <ConfirmDialog
+        open={bulkProfileOpen}
+        title="Start bulk company profiling?"
+        confirmLabel="Queue profiling"
+        loading={bulkProfile.isPending}
+        onClose={() => !bulkProfile.isPending && setBulkProfileOpen(false)}
+        onConfirm={() => bulkProfile.mutate()}
+        message={(
+          <p className="text-sm text-slate-600">
+            Queues website profiling for up to 10,000 companies in the current{" "}
+            <strong>{approval === "pending" ? "Pending" : "Approved"}</strong> tab
+            {search ? <> matching “{search}”</> : null}
+            {scope ? <> ({COMPANY_FILTER_LABELS[scope] || scope})</> : null}
+            . Already profiled or running companies are skipped. Work continues in the background.
+          </p>
+        )}
+      />
+
+      <Modal
+        open={scrapeOpen}
+        onClose={() => !startMapsScrape.isPending && setScrapeOpen(false)}
+        title="Scrape companies from Google Maps"
+        size="md"
+        footer={(
+          <>
+            <Button variant="secondary" disabled={startMapsScrape.isPending} onClick={() => setScrapeOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              loading={startMapsScrape.isPending}
+              disabled={!canStartMaps}
+              onClick={() => startMapsScrape.mutate()}
+            >
+              Start scrape
+            </Button>
+          </>
+        )}
+      >
+        <div className="space-y-3">
+          <p className="text-sm text-slate-600">
+            Discover public business listings by industry and location using the same local crawl as company profiling
+            (no Firecrawl). Results include Maps details, ratings, and social / Glassdoor links when available.
+          </p>
+          <Select
+            label="Industry type"
+            value={scrapeForm.industry}
+            onChange={(v) => setScrapeForm((f) => ({ ...f, industry: v }))}
+            required
+            options={[
+              { value: "", label: "Select industry" },
+              ...MAPS_SCRAPE_INDUSTRIES.map((label) => ({ value: label, label })),
+            ]}
+          />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <TextInput
+              label="City"
+              value={scrapeForm.city}
+              onChange={(v) => setScrapeForm((f) => ({ ...f, city: v }))}
+              placeholder="e.g. Bangalore"
+              maxLength={120}
+              required
+            />
+            <Select
+              label="State (optional)"
+              value={scrapeForm.state}
+              onChange={(v) => setScrapeForm((f) => ({ ...f, state: v }))}
+              options={[
+                { value: "", label: "Any state" },
+                ...INDIA_STATES.map((label) => ({ value: label, label })),
+              ]}
+            />
+          </div>
+          <TextInput
+            label="Country"
+            value="India"
+            onChange={() => {}}
+            disabled
+            readOnly
+            hint="Maps scrape is limited to India for now."
+          />
+          <label className="block text-sm">
+            <span className="mb-1 block font-medium text-slate-700">Companies per run</span>
+            <select
+              aria-label="Scrape limit"
+              value={scrapeForm.limit}
+              onChange={(e) => setScrapeForm((f) => ({ ...f, limit: Number(e.target.value) as (typeof MAPS_SCRAPE_LIMITS)[number] }))}
+              className="w-full rounded-lg border-0 bg-white py-2 pl-3 pr-8 text-sm text-slate-900 shadow-sm ring-1 ring-inset ring-slate-300 focus:ring-2 focus:ring-inset focus:ring-brand-600"
+            >
+              {MAPS_SCRAPE_LIMITS.map((n) => (
+                <option key={n} value={n}>{n.toLocaleString()}</option>
+              ))}
+            </select>
+          </label>
+          <label className="flex items-start gap-2 text-sm text-slate-700">
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={scrapeForm.attest}
+              onChange={(e) => setScrapeForm((f) => ({ ...f, attest: e.target.checked }))}
+            />
+            <span>I confirm these are public business listings and scraping is allowed for this use.</span>
+          </label>
+        </div>
+      </Modal>
+
+      <CompanyEditModal company={editing} onClose={() => setEditing(null)} />
+      <CompanyMergeModal company={merging} onClose={() => setMerging(null)} />
     </>
   );
 }

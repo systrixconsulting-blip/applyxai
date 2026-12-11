@@ -40,3 +40,10 @@ pymupdf>=1.24,<2
 rapidocr-onnxruntime>=1.2,<2
 numpy>=1.26,<3
 Pillow>=10,<12
+
+# Telegram user-account client (admin QR login + dialog sync). Optional at runtime until API_ID/HASH set.
+telethon>=1.36,<2
+qrcode>=7.4,<9
+
+# Live DNS TXT / A / CNAME lookups for institute domain verification (campus edge).
+dnspython>=2.6,<3

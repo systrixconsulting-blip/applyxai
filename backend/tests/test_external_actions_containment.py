@@ -36,19 +36,38 @@ PRODUCTION_OK = dict(
 )
 
 
-def test_defaults_are_fail_closed():
+def test_defaults_server_career_automation_on_monetization_off(monkeypatch):
+    """Owner product defaults: server apply/signup/discovery ON; monetization/workforce still gated."""
+    for key in (
+        "JOB_DISCOVERY_ENABLED",
+        "DESTINATION_INTEGRATIONS_ENABLED",
+        "PLAYWRIGHT_RUNTIME_ENABLED",
+        "JOB_SIGNUP_AUTOMATION_ENABLED",
+        "ALLOW_LIVE_EXTERNAL_ACTIONS",
+        "BROWSER_WORKERS_ENABLED",
+        "ENABLE_NAUKRI",
+        "ENABLE_MONETIZATION_CHECKOUT_V2",
+        "PAYMENT_DEV_INSTANT_CHECKOUT",
+        "ENABLE_AI_WORKFORCE",
+        "AI_WORKFORCE_PORTAL_ACCOUNT_CREATION_ENABLED",
+        "AI_WORKFORCE_OUTBOUND_EMAIL_ENABLED",
+        "CAPTCHA_SOLVER_ENABLED",
+    ):
+        monkeypatch.delenv(key, raising=False)
     s = Settings(_env_file=None)
-    assert s.JOB_DISCOVERY_ENABLED is False
-    assert s.DESTINATION_INTEGRATIONS_ENABLED is False
-    assert s.PLAYWRIGHT_RUNTIME_ENABLED is False
-    assert s.JOB_SIGNUP_AUTOMATION_ENABLED is False
-    assert s.ALLOW_LIVE_EXTERNAL_ACTIONS is False
+    assert s.JOB_DISCOVERY_ENABLED is True
+    assert s.DESTINATION_INTEGRATIONS_ENABLED is True
+    assert s.PLAYWRIGHT_RUNTIME_ENABLED is True
+    assert s.JOB_SIGNUP_AUTOMATION_ENABLED is True
+    assert s.ALLOW_LIVE_EXTERNAL_ACTIONS is True
+    assert s.BROWSER_WORKERS_ENABLED is True
     assert s.ENABLE_NAUKRI is False
     assert s.ENABLE_MONETIZATION_CHECKOUT_V2 is False
     assert s.PAYMENT_DEV_INSTANT_CHECKOUT is False
     assert s.ENABLE_AI_WORKFORCE is False
     assert s.AI_WORKFORCE_PORTAL_ACCOUNT_CREATION_ENABLED is False
     assert s.AI_WORKFORCE_OUTBOUND_EMAIL_ENABLED is False
+    assert s.CAPTCHA_SOLVER_ENABLED is False
 
 
 def test_production_rejects_live_flags_without_break_glass():

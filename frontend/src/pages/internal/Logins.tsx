@@ -95,6 +95,24 @@ export function AgentLoginsPanel({ candidateId, candidateName, onChat }: {
     mutationFn: (siteKey: string) => staff.retryAutoSignup(candidateId, siteKey),
     onSuccess: (res) => done(res.items),
   });
+  const completions = useQuery({
+    queryKey: ["staff", "profile-completions", candidateId],
+    queryFn: () => staff.profileCompletions(candidateId),
+    refetchInterval: 20000,
+  });
+  const profileFill = useMutation({
+    mutationFn: (siteKey: string) => staff.profileFill(candidateId, siteKey),
+    onSuccess: () => {
+      client.invalidateQueries({ queryKey: ["staff", "profile-completions", candidateId] });
+    },
+  });
+  const completionBySite = useMemo(() => {
+    const map = new Map<string, { percent: number; status: string; missing_sections: string[] }>();
+    for (const row of completions.data?.items ?? []) {
+      map.set(row.site_key, row);
+    }
+    return map;
+  }, [completions.data]);
 
   const items = useMemo(
     () => (logins.data ?? []).filter((i) => i.added || !i.custom),
@@ -260,6 +278,7 @@ export function AgentLoginsPanel({ candidateId, candidateName, onChat }: {
                       <th className="px-3 py-2">Account</th>
                       <th className="px-3 py-2">Login status</th>
                       <th className="px-3 py-2">Signup</th>
+                      <th className="px-3 py-2">Profile</th>
                       <th className="px-3 py-2 text-right"><span className="sr-only">Actions</span></th>
                     </tr>
                   </thead>
@@ -346,6 +365,26 @@ export function AgentLoginsPanel({ candidateId, candidateName, onChat }: {
                               <span className="text-xs text-slate-400">—</span>
                             )}
                           </td>
+                          <td className="px-3 py-3">
+                            {(() => {
+                              const c = completionBySite.get(site.site_key);
+                              if (!site.added) return <span className="text-xs text-slate-400">—</span>;
+                              if (!c) return <span className="text-xs text-slate-400">Not filled</span>;
+                              return (
+                                <div>
+                                  <Badge tone={c.percent >= (completions.data?.apply_gate_percent ?? 40) ? "green" : "amber"}>
+                                    {c.percent}% · {c.status}
+                                  </Badge>
+                                  {c.missing_sections?.length ? (
+                                    <p className="mt-1 max-w-[12rem] truncate text-xs text-slate-500" title={c.missing_sections.join(", ")}>
+                                      Missing: {c.missing_sections.slice(0, 3).join(", ")}
+                                      {c.missing_sections.length > 3 ? "…" : ""}
+                                    </p>
+                                  ) : null}
+                                </div>
+                              );
+                            })()}
+                          </td>
                           <td className="px-3 py-3 text-right">
                             <div className="flex flex-wrap items-center justify-end gap-1.5">
                               {site.apply_instructions?.summary ? (
@@ -358,7 +397,7 @@ export function AgentLoginsPanel({ candidateId, candidateName, onChat }: {
                                   <BookOpen className="h-4 w-4" aria-hidden /> Instructions
                                 </Button>
                               ) : null}
-                              {site.signup_url ? (
+                              {site.signup_url && needsRegistration(site) ? (
                                 <a
                                   href={site.signup_url}
                                   target="_blank"
@@ -396,6 +435,18 @@ export function AgentLoginsPanel({ candidateId, candidateName, onChat }: {
                               ) : null}
                               {showAccountActions && site.auto_signup_assisted_only && !site.auto_signup_supported && !site.ready_to_apply ? (
                                 <Badge tone="slate">Assisted only</Badge>
+                              ) : null}
+                              {site.added ? (
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  loading={profileFill.isPending && profileFill.variables === site.site_key}
+                                  disabled={profileFill.isPending}
+                                  onClick={() => profileFill.mutate(site.site_key)}
+                                  aria-label={`Fill ${site.site_name} profile from Master Profile`}
+                                >
+                                  <Sparkles className="h-4 w-4" aria-hidden /> Fill profile
+                                </Button>
                               ) : null}
                               {site.added && !site.ready_to_apply ? (
                                 <Button

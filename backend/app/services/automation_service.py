@@ -176,6 +176,9 @@ def overview(db: Session, user_id: uuid.UUID) -> dict:
     recent = db.scalars(select(AutomationJob).where(AutomationJob.user_id == user_id)
                         .order_by(AutomationJob.created_at.desc()).limit(RECENT_RUNS)).all()
     problems = readiness(db, user_id)
+    from backend.app.services import career_automation_service
+
+    career = career_automation_service.candidate_overview(db, user_id)
     return {
         "active": run_out(active_run(db, user_id)),
         "recent": [run_out(r) for r in recent],
@@ -185,11 +188,16 @@ def overview(db: Session, user_id: uuid.UUID) -> dict:
         "usage": usage_service.usage_summary(db, user_id),
         "resume_tailor": _resume_tailor_snapshot(db, user_id),
         "enabled_sources": platform_settings_service.enabled_source_names(db),
+        "server_apply": True,
+        "career_workflow": career.get("workflow"),
     }
 
 
 def start_run(db: Session, user: User, *, dry_run: bool = False, resume_mode: str = "default",
-              sources: list[str] | None = None, switch_after: int | None = None) -> AutomationJob:
+              sources: list[str] | None = None, switch_after: int | None = None) -> dict:
+    """Start server-side career automation (central Playwright). Desktop agent is not required for apply."""
+    from backend.app.services import career_automation_service
+
     reap_stale_runs(db, user_id=user.id)
     problems = readiness(db, user.id)
     if problems:
@@ -197,10 +205,8 @@ def start_run(db: Session, user: User, *, dry_run: bool = False, resume_mode: st
     if usage_service.remaining_applications(db, user.id) <= 0:
         raise AppError("PLAN_LIMIT_REACHED",
                        "You've used all of this month's applications. Upgrade your plan or wait for the reset.", 403)
-    if not agent_service.list_devices(db, user.id):
-        raise AppError("NO_AGENT", "Connect the ApplyXAI desktop agent on your computer first.", 409)
     if active_run(db, user.id) is not None:
-        raise AppError("RUN_ACTIVE", "A run is already in progress. Stop it before starting another.", 409)
+        raise AppError("RUN_ACTIVE", "A legacy desktop run is still active. Stop it before starting server automation.", 409)
     _persist_resume_mode(db, user.id, resume_mode)
     enabled = set(platform_settings_service.enabled_source_names(db))
     requested = [s for s in (sources or ["linkedin"]) if s in ("linkedin", "naukri")]
@@ -212,10 +218,59 @@ def start_run(db: Session, user: User, *, dry_run: bool = False, resume_mode: st
             "Choose a job source that is turned on. An admin activates sources under Settings.",
             422,
         )
-    chosen = requested
+    _ = (dry_run, switch_after)  # retained for API compat; server workflow uses brief sources/cap
+    wf = career_automation_service.start_for_candidate(db, candidate=user, actor=user)
+    # Kick search via brief path when verified.
+    try:
+        from backend.app.services import job_brief_service
+
+        staff = user
+        # Prefer assigned Internal Agent as search actor when present.
+        from backend.app.models.monetization import StaffCandidateAssignment
+        from backend.app.models.enums import StaffAssignmentStatus
+
+        assignment = db.scalar(
+            select(StaffCandidateAssignment).where(
+                StaffCandidateAssignment.candidate_user_id == user.id,
+                StaffCandidateAssignment.status == StaffAssignmentStatus.ACTIVE,
+            )
+        )
+        if assignment is not None:
+            staff = db.get(User, assignment.staff_user_id) or user
+        job_brief_service.approve_and_run(db, staff, user.id, background=None, scrape_boards=True)
+    except AppError as exc:
+        logger = __import__("logging").getLogger("applyxai.automation")
+        logger.info("server start search note: %s", exc.message)
+    return {
+        "server_apply": True,
+        "career_workflow": career_automation_service.workflow_out(wf, career_automation_service.list_steps(db, wf.id)),
+        "message": "Server career automation started. Applications run via central browser — desktop agent is not required.",
+    }
+
+
+def queue_legacy_agent_run(
+    db: Session,
+    user: User,
+    *,
+    dry_run: bool = False,
+    sources: list[str] | None = None,
+    switch_after: int | None = None,
+) -> AutomationJob:
+    """Queue an AutomationJob for a paired desktop agent (tests / legacy claim path only).
+
+    Product apply uses start_run → career_automation_service. This helper keeps agent poll/ingest tests.
+    """
+    if not agent_service.list_devices(db, user.id):
+        raise AppError("NO_AGENT", "Connect the ApplyXAI desktop agent on your computer first.", 409)
+    if active_run(db, user.id) is not None:
+        raise AppError("RUN_ACTIVE", "A run is already in progress. Stop it before starting another.", 409)
+    enabled = set(platform_settings_service.enabled_source_names(db))
+    requested = [s for s in (sources or ["linkedin"]) if s in ("linkedin", "naukri")]
+    if not requested or any(name not in enabled for name in requested):
+        raise AppError("SOURCE_DISABLED", "Choose a job source that is turned on.", 422)
     run = AutomationJob(
         user_id=user.id, status=AutomationStatus.QUEUED, dry_run=dry_run,
-        sources=chosen, switch_after=switch_after if len(chosen) > 1 else None,
+        sources=requested, switch_after=switch_after if len(requested) > 1 else None,
     )
     try:
         with db.begin_nested():
@@ -227,6 +282,7 @@ def start_run(db: Session, user: User, *, dry_run: bool = False, resume_mode: st
 
 
 def start_profile_sync_run(db: Session, user: User, *, options: dict | None = None) -> AutomationJob:
+    """Queue LinkedIn profile sync on the server (central Playwright), not the desktop agent."""
     reap_stale_runs(db, user_id=user.id)
     problems = lp_sync.readiness_problems(db, user)
     if problems:
@@ -239,7 +295,7 @@ def start_profile_sync_run(db: Session, user: User, *, options: dict | None = No
         status=AutomationStatus.QUEUED,
         dry_run=opts["dry_run"],
         run_kind=lp_sync.RUN_KIND_PROFILE_SYNC,
-        run_options=opts,
+        run_options={**opts, "execution": "server_playwright"},
         sources=["linkedin"],
     )
     try:
@@ -248,7 +304,29 @@ def start_profile_sync_run(db: Session, user: User, *, options: dict | None = No
     except IntegrityError:
         raise AppError("RUN_ACTIVE", "A run is already in progress. Stop it before starting another.", 409)
     db.flush()
+    _log(db, run, "info", "queued", "LinkedIn profile sync queued on the server (central browser).")
+    db.flush()
+    try:
+        from backend.app.worker import run_linkedin_profile_sync
+
+        run_linkedin_profile_sync.delay(str(run.id))
+    except Exception:  # noqa: BLE001
+        # Celery may be unavailable in tests; sync can still be invoked synchronously.
+        pass
     return run
+
+
+def start_profile_sync_for_candidate(
+    db: Session, agent: User, candidate_id: uuid.UUID, *, options: dict | None = None,
+) -> AutomationJob:
+    """Internal Agent starts LinkedIn profile sync for an assigned candidate."""
+    from backend.app.services import staff_service
+
+    staff_service.assert_candidate_assignment(db, agent.id, candidate_id)
+    candidate = db.get(User, candidate_id)
+    if candidate is None:
+        raise AppError("NOT_FOUND", "Candidate not found.", 404)
+    return start_profile_sync_run(db, candidate, options=options)
 
 
 def profile_sync_readiness(db: Session, user_id: uuid.UUID) -> dict:
@@ -397,10 +475,35 @@ def poll(db: Session, device: AgentDevice, *, active_run_id: uuid.UUID | None = 
         run.last_seen_at = now
         return run_payload(db, run)
 
-    run = db.scalar(select(AutomationJob).where(AutomationJob.user_id == device.user_id,
-                                                AutomationJob.status == AutomationStatus.QUEUED,
-                                                AutomationJob.device_id.is_(None))
-                    .order_by(AutomationJob.created_at))
+    # Skip server-executed runs (LinkedIn profile sync / career) — desktop must not claim them.
+    run = db.scalar(
+        select(AutomationJob)
+        .where(
+            AutomationJob.user_id == device.user_id,
+            AutomationJob.status == AutomationStatus.QUEUED,
+            AutomationJob.device_id.is_(None),
+        )
+        .order_by(AutomationJob.created_at)
+    )
+    while run is not None:
+        opts = run.run_options or {}
+        if opts.get("execution") == "server_playwright" or (
+            (run.run_kind or "") == lp_sync.RUN_KIND_PROFILE_SYNC
+        ):
+            # Leave queued for Celery; look for a legacy desktop-eligible run if any.
+            run = db.scalar(
+                select(AutomationJob)
+                .where(
+                    AutomationJob.user_id == device.user_id,
+                    AutomationJob.status == AutomationStatus.QUEUED,
+                    AutomationJob.device_id.is_(None),
+                    AutomationJob.id != run.id,
+                    AutomationJob.run_kind != lp_sync.RUN_KIND_PROFILE_SYNC,
+                )
+                .order_by(AutomationJob.created_at)
+            )
+            continue
+        break
     if run is None:
         return None
     claimed = db.execute(update(AutomationJob)
@@ -411,6 +514,7 @@ def poll(db: Session, device: AgentDevice, *, active_run_id: uuid.UUID | None = 
     db.refresh(run)
 
     if (run.run_kind or lp_sync.RUN_KIND_JOB_APPLY) == lp_sync.RUN_KIND_PROFILE_SYNC:
+        # Legacy path only (should be unreachable for server_playwright runs).
         problems = lp_sync.readiness_problems(db, db.get(User, run.user_id))
         if problems:
             _fail_claim(db, run, "The profile sync couldn't start: " + " ".join(problems))

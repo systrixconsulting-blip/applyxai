@@ -69,8 +69,8 @@ const adminSettings: AdminPlatformSettings = {
       site_url: "https://applyxai.com",
       default_title: "ApplyXAI",
       title_suffix: "",
-      default_description: "LinkedIn Easy Apply automation.",
-      default_keywords: "LinkedIn, jobs",
+      default_description: "ApplyXAI — AI-Powered Career Platform.",
+      default_keywords: "AI career platform, jobs",
       og_image_url: "https://applyxai.com/mascot.png",
       twitter_card: "summary_large_image",
       robots_index: true,
@@ -141,6 +141,8 @@ const adminSettings: AdminPlatformSettings = {
     app_env: "development", app_version: "test", database: "sqlite", redis_url_set: false, cors_origins: ["http://localhost:5173"],
     payment_provider: "null", payment_keys_configured: false,
   },
+  outreach: { firecrawl_api_key_configured: true, source: "database" },
+  captcha: { enabled: false, provider: "twocaptcha", api_key_configured: false, source: "none" },
   unverified_users: 2,
 };
 
@@ -155,7 +157,10 @@ function mockApi(routes: Record<string, Handler>) {
     calls.push({ key, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     if (!(key in routes)) throw new Error(`unexpected request: ${key}`);
     const value = routes[key];
-    return ok(typeof value === "function" ? (value as (i?: RequestInit, u?: string) => unknown)(init, url) : value);
+    const data = typeof value === "function"
+      ? await (value as (i?: RequestInit, u?: string) => unknown)(init, url)
+      : value;
+    return ok(data);
   }));
   return calls;
 }
@@ -477,19 +482,23 @@ describe("admin area", () => {
         items: [{
           company: "Acme", users: 2, user_emails: ["alice@example.com", "bob@example.com"],
           jobs: 4, applied: 1, search_filters: 1, last_seen: "2026-10-10T08:00:00+00:00",
+          verified_source: false,
         }],
         total: 1, page: 1, page_size: 25,
+        counts: { all: 3, pending: 2, approved: 1 },
       },
     });
     renderAt("/admin/companies", <Route path="/admin/companies" element={<AdminCompaniesPage />} />);
     expect(await screen.findByRole("heading", { name: "Companies" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Pending (2)" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Approved (1)" })).toBeInTheDocument();
     expect(await screen.findByText("Acme")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "View" })).toHaveAttribute("href", "/admin/companies/Acme");
     expect(screen.getByText("alice@example.com, bob@example.com")).toBeInTheDocument();
     expect(screen.getByText("4")).toBeInTheDocument();
   });
 
-  it("shows what the AI concluded about each company", async () => {
+  it("lists company website and AI filter dropdown", async () => {
     mockApi({
       "GET /api/admin/companies": {
         items: [
@@ -502,14 +511,147 @@ describe("admin area", () => {
       },
     });
     renderAt("/admin/companies", <Route path="/admin/companies" element={<AdminCompaniesPage />} />);
-    expect(await screen.findByText("Genuine")).toBeInTheDocument();
-    expect(screen.getByText(/96% sure · it services/)).toBeInTheDocument();
-    expect(screen.getByText("Checking…")).toBeInTheDocument();
+    expect(await screen.findByText("Infosys")).toBeInTheDocument();
     expect(screen.getByText("barrigroup.example")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "AI: scam" })).toBeInTheDocument();
+    const aiFilter = screen.getByRole("combobox", { name: "AI check filter" });
+    expect(aiFilter).toBeInTheDocument();
+    expect(aiFilter).toHaveDisplayValue("Any AI result");
+    expect(screen.queryByRole("button", { name: "AI: scam" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Genuine")).not.toBeInTheDocument();
+    expect(screen.queryByText("Checking…")).not.toBeInTheDocument();
   });
 
-  it("syncs companies from jobs and job sources", async () => {
+  it("opens Maps scrape modal and starts only when valid", async () => {
+    let startedBody: Record<string, unknown> | null = null;
+    mockApi({
+      "GET /api/admin/companies": { items: [], total: 0, page: 1, page_size: 25 },
+      "GET /api/admin/settings": adminSettings,
+      "POST /api/admin/companies/maps-scrape-jobs": async (init?: RequestInit) => {
+        startedBody = JSON.parse(String(init?.body || "{}"));
+        return {
+          id: "job-1",
+          industry: "IT services",
+          city: "Bangalore",
+          state: "Karnataka",
+          country: "India",
+          limit: 100,
+          attestation: true,
+          status: "queued",
+          stats: { searched: 0, parsed: 0, created: 0, updated: 0, skipped: 0, enriched: 0, errors: [] },
+          error_message: "",
+          started_at: null,
+          finished_at: null,
+          created_at: "2026-12-10T10:00:00+00:00",
+        };
+      },
+      "GET /api/admin/companies/maps-scrape-jobs/job-1": {
+        id: "job-1",
+        industry: "IT services",
+        city: "Bangalore",
+        state: "Karnataka",
+        country: "India",
+        limit: 100,
+        attestation: true,
+        status: "running",
+        stats: { searched: 1, parsed: 2, created: 1, updated: 0, skipped: 0, enriched: 1, errors: [] },
+        error_message: "",
+        started_at: "2026-12-10T10:00:01+00:00",
+        finished_at: null,
+        created_at: "2026-12-10T10:00:00+00:00",
+      },
+    });
+    renderAt("/admin/companies", <Route path="/admin/companies" element={<AdminCompaniesPage />} />);
+    await userEvent.click(await screen.findByRole("button", { name: /Scrape companies/ }));
+    expect(await screen.findByRole("heading", { name: /Scrape companies from Google Maps/ })).toBeInTheDocument();
+    const start = screen.getByRole("button", { name: /Start scrape/ });
+    expect(start).toBeDisabled();
+    const country = screen.getByLabelText(/^Country/);
+    expect(country).toBeDisabled();
+    expect(country).toHaveValue("India");
+    await userEvent.selectOptions(screen.getByLabelText(/Industry type/), "IT Services & Consulting");
+    await userEvent.type(screen.getByLabelText(/^City/), "Bangalore");
+    await userEvent.selectOptions(screen.getByLabelText(/State/), "Karnataka");
+    await userEvent.click(screen.getByRole("checkbox"));
+    expect(start).toBeEnabled();
+    await userEvent.click(start);
+    expect(startedBody).toMatchObject({
+      industry: "IT Services & Consulting",
+      city: "Bangalore",
+      state: "Karnataka",
+      country: "India",
+      limit: 100,
+      public_listing_attestation: true,
+    });
+    expect(await screen.findByRole("button", { name: /^Running$/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Stop$/ })).toBeInTheDocument();
+  });
+
+  it("Stop scrape calls cancel API", async () => {
+    let cancelled = false;
+    mockApi({
+      "GET /api/admin/companies": { items: [], total: 0, page: 1, page_size: 25 },
+      "GET /api/admin/settings": adminSettings,
+      "POST /api/admin/companies/maps-scrape-jobs": {
+        id: "job-stop",
+        industry: "Retail",
+        city: "Pune",
+        state: "",
+        country: "India",
+        limit: 100,
+        attestation: true,
+        status: "queued",
+        stats: { searched: 0, parsed: 0, created: 0, updated: 0, skipped: 0, enriched: 0, errors: [] },
+        error_message: "",
+        started_at: null,
+        finished_at: null,
+        created_at: "2026-12-10T10:00:00+00:00",
+      },
+      "GET /api/admin/companies/maps-scrape-jobs/job-stop": {
+        id: "job-stop",
+        industry: "Retail",
+        city: "Pune",
+        state: "",
+        country: "India",
+        limit: 100,
+        attestation: true,
+        status: "running",
+        stats: { searched: 1, parsed: 0, created: 0, updated: 0, skipped: 0, enriched: 0, errors: [] },
+        error_message: "",
+        started_at: "2026-12-10T10:00:01+00:00",
+        finished_at: null,
+        created_at: "2026-12-10T10:00:00+00:00",
+      },
+      "POST /api/admin/companies/maps-scrape-jobs/job-stop/cancel": () => {
+        cancelled = true;
+        return {
+          id: "job-stop",
+          industry: "Retail",
+          city: "Pune",
+          state: "",
+          country: "India",
+          limit: 100,
+          attestation: true,
+          status: "cancelled",
+          stats: { searched: 1, parsed: 0, created: 0, updated: 0, skipped: 0, enriched: 0, errors: [] },
+          error_message: "",
+          started_at: "2026-12-10T10:00:01+00:00",
+          finished_at: "2026-12-10T10:00:05+00:00",
+          created_at: "2026-12-10T10:00:00+00:00",
+        };
+      },
+    });
+    renderAt("/admin/companies", <Route path="/admin/companies" element={<AdminCompaniesPage />} />);
+    await userEvent.click(await screen.findByRole("button", { name: /Scrape companies/ }));
+    await userEvent.selectOptions(screen.getByLabelText(/Industry type/), "E-commerce & Retail");
+    await userEvent.type(screen.getByLabelText(/^City/), "Pune");
+    await userEvent.click(screen.getByRole("checkbox"));
+    await userEvent.click(screen.getByRole("button", { name: /Start scrape/ }));
+    expect(await screen.findByRole("button", { name: /^Running$/ })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: /^Stop$/ }));
+    expect(cancelled).toBe(true);
+  });
+
+  it("Sync from jobs stays separate from Maps scrape", async () => {
     let imported = false;
     mockApi({
       "GET /api/admin/companies": { items: [], total: 0, page: 1, page_size: 25 },
@@ -522,53 +664,52 @@ describe("admin area", () => {
       },
     });
     renderAt("/admin/companies", <Route path="/admin/companies" element={<AdminCompaniesPage />} />);
-    await userEvent.click(await screen.findByRole("button", { name: /Sync companies/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /Sync from jobs/ }));
     expect(await screen.findByText(/Synced 3 new companies/)).toBeInTheDocument();
     expect(imported).toBe(true);
+    expect(screen.queryByRole("heading", { name: /Scrape companies from Google Maps/ })).not.toBeInTheDocument();
   });
 
-  it("runs an AI check on companies from the filter bar", async () => {
-    let checked = false;
+  it("lists companies and offers bulk profiling next to scrape", async () => {
+    let bulkQueued = false;
     mockApi({
       "GET /api/admin/companies": {
-        items: [{ company: "Mystery Co", users: 0, user_emails: [], jobs: 1, applied: 0, search_filters: 0, last_seen: null, ai: null }],
+        items: [{
+          company: "Acme", users: 2, user_emails: ["alice@example.com"],
+          jobs: 4, applied: 1, search_filters: 1, last_seen: "2026-10-10T08:00:00+00:00",
+          website: "https://acme.example",
+        }],
         total: 1, page: 1, page_size: 25,
-      },
-      "POST /api/admin/companies/ai-check": () => {
-        checked = true;
-        return { reviewed: 1, jobs_updated: 2, candidates: 1, pending: 0, message: "Checked 1 company; updated 2 related job verification(s)." };
-      },
-    });
-    renderAt("/admin/companies", <Route path="/admin/companies" element={<AdminCompaniesPage />} />);
-    await userEvent.click(await screen.findByRole("button", { name: /Run AI check/ }));
-    expect(await screen.findByText(/Checked 1 company/)).toBeInTheDocument();
-    expect(checked).toBe(true);
-  });
-
-  it("queues bulk HR profiling from the filter bar", async () => {
-    let queued = false;
-    const calls = mockApi({
-      "GET /api/admin/companies": {
-        items: [{ company: "MLYMPIX", users: 0, user_emails: [], jobs: 0, applied: 0, search_filters: 0, last_seen: null, ai: null }],
-        total: 1, page: 1, page_size: 25,
+        counts: { all: 1, pending: 1, approved: 0 },
       },
       "POST /api/admin/companies/enrich-bulk": () => {
-        queued = true;
-        return { queued: 1, skipped_ready: 0, skipped_running: 0, candidates: 1, scanned: 0, background: true, companies: [], message: "HR profiling started in the background for 1 company in this filter. Firecrawl runs off the request — refresh the list to see contacts as they fill in." };
+        bulkQueued = true;
+        return {
+          queued: 0, skipped_ready: 0, skipped_running: 0, candidates: 0, scanned: 0,
+          companies: [], background: true, status: "queuing",
+          message: "Bulk profiling started in the background. Progress updates on this page.",
+        };
+      },
+      "GET /api/admin/companies/enrich-bulk/status": {
+        active: true, status: "running", total: 10, queued: 10, running: 7, done: 3, failed: 0,
+        skipped_ready: 0, skipped_running: 0, skipped_no_website: 0, percent: 30,
+        message: "Profiling in background: 3 of 10 done · 7 running…",
+        started_at: "2026-12-11T10:00:00+00:00", finished_at: null,
       },
     });
     renderAt("/admin/companies", <Route path="/admin/companies" element={<AdminCompaniesPage />} />);
-    expect(await screen.findByRole("button", { name: /Bulk HR profiling/ })).toBeInTheDocument();
-    expect(screen.getByText("Activity")).toBeInTheDocument();
-    expect(screen.getByText("AI")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: /Bulk HR profiling/ }));
-    expect(await screen.findByRole("dialog")).toBeInTheDocument();
-    expect(screen.getByText(/every company under/i)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: /Start in background/i }));
-    expect(await screen.findByText(/HR profiling started in the background for 1 company/)).toBeInTheDocument();
-    expect(queued).toBe(true);
-    const enrichCall = calls.find((c) => c.key === "POST /api/admin/companies/enrich-bulk");
-    expect(enrichCall?.url).not.toMatch(/limit=/);
+    expect(await screen.findByRole("heading", { name: "Companies" })).toBeInTheDocument();
+    expect((await screen.findAllByText("Acme")).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: /Run AI check/ })).not.toBeInTheDocument();
+    // Progress poll may already show the running button before click.
+    const startBtn = screen.queryByRole("button", { name: /^Bulk profiling$/ });
+    if (startBtn) {
+      await userEvent.click(startBtn);
+      await userEvent.click(await screen.findByRole("button", { name: /Queue profiling/ }));
+      expect(await screen.findByText(/Bulk profiling started in the background/)).toBeInTheDocument();
+      expect(bulkQueued).toBe(true);
+    }
+    expect(await screen.findByRole("button", { name: /Profiling 3\/10/ })).toBeInTheDocument();
   });
 
   it("lists every job in the catalogue and opens one in full", async () => {
@@ -608,21 +749,38 @@ describe("admin area", () => {
         company: "Acme", users: 1, jobs: 2, applied: 3, search_filters: 1, locations: ["India"],
         location: "Bengaluru", website: "https://acme.example", industry: "Financial services",
         about: "Acme builds payments software.", last_seen: "2026-10-10T08:00:00+00:00",
-        ai: null, trust: null, portals: [],
+        ai: null, trust: null, portals: [], job_source: null,
+        profiling: { status: "idle", last_enriched_at: null, error: "", sources_scraped: 0 },
+        source_pages: [], external_job_links: [],
         job_list: [{ id: "j1", title: "Backend Engineer", location: "India", job_url: "https://www.linkedin.com/jobs/view/1", applied: 3, other: 1, users: 1, last_seen: "2026-10-10T08:00:00+00:00" }],
         contacts: [{ name: "Priya Shah", email: "hiring@acme.com", phone: "+91 98450 11223", role: "Recruiter", link: "", jobs: [{ title: "Backend Engineer", job_url: "" }] }],
+      },
+      "POST /api/admin/companies/job-source": {
+        company: "Acme", users: 1, jobs: 2, applied: 3, search_filters: 1, locations: ["India"],
+        location: "Bengaluru", website: "https://acme.example", industry: "Financial services",
+        about: "Acme builds payments software.", last_seen: "2026-10-10T08:00:00+00:00",
+        ai: null, trust: null, portals: [],
+        job_source: {
+          key: "co-acme", name: "Acme careers", enabled: true, access_method: "browser_search",
+          authorization_status: "approved", crawl_tier: "normal", discovered_count: 0, duplicate_count: 0,
+          failure_count: 0, last_error: "", website_url: "https://acme.example", career_page_url: "",
+          admin_verified: true, verified_company: true, company_name: "Acme",
+        },
+        job_list: [], contacts: [],
       },
     });
     renderAt("/admin/companies/Acme", <Route path="/admin/companies/:company" element={<AdminCompanyPage />} />);
     expect(await screen.findByRole("heading", { name: "Acme" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Overview" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Merge" })).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "Run AI check" }).length).toBeGreaterThan(0);
-    expect(screen.getByText("AI unchecked")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^Edit$/ }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Merge" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Profile$/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Approve & enable crawl/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Run AI check/i })).not.toBeInTheDocument();
     expect(screen.getByText("Automation funnel")).toBeInTheDocument();
-    expect(screen.getByText("Company details")).toBeInTheDocument();
-    expect(screen.getByText("AI verification")).toBeInTheDocument();
+    expect(screen.getAllByText("Profile").length).toBeGreaterThan(0);
+    expect(screen.getByText("Web intelligence")).toBeInTheDocument();
+    expect(screen.getByText("Status")).toBeInTheDocument();
     expect(screen.getAllByText("Bengaluru").length).toBeGreaterThan(0);
     expect(screen.getAllByText("acme.example").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Acme builds payments software.").length).toBeGreaterThan(0);
@@ -636,6 +794,71 @@ describe("admin area", () => {
     await userEvent.click(screen.getByRole("button", { name: /Trust \(\d+\)/ }));
     expect(screen.getByText("No trust record")).toBeInTheDocument();
     expect(screen.getByText("No portals linked")).toBeInTheDocument();
+  });
+
+  it("opens a prerequisite modal when profiling without a website, then saves and starts", async () => {
+    const detail = {
+      company: "Bare Co", users: 0, jobs: 0, applied: 0, search_filters: 0, locations: [],
+      location: "", website: "", industry: "", about: "", last_seen: null,
+      ai: null, trust: null, portals: [], job_source: null,
+      profiling: { status: "idle", last_enriched_at: null, error: "", sources_scraped: 0 },
+      source_pages: [], external_job_links: [], job_list: [], contacts: [],
+    };
+    let websiteSaved = "";
+    const calls = mockApi({
+      "GET /api/admin/companies/detail": () => ({ ...detail, website: websiteSaved }),
+      "PUT /api/admin/companies/detail": (init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body || "{}")) as { website?: string; company_name?: string };
+        websiteSaved = String(body.website || "");
+        return { company: body.company_name || "Bare Co", website: websiteSaved, location: "", industry: "", about: "" };
+      },
+      "POST /api/admin/companies/enrich": () => ({
+        ...detail,
+        website: websiteSaved,
+        profiling: { status: "running", last_enriched_at: null, error: "", sources_scraped: 0 },
+      }),
+    });
+    renderAt("/admin/companies/Bare%20Co", <Route path="/admin/companies/:company" element={<AdminCompanyPage />} />);
+    expect(await screen.findByRole("heading", { name: "Bare Co" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /^Profile$/ }));
+    const dialog = await openDialog();
+    expect(within(dialog).getByText(/Before profiling/i)).toBeInTheDocument();
+    expect(calls.some((c) => c.key === "POST /api/admin/companies/enrich")).toBe(false);
+    const website = within(dialog).getByLabelText(/^Website$/i);
+    await userEvent.clear(website);
+    await userEvent.type(website, "https://bareco.example");
+    await userEvent.click(within(dialog).getByRole("button", { name: /Save & start profiling/i, hidden: true }));
+    await vi.waitFor(() => expect(calls.some((c) => c.key === "PUT /api/admin/companies/detail")).toBe(true));
+    await vi.waitFor(() => expect(calls.some((c) => c.key === "POST /api/admin/companies/enrich")).toBe(true));
+    expect(calls.find((c) => c.key === "PUT /api/admin/companies/detail")?.body).toMatchObject({
+      website: "https://bareco.example",
+    });
+    expect(calls.find((c) => c.key === "POST /api/admin/companies/enrich")?.body).toMatchObject({
+      website: "https://bareco.example",
+    });
+  });
+
+  it("starts company profiling immediately when name and website are already set", async () => {
+    const detail = {
+      company: "Acme", users: 0, jobs: 0, applied: 0, search_filters: 0, locations: [],
+      location: "Bengaluru", website: "https://acme.example", industry: "", about: "", last_seen: null,
+      ai: null, trust: null, portals: [], job_source: null,
+      profiling: { status: "idle", last_enriched_at: null, error: "", sources_scraped: 0 },
+      source_pages: [], external_job_links: [], job_list: [], contacts: [],
+    };
+    const calls = mockApi({
+      "GET /api/admin/companies/detail": detail,
+      "POST /api/admin/companies/enrich": () => ({
+        ...detail,
+        profiling: { status: "running", last_enriched_at: null, error: "", sources_scraped: 0 },
+      }),
+    });
+    renderAt("/admin/companies/Acme", <Route path="/admin/companies/:company" element={<AdminCompanyPage />} />);
+    expect(await screen.findByRole("heading", { name: "Acme" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /^Profile$/ }));
+    await vi.waitFor(() => expect(calls.some((c) => c.key === "POST /api/admin/companies/enrich")).toBe(true));
+    expect(document.querySelector("dialog")).toBeNull();
+    expect(calls.some((c) => c.key === "PUT /api/admin/companies/detail")).toBe(false);
   });
 
   it("creates an institute from the list page", async () => {
@@ -679,7 +902,7 @@ describe("admin area", () => {
     });
     renderAt("/admin/institutes", <Route path="/admin/institutes" element={<AdminInstitutesPage />} />);
     expect(await screen.findByText("Riverside Training")).toBeInTheDocument();
-    expect(screen.getByText("20 / 20")).toBeInTheDocument();
+    expect(screen.getByText("None yet")).toBeInTheDocument();
     expect(screen.getByText(/Training centre/)).toBeInTheDocument();
     expect(screen.getByText(/Created by admin/)).toBeInTheDocument();
     expect(screen.getByText("Contact Priya Dean")).toBeInTheDocument();
@@ -1007,9 +1230,11 @@ describe("admin area", () => {
       "GET /api/admin/portals/pending": { items: [] },
       "GET /api/admin/portals/trust": { items: [] },
       "GET /api/admin/portals/job-sources": { items: [] },
+      "GET /api/admin/portals/job-sources/view": { items: [] },
       "GET /api/admin/portals/telegram": { configured: false, allowlist: [] },
       "GET /api/admin/portals/platform-accounts": { items: [] },
       "GET /api/admin/portals/global-tasks": { items: [] },
+      "GET /api/admin/portals/tasks/global": { items: [] },
       "GET /api/admin/portals/mail-log": { items: [] },
       "GET /api/admin/portals/destinations": { items: [] },
       "POST /api/admin/portals/po1/approve": {},
@@ -1025,6 +1250,74 @@ describe("admin area", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Approve", hidden: true }));
     await vi.waitFor(() => expect(sent()).toBeDefined());
     expect(sent()?.permission_basis).toBe("Public careers page reviewed");
+  });
+
+  it("views a pending portal company profile and can start a scrape", async () => {
+    const portal = {
+      id: "po-chat",
+      host: "www.chaturlocal.com",
+      ats_type: "custom",
+      status: "pending",
+      success_count: 0,
+      fail_count: 0,
+      company_key: "co-chaturlocal",
+      company_name: "Co Chaturlocal",
+      discovered_via: "ingest:co-chaturlocal",
+      account_policy: "",
+      career_url: "https://www.chaturlocal.com/careers",
+    };
+    const companyDetail = {
+      company: "Co Chaturlocal",
+      users: 0,
+      jobs: 0,
+      applied: 0,
+      search_filters: 0,
+      locations: [],
+      location: "",
+      last_seen: null,
+      job_list: [],
+      contacts: [],
+      website: "",
+      industry: "",
+      about: "",
+      profiling: { status: "idle", last_enriched_at: null, error: "", sources_scraped: 0 },
+      source_pages: [],
+      external_job_links: [],
+      ai: null,
+      trust: null,
+      portals: [],
+    };
+    let enriched = false;
+    const calls = mockApi({
+      "GET /api/admin/portals": { items: [portal] },
+      "GET /api/admin/portals/pending": { items: [portal] },
+      "GET /api/admin/portals/trust": { items: [] },
+      "GET /api/admin/portals/job-sources": { items: [] },
+      "GET /api/admin/portals/job-sources/view": { items: [] },
+      "GET /api/admin/portals/telegram": { configured: false, allowlist: [] },
+      "GET /api/admin/portals/platform-accounts": { items: [] },
+      "GET /api/admin/portals/global-tasks": { items: [] },
+      "GET /api/admin/portals/tasks/global": { items: [] },
+      "GET /api/admin/portals/mail-log": { items: [] },
+      "GET /api/admin/portals/destinations": { items: [] },
+      "GET /api/admin/companies/detail": companyDetail,
+      "PUT /api/admin/companies/detail": { company: "Co Chaturlocal", website: "https://www.chaturlocal.com", location: "", industry: "", about: "" },
+      "POST /api/admin/companies/enrich": () => {
+        enriched = true;
+        return { ...companyDetail, profiling: { status: "running", last_enriched_at: null, error: "", sources_scraped: 0 } };
+      },
+    });
+    renderAt("/admin/portals", <Route path="/admin/portals" element={<PortalsPage />} />);
+    const pendingCard = (await screen.findByText("www.chaturlocal.com · custom")).closest("li");
+    expect(pendingCard).toBeTruthy();
+    await userEvent.click(within(pendingCard as HTMLElement).getByRole("button", { name: "View" }));
+    const dialog = await openDialog();
+    expect(within(dialog).getByText(/company profile/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Missing:/i)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: /Run scrape/i }));
+    await vi.waitFor(() => expect(enriched).toBe(true));
+    expect(calls.some((c) => c.key === "POST /api/admin/companies/enrich")).toBe(true);
+    expect(within(dialog).getByRole("button", { name: /Add \/ edit manually/i })).toBeInTheDocument();
   });
 
   it("refunds a payment only after a reason is given", async () => {
@@ -1070,7 +1363,12 @@ describe("admin area", () => {
       "GET /api/admin/job-sources": { items: [{
         key: "feed1", name: "Acme feed", access_method: "public_feed", authorized_url: "https://acme.example/jobs.rss", authorization_status: "approved",
         enabled: true, credential_configured: false, discovered_count: 3, duplicate_count: 0, failure_count: 0, last_success_at: null, last_error: "", suspension_reason: "",
+        permission_status: "operator_recorded", permission_basis: "", terms_reference: "", robots_decision: "allow",
       }] },
+      "GET /api/admin/job-sources/health": {
+        discovery_enabled: false, sources_total: 1, sources_enabled: 1, sources_approved: 1,
+        last_success_at: null, failure_count: 0, rate_limit_count: 0, running: 0,
+      },
       "POST /api/admin/job-sources/feed1/suspend": () => { suspended = true; return {}; },
     });
     renderAt("/admin/job-sources", <Route path="/admin/job-sources" element={<AdminJobSourcesPage />} />);
@@ -1078,5 +1376,37 @@ describe("admin area", () => {
     expect(suspended).toBe(false);
     await userEvent.click(within(await openDialog()).getByRole("button", { name: "Suspend", hidden: true }));
     await vi.waitFor(() => expect(suspended).toBe(true));
+  });
+
+  it("does not offer add-source forms on the job sources page", async () => {
+    mockApi({
+      "GET /api/admin/job-sources": { items: [] },
+      "GET /api/admin/job-sources/health": {
+        discovery_enabled: false, sources_total: 0, sources_enabled: 0, sources_approved: 0,
+        last_success_at: null, failure_count: 0, rate_limit_count: 0, running: 0,
+      },
+    });
+    renderAt("/admin/job-sources", <Route path="/admin/job-sources" element={<AdminJobSourcesPage />} />);
+    expect(await screen.findByRole("heading", { name: "Job sources" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add source" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add Telegram channel" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Channel @username/i)).not.toBeInTheDocument();
+  });
+
+  it("shows formal scrape error alerts instead of raw Playwright text", async () => {
+    mockApi({
+      "GET /api/admin/job-sources": { items: [{
+        key: "board1", name: "1Munk", access_method: "browser_search", authorized_url: "https://www.1munk.com/",
+        authorization_status: "approved", enabled: true, credential_configured: false,
+        discovered_count: 0, duplicate_count: 0, failure_count: 2, last_success_at: null,
+        last_error: "Browser.new_context: Target page, context or browser has been closed",
+        suspension_reason: "",
+      }] },
+    });
+    renderAt("/admin/job-sources", <Route path="/admin/job-sources" element={<AdminJobSourcesPage />} />);
+    expect(await screen.findByText("Last scrape failed")).toBeInTheDocument();
+    expect(screen.getByText(/browser session closed while opening this job board/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Browser\.new_context/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toBeInTheDocument();
   });
 });

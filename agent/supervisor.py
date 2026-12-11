@@ -262,40 +262,15 @@ class _RunSession:
         return config
 
     def go(self) -> None:
-        logger.info("Starting run %s%s.", self.run_id, " (dry run: nothing is submitted)" if self.payload.get("dry_run") else "")
-        self._heartbeat_poll()
-        self.last_run_poll = self.s._clock()
-        try:
-            config = self._prepare()
-        except (RunConfigError, ApiError, NetworkError, OSError) as exc:
-            message = exc.message if isinstance(exc, ApiError) else str(exc)
-            logger.error("The run couldn't start: %s", message)
-            self.outbox.add(self._finished_event(stopped=False, error=f"The run couldn't start: {message}"))
-            self._flush_all()
-            return
-        if self.control == "stop":
-            self.outbox.add(self._finished_event(stopped=True))
-            self._flush_all()
-            return
-        cap = None
-        if not self.is_profile_sync and self.remaining is not None and not self.payload.get("dry_run"):
-            cap = int(self.remaining)
-        extra_env = {
-            "APPLYXAI_API_BASE": self.client.server,
-            "APPLYXAI_AGENT_TOKEN": self.client.token,
-            "APPLYXAI_RUN_ID": self.run_id,
-        }
-        try:
-            self.engine.start(config, max_applied=cap, extra_env=extra_env, profile_sync=self.is_profile_sync)
-        except RunnerError as exc:
-            logger.error("%s", exc)
-            self.outbox.add(self._finished_event(stopped=False, error=str(exc)))
-            self._flush_all()
-            return
-        self._heartbeat_poll()
-        self.last_run_poll = self.s._clock()
-        self._apply_control()
-        self._supervise()
+        # All browser work (apply + LinkedIn profile sync) runs on the server central Playwright.
+        # Desktop agent remains for device pairing / wake only.
+        message = (
+            "Desktop browser automation is disabled. Job apply and LinkedIn profile sync run on "
+            "ApplyXAI's server browser. Update ApplyXAI Desktop if you still see queued desktop runs."
+        )
+        logger.warning("%s (run %s kind=%s)", message, self.run_id, self.payload.get("run_kind"))
+        self.outbox.add(self._finished_event(stopped=False, error=message))
+        self._flush_all()
 
     # -- main loop
     def _heartbeat_poll(self) -> None:

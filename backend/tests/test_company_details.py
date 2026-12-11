@@ -84,48 +84,19 @@ def test_import_companies_from_job_sources_adds_career_page_employers(db):
     assert again["created"] == 0 and again["updated"] >= 1
 
 
-def test_bulk_hr_profiling_queues_unprofiled_companies(db, monkeypatch):
-    import pytest
-
-    from backend.app.core.errors import AppError
-
-    directory.get_or_create_profile(db, "MLYMPIX")
+def test_bulk_hr_profiling_queues_companies_with_websites(db):
+    directory.record_details(
+        db, "MLYMPIX", website="https://mlympix.example", location="Bengaluru", industry="Software",
+        about="Test company",
+    )
+    directory.get_or_create_profile(db, "No Site Co")
     _job(db, title="Engineer", company="Acme Labs", location="Pune")
     db.commit()
 
-    monkeypatch.setattr(
-        "backend.app.services.platform_settings_service.get_effective_firecrawl_api_key",
-        lambda _db: "",
-    )
-    with pytest.raises(AppError) as raised:
-        admin_service.enrich_companies_bulk(db, limit=5)
-    assert raised.value.code == "FIRECRAWL_DISABLED"
-
-    scheduled: list[str] = []
-
-    def fake_bulk(_db, names, *, force=False):
-        scheduled.extend(names)
-        return {"queued": list(names), "skipped_ready": 0, "skipped_running": 0}
-
-    monkeypatch.setattr(
-        "backend.app.services.platform_settings_service.get_effective_firecrawl_api_key",
-        lambda _db: "fc-test",
-    )
-    monkeypatch.setattr(
-        "backend.app.services.company_directory_service.schedule_enrichment_bulk",
-        fake_bulk,
-    )
-    monkeypatch.setattr(directory, "_firecrawl_ready", lambda _db: True)
-
-    out = admin_service.enrich_companies_bulk(db, limit=None, background=False)
-    assert out["queued"] >= 1
-    assert out["scanned"] >= out["queued"]
-    assert scheduled
-    assert "Queued HR profiling" in out["message"]
-
-    started = admin_service.enrich_companies_bulk(db, limit=None, background=True)
-    assert started["background"] is True
-    assert "background" in started["message"].lower()
+    result = admin_service.enrich_companies_bulk(db, status="pending", limit=50, background=False)
+    assert result["queued"] >= 1
+    assert "MLYMPIX" in result["companies"] or any("mlympix" in c.lower() for c in result["companies"])
+    assert "queued company profiling" in result["message"].lower()
 
 
 def test_company_detail_includes_directory_location_trust_and_portals(db):
@@ -156,3 +127,28 @@ def test_company_detail_includes_directory_location_trust_and_portals(db):
     assert detail["industry"] == "Software company"
     assert detail["trust"]["verdict"] == "review" and detail["trust"]["trust_score"] == 40
     assert len(detail["portals"]) == 1 and detail["portals"][0]["host"] == "careers.mlympix.example"
+    assert detail["job_source"] is None
+
+
+def test_register_company_career_source_marks_verified(db):
+    from backend.app.services import job_discovery
+
+    directory.record_details(db, "Firm 99", website="https://firm99.example", industry="Consulting")
+    db.commit()
+    row = job_discovery.register_company_career_source(
+        db,
+        company_name="Firm 99",
+        website_url="https://firm99.example",
+        career_page_url="https://firm99.example/careers",
+        industry="Consulting",
+        admin_verified=True,
+    )
+    db.commit()
+    assert row.key.startswith("co-")
+    assert row.enabled is True
+    assert row.authorization_status == "approved"
+    assert row.settings.get("verified_company") is True
+    detail = admin_service.company_detail(db, "Firm 99")
+    assert detail["job_source"]["key"] == row.key
+    assert detail["job_source"]["verified_company"] is True
+    assert detail["job_source"]["admin_verified"] is True

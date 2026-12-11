@@ -25,6 +25,9 @@ apikeys.py
 !.env.example
 !.env.dev.example
 !.env.production.example
+
+# Local SSL material for applyxai.test (scripts/setup_local_ssl.ps1)
+/certs/local/
 deploy/staging.env
 deploy/secrets/*
 !deploy/secrets/README.md

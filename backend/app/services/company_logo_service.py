@@ -1,7 +1,8 @@
 """Resolve and store employer logos from the company website domain.
 
-Uses public favicon/logo endpoints (no API key). URLs are stored on the directory
-profile so the admin UI can render a mark for every company that has a website.
+Prefer logos discovered on the company homepage during profiling (og:image,
+apple-touch-icon, header logo images). Fall back to a public favicon CDN so the
+admin UI always has a mark when a website exists.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from backend.app.models import CompanyAiReview, CompanyDirectoryProfile
 logger = logging.getLogger("applyxai.company_logo")
 
 _DOMAIN = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$", re.I)
+_PLACEHOLDER_LOGO = re.compile(r"google\.com/s2/favicons|icons\.duckduckgo\.com/ip3/", re.I)
 
 
 def hostname_of(url_or_host: str) -> str:
@@ -41,7 +43,7 @@ def hostname_of(url_or_host: str) -> str:
 
 
 def logo_url_for_domain(domain: str) -> str:
-    """Stable public logo URL for a domain (Google favicon CDN, 128px)."""
+    """Stable public favicon URL for a domain (Google favicon CDN, 128px) — last-resort mark."""
     host = hostname_of(domain)
     if not host:
         return ""
@@ -52,27 +54,45 @@ def logo_url_for_website(website: str) -> str:
     return logo_url_for_domain(website)
 
 
+def is_placeholder_logo(url: str) -> bool:
+    return bool(_PLACEHOLDER_LOGO.search(str(url or "")))
+
+
+def apply_logo(profile: CompanyDirectoryProfile, logo_url: str, *, force: bool = False) -> bool:
+    """Store a discovered logo, upgrading empty or favicon-placeholder values."""
+    clean = str(logo_url or "").strip()
+    if not clean.lower().startswith(("http://", "https://")):
+        return False
+    current = str(profile.logo_url or "").strip()
+    if current and not force and not is_placeholder_logo(current):
+        return False
+    if current == clean[:512]:
+        return False
+    profile.logo_url = clean[:512]
+    return True
+
+
 def ensure_logo(profile: CompanyDirectoryProfile, *, force: bool = False) -> bool:
     """Fill logo_url from website (or AI official domain). Returns True when changed."""
-    if not force and str(profile.logo_url or "").strip():
+    current = str(profile.logo_url or "").strip()
+    if current and not force and not is_placeholder_logo(current):
         return False
     website = str(profile.website or "").strip()
     logo = logo_url_for_website(website)
     if not logo:
         return False
-    profile.logo_url = logo[:512]
-    return True
+    return apply_logo(profile, logo, force=True)
 
 
 def ensure_logo_from_domains(profile: CompanyDirectoryProfile, domains: list[str], *, force: bool = False) -> bool:
-    if not force and str(profile.logo_url or "").strip():
+    current = str(profile.logo_url or "").strip()
+    if current and not force and not is_placeholder_logo(current):
         return False
     if ensure_logo(profile, force=force):
         return True
     for domain in domains or []:
         logo = logo_url_for_domain(str(domain or ""))
-        if logo:
-            profile.logo_url = logo[:512]
+        if logo and apply_logo(profile, logo, force=True):
             return True
     return False
 

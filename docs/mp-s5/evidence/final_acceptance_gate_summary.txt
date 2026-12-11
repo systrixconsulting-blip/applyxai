@@ -1,0 +1,19 @@
+﻿MP-S5 final acceptance gate — backend isolated regression
+passed=1152
+skipped=11
+failed=0
+exit_code=0
+source=terminals/643247 progress parse + exit 0
+workforce_combined_pack_passed=57
+playwright_passed=8
+playwright_failed=0
+pg_redis_perf_stages_passed=12
+process_recovery_pytest_passed=9
+process_recovery_infra_passed=3
+frontend_vitest_passed=244
+typescript=PASS
+production_build=PASS
+applyxainew_dev_alembic=0079
+version_file=1.2.27
+version_bumped=false
+verdict=LOCAL_CONDITIONAL_GO

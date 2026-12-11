@@ -50,6 +50,8 @@ export interface RequestOptions {
   query?: Record<string, QueryValue>;
   /** Default 25s; use a longer value for Firecrawl / outreach bulk jobs. */
   timeoutMs?: number;
+  /** Optional caller abort (e.g. Stop scrape). Distinct from the timeout abort. */
+  signal?: AbortSignal;
 }
 
 let sessionExpiredHandler: (() => void) | null = null;
@@ -94,12 +96,23 @@ async function send(path: string, options: RequestOptions): Promise<Response> {
   const timeoutMs = options.timeoutMs ?? 25_000;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const onExternalAbort = () => controller.abort();
+  if (options.signal) {
+    if (options.signal.aborted) {
+      clearTimeout(timer);
+      throw new ApiError("ABORTED", "Stopped.", 0);
+    }
+    options.signal.addEventListener("abort", onExternalAbort, { once: true });
+  }
   try {
     return await fetch(buildUrl(path, options.query), {
       method, headers, body, credentials: "same-origin", signal: controller.signal,
     });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") {
+      if (options.signal?.aborted) {
+        throw new ApiError("ABORTED", "Stopped.", 0);
+      }
       throw new ApiError(
         "TIMEOUT",
         "The server took too long to respond. Make sure the API is running (see docs/DEVELOPMENT.md).",
@@ -109,6 +122,7 @@ async function send(path: string, options: RequestOptions): Promise<Response> {
     throw error;
   } finally {
     clearTimeout(timer);
+    options.signal?.removeEventListener("abort", onExternalAbort);
   }
 }
 
@@ -147,7 +161,8 @@ async function requestResponse(path: string, options: RequestOptions = {}): Prom
   let response: Response;
   try {
     response = await send(path, options);
-  } catch {
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
     const message = isDesktop
       ? DESKTOP_API_HINT
       : import.meta.env.DEV
@@ -186,6 +201,57 @@ export async function requestFull<T>(path: string, options: RequestOptions = {})
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const response = await requestResponse(path, options);
   return parse<T>(response);
+}
+
+function filenameFromContentDisposition(header: string | null, fallback: string): string {
+  if (!header) return fallback;
+  const utf = /filename\*=UTF-8''([^;]+)/i.exec(header);
+  if (utf?.[1]) {
+    try {
+      return decodeURIComponent(utf[1].trim().replace(/^"|"$/g, ""));
+    } catch {
+      /* fall through */
+    }
+  }
+  const plain = /filename="?([^";]+)"?/i.exec(header);
+  return plain?.[1]?.trim() || fallback;
+}
+
+/**
+ * Authenticated binary download (session cookies). Prefer this over a raw anchor
+ * so API JSON errors are not saved as a file by the browser download attribute.
+ */
+export async function downloadBinary(
+  path: string,
+  options: RequestOptions & { fallbackFilename?: string } = {},
+): Promise<void> {
+  const { fallbackFilename = "download.bin", ...requestOptions } = options;
+  const response = await requestResponse(path, {
+    ...requestOptions,
+    timeoutMs: requestOptions.timeoutMs ?? 300_000,
+  });
+  const type = (response.headers.get("content-type") || "").toLowerCase();
+  if (!response.ok || type.includes("application/json")) {
+    await parse(response); // throws ApiError
+    throw new ApiError("BAD_RESPONSE", "Download failed.", response.status);
+  }
+  const blob = await response.blob();
+  const filename = filenameFromContentDisposition(
+    response.headers.get("content-disposition"),
+    fallbackFilename,
+  );
+  const url = URL.createObjectURL(blob);
+  try {
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 /** Field-level messages from a VALIDATION_ERROR, keyed by field name (last path segment). */

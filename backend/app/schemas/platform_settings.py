@@ -206,6 +206,17 @@ class AiModelsIn(BaseModel):
     embedding: str = Field(min_length=1, max_length=120)
 
 
+class AiWorkforceModelsIn(BaseModel):
+    """Optional per-capability model overrides for the AI workforce gateway."""
+
+    default: str = Field(default="", max_length=120)
+    planning: str = Field(default="", max_length=120)
+    conversation: str = Field(default="", max_length=120)
+    documents: str = Field(default="", max_length=120)
+    classification: str = Field(default="", max_length=120)
+    semantic_qc: str = Field(default="", max_length=120)
+
+
 class JobSourcesIn(BaseModel):
     linkedin: bool = True
     naukri: bool = False
@@ -279,6 +290,12 @@ class OutreachTestIn(BaseModel):
     firecrawl_api_key: str = ""  # empty = use saved key or .env
 
 
+class CaptchaSettingsIn(BaseModel):
+    enabled: bool | None = None
+    provider: Literal["twocaptcha", "capsolver"] | None = None
+    api_key: str = ""  # empty = keep existing
+
+
 class PaymentsIn(BaseModel):
     provider: Literal["null", "razorpay", "stripe"] = "null"
     key_id: str = Field(default="", max_length=64)
@@ -307,13 +324,40 @@ class GstSettingsIn(BaseModel):
     invoice_footer_note: str = Field(default="", max_length=2000)
 
 
+AiProviderId = Literal["openai", "openai_compatible", "gemini"]
+
+
+class AiProviderSlotIn(BaseModel):
+    enabled: bool = False
+    api_key: str = ""  # empty = keep existing
+    base_url: str = Field(default="https://api.openai.com/v1", max_length=512)
+    models: AiModelsIn | None = None
+    workforce_models: AiWorkforceModelsIn | None = None
+
+    @field_validator("api_key")
+    @classmethod
+    def _normalize_key(cls, value: str) -> str:
+        return _strip_pasted_secret(value)
+
+    @field_validator("base_url")
+    @classmethod
+    def _strip_url(cls, value: str) -> str:
+        return (value or "").rstrip("/")
+
+
 class AiIn(BaseModel):
     enabled: bool = False
-    provider: Literal["openai", "openai_compatible", "gemini"] = "openai"
+    # Multi-provider fields (preferred).
+    primary_provider: AiProviderId | None = None
+    failover_order: list[AiProviderId] | None = None
+    providers: dict[str, AiProviderSlotIn] | None = None
+    # Legacy single-provider fields (still accepted; normalized into providers).
+    provider: AiProviderId = "openai"
     base_url: str = Field(default="https://api.openai.com/v1", max_length=512)
     api_key: str = ""  # empty = keep existing
     elevenlabs_api_key: str = ""  # empty = keep existing
     models: AiModelsIn = Field(default_factory=AiModelsIn)
+    workforce_models: AiWorkforceModelsIn = Field(default_factory=AiWorkforceModelsIn)
     features: AiFeaturesIn = Field(default_factory=AiFeaturesIn)
     mock_interview_presenter: MockInterviewPresenterIn | None = None
     mock_interview_voice: MockInterviewVoiceIn | None = None
@@ -323,22 +367,84 @@ class AiIn(BaseModel):
     def _normalize_elevenlabs_key(cls, value: str) -> str:
         return _strip_pasted_secret(value)
 
+    @field_validator("api_key")
+    @classmethod
+    def _normalize_api_key(cls, value: str) -> str:
+        return _strip_pasted_secret(value)
+
     @field_validator("base_url")
     @classmethod
     def _strip_url(cls, value: str) -> str:
-        return value.rstrip("/")
+        return (value or "").rstrip("/")
+
+    @field_validator("failover_order")
+    @classmethod
+    def _dedupe_order(cls, value: list[AiProviderId] | None) -> list[AiProviderId] | None:
+        if value is None:
+            return None
+        seen: list[AiProviderId] = []
+        for item in value:
+            if item not in seen:
+                seen.append(item)
+        return seen
 
     @model_validator(mode="after")
-    def _validate_base_url(self) -> "AiIn":
+    def _validate_and_normalize(self) -> "AiIn":
         from backend.app.core.errors import AppError
         from backend.app.services.ai_url_safety import assert_ai_base_url_safe
 
-        # Gemini chat uses Google's fixed endpoint; still normalize/store base_url for OpenAI paths.
-        if self.provider != "gemini":
+        primary = self.primary_provider or self.provider
+        self.primary_provider = primary
+        order = list(self.failover_order or [])
+        for pid in ("openai", "openai_compatible", "gemini"):
+            if pid not in order:
+                order.append(pid)  # type: ignore[arg-type]
+        if primary in order:
+            order = [primary] + [p for p in order if p != primary]
+        else:
+            order = [primary] + order
+        self.failover_order = order  # type: ignore[assignment]
+
+        slots = dict(self.providers or {})
+        # Legacy payload without providers: enable the single selected provider.
+        if not slots:
+            slots[self.provider] = AiProviderSlotIn(
+                enabled=True,
+                api_key=self.api_key,
+                base_url=self.base_url,
+                models=self.models,
+                workforce_models=self.workforce_models,
+            )
+        # Ensure all known slots exist.
+        for pid in ("openai", "openai_compatible", "gemini"):
+            if pid not in slots:
+                slots[pid] = AiProviderSlotIn(enabled=False)
+
+        for pid, slot in slots.items():
+            if pid not in ("openai", "openai_compatible", "gemini"):
+                raise ValueError(f"Unknown AI provider slot: {pid}")
+            if pid == "gemini":
+                slot.base_url = (slot.base_url or "").rstrip("/")
+                continue
+            if not slot.enabled and not (slot.base_url or "").strip():
+                continue
             try:
-                self.base_url = assert_ai_base_url_safe(self.base_url, provider=self.provider)
+                slot.base_url = assert_ai_base_url_safe(
+                    slot.base_url or "https://api.openai.com/v1",
+                    provider=pid,
+                )
             except AppError as exc:
                 raise ValueError(exc.message) from exc
-        else:
-            self.base_url = (self.base_url or "").rstrip("/")
+
+        # Keep legacy mirrors pointing at primary for older clients/tests.
+        primary_slot = slots[primary]
+        self.provider = primary
+        self.base_url = primary_slot.base_url or self.base_url
+        if primary_slot.models is not None:
+            self.models = primary_slot.models
+        if primary_slot.workforce_models is not None:
+            self.workforce_models = primary_slot.workforce_models
+        if not self.api_key and primary_slot.api_key:
+            self.api_key = primary_slot.api_key
+        self.providers = slots
         return self

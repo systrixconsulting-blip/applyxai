@@ -1,0 +1,29 @@
+{
+  "started_at": "2026-12-08T07:35:34.492271+00:00",
+  "source_db": "applyxainew_test",
+  "restore_db": "applyxainew_restore_cert",
+  "host": "127.0.0.1:5435",
+  "via_docker": true,
+  "thresholds": {
+    "require_alembic_match": true,
+    "require_fk_ok": true,
+    "require_table_count_match": true,
+    "never_overwrite_dev": true
+  },
+  "source_alembic": "0079",
+  "source_table_count": 130,
+  "source_user_count_before_seed": 5,
+  "backup_duration_sec": 0.812,
+  "backup_bytes": 502763,
+  "restore_duration_sec": 4.803,
+  "restore_alembic": "0079",
+  "restore_table_count": 130,
+  "restore_user_count": 5,
+  "orphan_tasks": 0,
+  "ledger_rows": 4,
+  "cover_letter_docs": 2,
+  "alembic_match": true,
+  "table_count_match": true,
+  "passed": true,
+  "finished_at": "2026-12-08T07:35:42.556567+00:00"
+}

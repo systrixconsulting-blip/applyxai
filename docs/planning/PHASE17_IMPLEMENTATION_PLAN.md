@@ -36,7 +36,7 @@ Because no separate "Phase 17" specification exists in `docs/` (all Phase 16.x d
 | `MP-S6` / Phase 14 | Live Authorized Destination Execution & Receipt Reconciliation | Mock destination `mock.applyxai.test` only; real API/OAuth/portal/browser adapters raise `DESTINATION_BLOCKED`; no token refresh or receipt reconciliation; `submitted` has no live writer. |
 | `MP-S6` / `MP-WS-08` | Learning, Courses & Assessments | Mock/live interviews implemented; course catalogue and learning paths `NOT_STARTED`. |
 | `MP-WS-07` / §6.3, §7.5 | Mail Manager (OAuth) & ApplyX Connect | Notifications & WhatsApp outreach exist; candidate recruiter Mail Manager OAuth and ApplyX Connect unified inbox `NOT_STARTED`. |
-| `MP-S7` / `OD-18` | Unified CRM & Employer Contract Billing (`MP-MON-12`) | Institute outreach, partner referrals, and directory exist separately; CRM deduplication/migration (`OD-18`) and institutional contracts open. |
+| `MP-S7` / `OD-18` | CRM unification (`OD-18`); Employer contracts (`MP-MON-12`); Discounts (`MP-MON-03`) | **OD-18 PARTIAL (narrow):** outreach/company/partner silos already exist — remaining = map policy + shared email/WhatsApp opt-out (no new CRM). **MP-MON-12** and **MP-MON-03** are **CLOSED — OUT OF SCOPE** (2026-12-08 owner decisions). |
 | `AUDIT-DEEP-006` | Native Android Application | Zero `android/` or Kotlin source in repo; requires greenfield build or formal product descope. |
 
 ### 2.2 Incomplete implementations

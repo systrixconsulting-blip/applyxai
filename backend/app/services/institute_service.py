@@ -45,6 +45,7 @@ from backend.app.models import (
     Subscription,
     SubscriptionStatus,
     User,
+    UserProfile,
 )
 from backend.app.services import billing_service, gst_service, institute_logo_service
 
@@ -255,6 +256,7 @@ def register(
     partner_id: uuid.UUID | None = None,
     source: str = "direct",
     status: InstituteStatus = InstituteStatus.PENDING,
+    preferred_subdomain: str = "",
 ) -> Institute:
     name = name.strip()
     if not name or len(name) > 190:
@@ -288,7 +290,9 @@ def register(
     # <institute-name>.<PLATFORM_ZONE>. A no-op unless AUTO_INSTITUTE_SUBDOMAIN is on, and it
     # never blocks registration.
     from backend.app.services import institute_subdomain_service
-    institute_subdomain_service.provision(db, institute, actor_id=user.id)
+    institute_subdomain_service.provision(
+        db, institute, actor_id=user.id, preferred_subdomain=preferred_subdomain,
+    )
     return institute
 
 
@@ -1290,10 +1294,30 @@ def assignment_activity_map(db: Session, user_ids: list[uuid.UUID]) -> dict[str,
     return out
 
 
-def list_assignments(db: Session, institute: Institute, params: PageParams, status: AssignmentStatus | None = None) -> dict:
+def list_assignments(
+    db: Session,
+    institute: Institute,
+    params: PageParams,
+    status: AssignmentStatus | None = None,
+    q: str | None = None,
+) -> dict:
     stmt = select(InstituteAssignment).where(InstituteAssignment.institute_id == institute.id)
     if status is not None:
         stmt = stmt.where(InstituteAssignment.status == status)
+    if q and q.strip():
+        term = f"%{q.strip()}%"
+        stmt = (
+            stmt.outerjoin(User, User.id == InstituteAssignment.student_user_id)
+            .outerjoin(UserProfile, UserProfile.user_id == User.id)
+            .where(or_(
+                InstituteAssignment.candidate_email.ilike(term),
+                User.email.ilike(term),
+                User.first_name.ilike(term),
+                User.last_name.ilike(term),
+                (User.first_name + " " + User.last_name).ilike(term),
+                UserProfile.phone.ilike(term),
+            ))
+        )
     stmt = stmt.order_by(InstituteAssignment.created_at.desc())
     rows, total = paginate(db, stmt, params)
     activity = assignment_activity_map(db, [r.student_user_id for r in rows if r.student_user_id])

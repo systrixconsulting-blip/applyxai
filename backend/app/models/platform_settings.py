@@ -3,6 +3,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.app.core.platform_defaults import (
     DEFAULT_AI,
+    DEFAULT_BROWSER,
     DEFAULT_CMS,
     DEFAULT_EMAIL_TEMPLATES,
     DEFAULT_JOB_SOURCES,
@@ -35,4 +36,6 @@ class PlatformSettings(TimestampMixin, Base):
                                               server_default="{}")
     outreach: Mapped[dict] = mapped_column(JSONType, default=lambda: dict(DEFAULT_OUTREACH),
                                            server_default="{}")
+    browser: Mapped[dict] = mapped_column(JSONType, default=lambda: dict(DEFAULT_BROWSER),
+                                          server_default="{}")
     gst: Mapped[dict] = mapped_column(JSONType, default=lambda: dict(DEFAULT_GST), server_default="{}")

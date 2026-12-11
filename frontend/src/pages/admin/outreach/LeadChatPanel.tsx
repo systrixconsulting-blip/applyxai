@@ -9,9 +9,9 @@ export function LeadChatPanel({ leadId, enabled }: { leadId: string; enabled: bo
     <Card className="p-4 sm:p-5 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h2 className="text-base font-semibold text-slate-900">WhatsApp chat</h2>
+          <h2 className="text-base font-semibold text-slate-900">Lead chat</h2>
           <p className="text-sm text-slate-600 mt-1">
-            Institutes reply on WhatsApp after your proposal.
+            Continue by WhatsApp or email after your proposal.
           </p>
         </div>
         <Link

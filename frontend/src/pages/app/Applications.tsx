@@ -25,7 +25,6 @@ import {
   Alert,
   Badge,
   Button,
-  ButtonLink,
   buttonClass,
   Card,
   cx,
@@ -128,16 +127,11 @@ export function ApplicationsPage() {
     <>
       <PageHeader
         title="Applications"
-        description="Track every job your automation touched — applied, skipped, and failed."
+        description="Track every job your applications touched — applied, skipped, and failed."
         actions={
-          <>
-            <ButtonLink to="/app/automation" variant="secondary" className="w-full sm:w-auto">
-              Automation
-            </ButtonLink>
-            <a href={applications.exportUrl(filters)} className={buttonClass("secondary")} download>
-              <Download className="h-4 w-4" aria-hidden /> Export CSV
-            </a>
-          </>
+          <a href={applications.exportUrl(filters)} className={buttonClass("secondary")} download>
+            <Download className="h-4 w-4" aria-hidden /> Export CSV
+          </a>
         }
       />
 

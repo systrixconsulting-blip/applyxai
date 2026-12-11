@@ -4,6 +4,13 @@
 **Extracted:** auto-extract for repository traceability (formatting approximate).
 **Status:** Working master plan — not release authorization.
 
+### Owner scope correction (2026-12-08)
+
+1. **MP-MON-12 Employer Contract Management is CLOSED — OUT OF SCOPE.** No employer contracts, placement success fees billed to employers, employer billing, or recruitment/RPO service agreements. Decision: [`monetization/OD_MP_MON_12_EMPLOYER_CONTRACTS_OUT_OF_SCOPE.md`](./monetization/OD_MP_MON_12_EMPLOYER_CONTRACTS_OUT_OF_SCOPE.md).
+2. **MP-MON-03 Discounts and Promotions is CLOSED — OUT OF SCOPE.** No coupons, promotional campaigns, percentage/fixed discounts, referral discounts, festival offers, or promotional pricing engines. Fixed catalogue pricing remains. Decision: [`monetization/OD_MP_MON_03_DISCOUNTS_PROMOTIONS_OUT_OF_SCOPE.md`](./monetization/OD_MP_MON_03_DISCOUNTS_PROMOTIONS_OUT_OF_SCOPE.md).
+
+Preserve employer/company information, job discovery, portal integration, candidate account creation, job matching, application tracking, AI workforce, GST, checkout/payment infrastructure, financial ledger, partner commissions/payouts, and candidate/institute/partner commercial functionality. VERSION unchanged.
+
 ---
 
 APPLYX AI
@@ -56,15 +63,15 @@ Current delivery position: the monetization catalogue and staff RBAC foundation 
 ## 2. Product vision, objectives and outcomes
 
 ### 2.1 Vision
-Build one integrated operating platform that combines global job intelligence, AI-powered career execution, human career operations, candidate communication, training and assessment, employer talent solutions, and internal revenue operations.
+Build one integrated operating platform that combines global job intelligence, AI-powered career execution, human career operations, candidate communication, training and assessment, and internal revenue operations *(employer talent-contract / RPO billing OUT OF SCOPE — MP-MON-12 CLOSED 2026-12-08)*.
 
 ### 2.2 Strategic objectives
 Give candidates a single trusted view of jobs, companies, applications, communications, interviews, learning and career progress.
 Improve job relevance and application quality through verified intelligence, explainable matching and candidate-approved personalization.
 Reduce operational workload through coordinated AI workers while keeping humans accountable for exceptions and sensitive decisions.
 Provide Super Admins with complete governance over internal users, AI workers, departments, workflows, permissions, quality, usage and costs.
-Operate a scalable internal sales and marketing engine for candidate services, employer talent solutions, institutional relationships and training revenue.
-Create auditable monetization foundations for products, services, subscriptions, contracts, orders, payments, fulfilment, entitlements and financial reporting.
+Operate a scalable internal sales and marketing engine for candidate services, institutional relationships and training revenue *(employer talent-contract revenue OUT OF SCOPE — MP-MON-12 CLOSED 2026-12-08)*.
+Create auditable monetization foundations for products, services, subscriptions, institution/partner contracts, orders, payments, fulfilment, entitlements and financial reporting *(not employer placement contracts)*.
 Protect candidate privacy, ensure data isolation and enforce consent, authorization, audit and retention controls throughout the platform.
 
 ### 2.3 Success outcomes
@@ -94,7 +101,7 @@ AI quality
 task success, human override, correction rate, hallucination/unsupported-claim rate
 AI Governance
 Revenue
-qualified leads, conversion, recurring revenue, service revenue, employer contract revenue
+qualified leads, conversion, recurring revenue, service revenue *(employer contract revenue: OUT OF SCOPE as of 2026-12-08)*
 Revenue Operations
 Financial integrity
 reconciliation completeness, duplicate payments, refund ageing, ledger balance
@@ -131,7 +138,7 @@ Lead generation, enrichment, qualification, CRM, sales pipeline and account mana
 Telecalling, WhatsApp, email and campaign operations through approved integrations.
 Social media, digital marketing, content and creative workflows.
 Customer conversion, onboarding, support, retention and expansion.
-Employer talent solutions, placement success fees, fixed contracts and managed recruitment/RPO operations.
+~~Employer talent solutions, placement success fees, fixed contracts and managed recruitment/RPO operations.~~ **OUT OF SCOPE (2026-12-08 owner decision — MP-MON-12 CLOSED).** Employer/company records for candidate intelligence remain in scope.
 Institutional per-student agreements and training revenue.
 Subscription, billing, order, payment, fulfilment, tax, refund, entitlement and revenue operations.
 Double-entry ledger, settlement, reconciliation and financial reporting as separately gated finance capabilities.
@@ -146,6 +153,8 @@ No AI acceptance of job offers, employment contracts or binding commercial commi
 No AI direct balance edits, arbitrary journal posting, self-approval or uncontrolled payouts.
 No storing card PAN or CVV. Use hosted/tokenized payment provider flows and reviewed PCI scope.
 No unapproved production prices, provider activation, tax assumptions, refund rules, commission policy or legal-entity assumptions.
+No direct employer-contract business: no employer placement success fees, fixed talent contracts, employer billing schedules, or managed recruitment/RPO agreements (MP-MON-12 CLOSED — OUT OF SCOPE, 2026-12-08). Job discovery and employer information for candidates remain in scope.
+No discounts/promotions engine: no coupon codes, promotional campaigns, percentage or fixed-value discounts, referral discounts, festival offers, or promotional pricing engines (MP-MON-03 CLOSED — OUT OF SCOPE, 2026-12-08). Catalogue uses fixed approved prices.
 
 ### 3.3 Existing workspaces to preserve
 The main operating experiences are Super Admin, human Internal Agent and Candidate. Existing Institute and Partner workspaces are compatibility obligations and must be preserved additively. Routes, APIs, permissions, workflows and data used by those workspaces must not be removed or repurposed without an explicit migration plan and approval.
@@ -319,8 +328,8 @@ Orders, subscriptions, invoices, payments and customer billing support
 Partnership &amp; Channel Revenue
 Partner contracts, referrals, attribution and commissions
 16
-Employer Revenue &amp; Talent Solutions
-Employer accounts, talent contracts, placement and RPO services
+Employer Intelligence (records only; commercial contracts OUT OF SCOPE)
+Employer/company records for candidate intelligence *(MP-MON-12 talent contracts / placement / RPO billing: CLOSED — OUT OF SCOPE 2026-12-08)*
 17
 Revenue Accounting &amp; Financial Intelligence
 Ledger, reconciliation, revenue recognition inputs and finance reporting
@@ -443,8 +452,8 @@ Candidates
 Free basic tier + subscriptions + individual services
 Product/SKU catalogue, approved pricing and feature entitlements
 Employers
-Placement success fees + fixed contracts + managed recruitment/RPO
-Internal account management; no employer self-service portal; commercial/legal terms required
+**OUT OF SCOPE (2026-12-08)** — MP-MON-12 CLOSED
+No direct employer-contract / placement-fee / RPO billing model. Employer records for intelligence remain; no employer self-service portal.
 Institutions
 Per-student pricing
 Institution contract, eligible student census and price approval
@@ -458,7 +467,7 @@ Commission basis, attribution, holdback and payout policy remain open
 ### 8.2 Monetization platform capabilities
 Product catalogue, SKU definitions, versioning, lifecycle and segment eligibility.
 Price books, currency, price approval and publication controls.
-Discounts and promotion policy with approval thresholds.
+~~Discounts and promotion policy with approval thresholds.~~ **OUT OF SCOPE (2026-12-08 — MP-MON-03 CLOSED).** Fixed published prices only.
 Server-side entitlements and feature limits.
 Generic orders and order items.
 Checkout sessions and payment provider adapters.
@@ -466,7 +475,7 @@ Payment webhooks and confirmation, idempotency and reconciliation.
 Subscriptions, renewals, invoices and tax snapshots.
 Generic fulfilment jobs and fulfilment events.
 Usage metering and consumption records.
-Employer/institution contracts, statements and billing schedules.
+Institution contracts, statements and billing schedules *(employer contracts: OUT OF SCOPE — MP-MON-12 CLOSED 2026-12-08)*.
 Partner attribution and commission calculation after policy approval.
 Double-entry ledger, settlement, refunds, payout approvals and revenue reporting in a separately gated financial workstream.
 
@@ -617,7 +626,7 @@ Planned capabilities: - Resume and document generation/tailoring with factuality
 Exit criteria: - Full test candidate journey from onboarding to application/interview/offer/placement workflow. - Candidate control and audit trail demonstrable at every sensitive decision. - No fabricated candidate claims or unauthorized submissions.
 Stage 7 - Growth, Sales, Marketing and Revenue Operations
 Purpose: operate an internal, AI-assisted acquisition and retention engine.
-Planned capabilities: - Unified CRM and staged deduplication/mapping of existing lead/company data. - Lead sourcing, profiling, enrichment, scoring and assignment. - Sales pipeline, call tasks, dispositions and follow-up automation. - Consent-aware WhatsApp, email, voice and social workflows. - Campaign planning, content studio, approval workflow and analytics. - Employer talent solutions and institution account management. - Customer support, conversion, renewal, churn prevention and expansion. - Revenue intelligence, attribution and finance-integrated reporting.
+Planned capabilities: - Unified CRM and staged deduplication/mapping of existing lead/company data. - Lead sourcing, profiling, enrichment, scoring and assignment. - Sales pipeline, call tasks, dispositions and follow-up automation. - Consent-aware WhatsApp, email, voice and social workflows. - Campaign planning, content studio, approval workflow and analytics. - Institution account management *(employer talent-contract sales OUT OF SCOPE — MP-MON-12 CLOSED 2026-12-08)*. - Customer support, conversion, renewal, churn prevention and expansion. - Revenue intelligence, attribution and finance-integrated reporting.
 Exit criteria: - Every lead/contact has source, lawful basis or permission status, owner and audit trail. - Opt-outs and contact suppression propagate across channels. - Campaign spend, claims and commercial terms are controlled. - Sales, finance and fulfilment states reconcile.
 Stage 8 - Stabilization, scale and general availability
 Purpose: harden platform reliability, compliance, operational readiness and user experience.
@@ -919,8 +928,8 @@ OD-17
 Transactional outbox for financial events
 OPEN; Engineering architecture decision
 OD-18
-Unified CRM and staged data migration/deduplication
-Unified CRM direction DECIDED; detailed migration policy OPEN
+CRM unification (narrow) — map policy + shared opt-out; no new CRM product
+Direction DECIDED; PARTIAL remainders: survivorship/map policy, optional lead↔company identity map with audit, shared email+WhatsApp suppression (silos already exist)
 OD-19
 AI finance approval thresholds
 OPEN; human approval default for sensitive actions

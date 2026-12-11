@@ -183,6 +183,12 @@ def test_pipeline_retry_idempotency_expiry_and_recovery(db, monkeypatch):
     job_discovery.run_source(db, source, idempotency_key="run-0004", fetcher=lambda url: FEED, now=NOW)
     limited = job_discovery.run_source(db, source, idempotency_key="run-0005", fetcher=lambda url: FEED, now=NOW)
     assert limited.failure_category == "rate_limit"
+    # Admin "Scrape now" bypasses the per-minute rate window.
+    forced = job_discovery.run_source(
+        db, source, idempotency_key="run-0005-force", fetcher=lambda url: FEED, now=NOW, force=True,
+    )
+    assert forced.status == "completed"
+    assert forced.failure_category == ""
     busy = JobDiscoveryRun(source_id=source.id, status="running", idempotency_key="run-busy", started_at=NOW)
     source.run_lease_owner = "run-busy"
     source.run_lease_expires_at = NOW + timedelta(minutes=5)

@@ -34,14 +34,22 @@ export function CandidateCataloguePage() {
 
   if (isLoading) return <Spinner />;
   if (error) return <Alert kind="error">{errorMessage(error)}</Alert>;
-  const items = data ?? [];
+  const items = data?.items ?? [];
+  const catalogueDisabled = data?.enabled === false;
   return (
     <>
       <PageHeader
         title="Services catalogue"
         description="Individual services with approved pricing. Order checkout opens when ENABLE_MONETIZATION_CHECKOUT_V2 is on."
       />
-      {items.length === 0 ? (
+      {catalogueDisabled ? (
+        <EmptyState title="Catalogue disabled">
+          <p className="text-sm text-slate-500">
+            The services catalogue is turned off in platform settings
+            {data?.reason ? ` (${data.reason})` : ""}. Your current plans and billing are unchanged.
+          </p>
+        </EmptyState>
+      ) : items.length === 0 ? (
         <EmptyState title="No services available">
           <p className="text-sm text-slate-500">New catalogue offerings will appear here when published. Your current plans and billing are unchanged.</p>
         </EmptyState>

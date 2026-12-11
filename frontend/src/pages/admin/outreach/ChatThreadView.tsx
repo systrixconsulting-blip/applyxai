@@ -1,14 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Paperclip, RefreshCw, Send, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { TextArea } from "../../../components/form";
 import { useToast } from "../../../components/Toast";
 import { Link } from "react-router-dom";
-import { Alert, Button, Spinner } from "../../../components/ui";
+import { Alert, Button, Spinner, cx } from "../../../components/ui";
 import { formatDateTime } from "../../../lib/format";
 import { errorMessage } from "../../../services/api";
 import { admin } from "../../../services/endpoints";
 import type { OutreachLeadChatMessage } from "../../../types";
+
+type ChatChannel = "whatsapp" | "email";
 
 function ChatBubble({ m }: { m: OutreachLeadChatMessage }) {
   const outbound = m.direction === "outbound";
@@ -23,7 +25,7 @@ function ChatBubble({ m }: { m: OutreachLeadChatMessage }) {
       >
         <p className="whitespace-pre-wrap break-words">{m.body}</p>
         <p className={`mt-1 text-[10px] ${outbound ? "text-brand-100" : "text-slate-400"}`}>
-          {outbound ? "You · outbound" : "Institute · inbound"} ·{" "}
+          {outbound ? "You · outbound" : "Institute · inbound"} · {m.channel} ·{" "}
           {m.created_at ? formatDateTime(m.created_at) : ""}
         </p>
       </div>
@@ -48,31 +50,35 @@ export function ChatThreadView({
 }) {
   const toast = useToast();
   const qc = useQueryClient();
+  const [channel, setChannel] = useState<ChatChannel>("whatsapp");
   const [text, setText] = useState("");
+  const [emailSubject, setEmailSubject] = useState("");
   const [attachment, setAttachment] = useState<File | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const syncSilent = useRef(true);
 
+  const isEmail = channel === "email";
+
   const waStatus = useQuery({
     queryKey: ["admin-outreach-wa"],
     queryFn: () => admin.outreachWhatsappStatus(),
-    enabled: autoSyncWhatsapp === undefined || inboundLive === undefined || Boolean(showBridgeHint),
-    refetchInterval: 8000,
+    enabled: !isEmail && (autoSyncWhatsapp === undefined || inboundLive === undefined || Boolean(showBridgeHint)),
+    refetchInterval: isEmail ? false : 8000,
   });
 
   const waConnected = Boolean(waStatus.data?.status === "connected" && waStatus.data?.ready);
-  const autoSync = autoSyncWhatsapp ?? waConnected;
+  const autoSync = !isEmail && (autoSyncWhatsapp ?? waConnected);
 
   const liveInbound =
-    inboundLive ??
-    Boolean(waConnected && waStatus.data?.inbound_enabled);
+    !isEmail &&
+    (inboundLive ?? Boolean(waConnected && waStatus.data?.inbound_enabled));
 
   const chat = useQuery({
     queryKey: ["admin-outreach-chat", leadId],
     queryFn: () => admin.outreachLeadChat(leadId),
     enabled: Boolean(leadId),
-    refetchInterval: autoSync ? 4000 : liveInbound ? 6000 : 12_000,
+    refetchInterval: isEmail ? false : autoSync ? 4000 : liveInbound ? 6000 : 12_000,
   });
 
   const syncThread = useMutation({
@@ -98,7 +104,7 @@ export function ChatThreadView({
   });
 
   useEffect(() => {
-    if (!leadId || !autoSync) return;
+    if (isEmail || !leadId || !autoSync) return;
     let cancelled = false;
     const runSync = () => {
       if (cancelled || syncThread.isPending) return;
@@ -111,12 +117,19 @@ export function ChatThreadView({
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [leadId, autoSync, syncThread]);
+  }, [leadId, autoSync, isEmail, syncThread]);
 
-  const canSend = Boolean(text.trim() || attachment);
+  const canSend = Boolean(text.trim() || (!isEmail && attachment));
 
   const send = useMutation({
     mutationFn: async () => {
+      if (isEmail) {
+        return admin.outreachLeadChatSend(leadId, {
+          channel: "email",
+          text: text.trim(),
+          subject: emailSubject.trim() || undefined,
+        });
+      }
       if (attachment) {
         const form = new FormData();
         form.append("file", attachment);
@@ -129,7 +142,7 @@ export function ChatThreadView({
       setText("");
       setAttachment(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
-      toast.success("Sent on WhatsApp");
+      toast.success(isEmail ? "Email sent" : "Sent on WhatsApp");
       void qc.invalidateQueries({ queryKey: ["admin-outreach-chat", leadId] });
       void qc.invalidateQueries({ queryKey: ["admin-outreach-chat-threads"] });
       void qc.invalidateQueries({ queryKey: ["admin-outreach-wa"] });
@@ -139,12 +152,15 @@ export function ChatThreadView({
     onError: (err) => toast.error(errorMessage(err)),
   });
 
-  const items = chat.data?.items ?? [];
+  const items = useMemo(
+    () => (chat.data?.items ?? []).filter((m) => (m.channel || "whatsapp") === channel),
+    [chat.data?.items, channel],
+  );
 
   useEffect(() => {
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [items.length, leadId]);
+  }, [items.length, leadId, channel]);
 
   if (chat.isLoading) {
     return <Spinner label="Loading messages…" />;
@@ -165,9 +181,32 @@ export function ChatThreadView({
 
   return (
     <div className={`flex flex-col ${compact ? "h-full min-h-0" : "space-y-4"}`}>
-      {!compact && chat.data?.whatsapp_phone ? (
-        <p className="text-xs text-slate-500">Thread: {chat.data.whatsapp_phone}</p>
-      ) : null}
+      <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5" role="tablist" aria-label="Chat channel">
+          {(["whatsapp", "email"] as const).map((opt) => (
+            <button
+              key={opt}
+              type="button"
+              role="tab"
+              aria-selected={channel === opt}
+              className={cx(
+                "rounded-md px-3 py-1.5 text-sm font-medium capitalize transition-colors",
+                channel === opt ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900",
+              )}
+              onClick={() => {
+                setChannel(opt);
+                setAttachment(null);
+                if (fileInputRef.current) fileInputRef.current.value = "";
+              }}
+            >
+              {opt === "whatsapp" ? "WhatsApp" : "Email"}
+            </button>
+          ))}
+        </div>
+        {!compact && !isEmail && chat.data?.whatsapp_phone ? (
+          <p className="text-xs text-slate-500">Thread: {chat.data.whatsapp_phone}</p>
+        ) : null}
+      </div>
 
       <div
         ref={scrollRef}
@@ -177,59 +216,78 @@ export function ChatThreadView({
             : "max-h-80 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50/50 p-3 space-y-3"
         }
       >
-        {items.length === 0 ? (
+        {isEmail && items.length === 0 ? (
+          <p className="text-sm text-slate-500 text-center py-6">
+            No outbound email chat yet. Inbound email sync is not configured (needs mail host / webhook).
+          </p>
+        ) : items.length === 0 ? (
           <p className="text-sm text-slate-500 text-center py-6">
             No messages yet. Send a proposal first, or wait for an institute reply on WhatsApp.
           </p>
         ) : (
-          items.map((m) => <ChatBubble key={m.id} m={m} />)
+          <>
+            {items.map((m) => (
+              <ChatBubble key={m.id} m={m} />
+            ))}
+            {isEmail ? (
+              <p className="text-xs text-slate-500 text-center pt-2 border-t border-slate-200">
+                Inbound email sync is not configured (needs mail host / webhook)
+              </p>
+            ) : null}
+          </>
         )}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
-        {autoSync ? (
-          <p className="text-xs text-emerald-700">
-            Auto-syncing with WhatsApp — new messages appear here every few seconds.
-            {liveInbound ? " Live inbound forwarding is on." : ""}
-          </p>
-        ) : liveInbound ? (
-          <p className="text-xs text-emerald-700">Live inbox — new WhatsApp replies appear here automatically.</p>
-        ) : showBridgeHint ? (
-          <p className="text-xs text-slate-500">Connect WhatsApp to receive replies in this thread.</p>
-        ) : (
-          <span />
-        )}
-        {!autoSync ? (
-          <Button
-            size="sm"
-            variant="secondary"
-            loading={syncThread.isPending}
-            onClick={() => {
-              syncSilent.current = false;
-              syncThread.mutate();
-            }}
-          >
-            <RefreshCw className="h-3.5 w-3.5 mr-1" aria-hidden />
-            Sync from WhatsApp
-          </Button>
-        ) : (
-          <Button
-            size="sm"
-            variant="secondary"
-            loading={syncThread.isPending || chat.isFetching}
-            onClick={() => {
-              syncSilent.current = false;
-              syncThread.mutate();
-            }}
-            title="Force refresh from WhatsApp now"
-          >
-            <RefreshCw className="h-3.5 w-3.5 mr-1" aria-hidden />
-            Refresh
-          </Button>
-        )}
-      </div>
+      {!isEmail ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
+          {autoSync ? (
+            <p className="text-xs text-emerald-700">
+              Auto-syncing with WhatsApp — new messages appear here every few seconds.
+              {liveInbound ? " Live inbound forwarding is on." : ""}
+            </p>
+          ) : liveInbound ? (
+            <p className="text-xs text-emerald-700">Live inbox — new WhatsApp replies appear here automatically.</p>
+          ) : showBridgeHint ? (
+            <p className="text-xs text-slate-500">Connect WhatsApp to receive replies in this thread.</p>
+          ) : (
+            <span />
+          )}
+          {!autoSync ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={syncThread.isPending}
+              onClick={() => {
+                syncSilent.current = false;
+                syncThread.mutate();
+              }}
+            >
+              <RefreshCw className="h-3.5 w-3.5 mr-1" aria-hidden />
+              Sync from WhatsApp
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={syncThread.isPending || chat.isFetching}
+              onClick={() => {
+                syncSilent.current = false;
+                syncThread.mutate();
+              }}
+              title="Force refresh from WhatsApp now"
+            >
+              <RefreshCw className="h-3.5 w-3.5 mr-1" aria-hidden />
+              Refresh
+            </Button>
+          )}
+        </div>
+      ) : (
+        <Alert kind="info">
+          Outbound email uses the platform mailer. Inbound email sync is not configured (needs mail host / webhook).
+        </Alert>
+      )}
 
-      {!liveInbound && showBridgeHint ? (
+      {!isEmail && !liveInbound && showBridgeHint ? (
         <Alert kind="info">
           To receive replies in this inbox, keep the bridge running and set matching{" "}
           <code className="text-xs">WHATSAPP_BRIDGE_SECRET</code> in <code className="text-xs">.env</code>, then{" "}
@@ -241,47 +299,68 @@ export function ChatThreadView({
       ) : null}
 
       <div className="space-y-2 shrink-0">
-        <input
-          ref={fileInputRef}
-          type="file"
-          className="sr-only"
-          accept=".jpg,.jpeg,.png,.webp,.gif,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.mp4,.apk,image/*,application/pdf"
-          onChange={(e) => setAttachment(e.target.files?.[0] ?? null)}
-        />
-        {attachment ? (
-          <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
-            <Paperclip className="h-4 w-4 shrink-0 text-slate-500" aria-hidden />
-            <span className="truncate flex-1">{attachment.name}</span>
+        {isEmail ? (
+          <label className="block text-sm text-slate-700">
+            <span className="mb-1 block font-medium">Subject (optional)</span>
+            <input
+              type="text"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-200"
+              value={emailSubject}
+              onChange={(e) => setEmailSubject(e.target.value)}
+              placeholder="Defaults to Re: last outreach subject"
+            />
+          </label>
+        ) : (
+          <>
+            <input
+              ref={fileInputRef}
+              type="file"
+              className="sr-only"
+              accept=".jpg,.jpeg,.png,.webp,.gif,.pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.mp4,.apk,image/*,application/pdf"
+              onChange={(e) => setAttachment(e.target.files?.[0] ?? null)}
+            />
+            {attachment ? (
+              <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
+                <Paperclip className="h-4 w-4 shrink-0 text-slate-500" aria-hidden />
+                <span className="truncate flex-1">{attachment.name}</span>
+                <button
+                  type="button"
+                  className="rounded p-1 text-slate-500 hover:bg-slate-200 hover:text-slate-800"
+                  aria-label="Remove attachment"
+                  onClick={() => {
+                    setAttachment(null);
+                    if (fileInputRef.current) fileInputRef.current.value = "";
+                  }}
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            ) : null}
+          </>
+        )}
+        <div className="flex gap-2 items-end">
+          {!isEmail ? (
             <button
               type="button"
-              className="rounded p-1 text-slate-500 hover:bg-slate-200 hover:text-slate-800"
-              aria-label="Remove attachment"
-              onClick={() => {
-                setAttachment(null);
-                if (fileInputRef.current) fileInputRef.current.value = "";
-              }}
+              className="shrink-0 rounded-lg border border-slate-300 bg-white p-2.5 text-slate-600 hover:bg-slate-50"
+              aria-label="Attach file"
+              title="Attach image, PDF, or document (max 16 MB)"
+              onClick={() => fileInputRef.current?.click()}
             >
-              <X className="h-4 w-4" />
+              <Paperclip className="h-4 w-4" aria-hidden />
             </button>
-          </div>
-        ) : null}
-        <div className="flex gap-2 items-end">
-          <button
-            type="button"
-            className="shrink-0 rounded-lg border border-slate-300 bg-white p-2.5 text-slate-600 hover:bg-slate-50"
-            aria-label="Attach file"
-            title="Attach image, PDF, or document (max 16 MB)"
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <Paperclip className="h-4 w-4" aria-hidden />
-          </button>
+          ) : null}
           <div className="flex-1 min-w-0">
             <TextArea
-              label="Reply"
+              label={isEmail ? "Email body" : "Reply"}
               rows={compact ? 2 : 3}
               value={text}
               onChange={setText}
-              placeholder="Type your reply… (optional caption when sending a file)"
+              placeholder={
+                isEmail
+                  ? "Write your follow-up email…"
+                  : "Type your reply… (optional caption when sending a file)"
+              }
             />
           </div>
         </div>
@@ -294,7 +373,7 @@ export function ChatThreadView({
           onClick={() => send.mutate()}
         >
           <Send className="h-4 w-4 mr-1" aria-hidden />
-          Send on WhatsApp
+          {isEmail ? "Send email" : "Send on WhatsApp"}
         </Button>
       </div>
     </div>

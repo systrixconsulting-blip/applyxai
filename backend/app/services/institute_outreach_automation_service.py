@@ -22,7 +22,7 @@ from backend.app.services.email_service import get_email_sender
 
 logger = logging.getLogger("applyxai.outreach.automation")
 
-_SKIP_STATUSES = frozenset({"sent", "converted", "skipped_incomplete"})
+_SKIP_STATUSES = frozenset({"sent", "converted", "skipped_incomplete", "suppressed"})
 
 
 def _now() -> datetime:
@@ -133,6 +133,8 @@ def _try_send(db: Session) -> str | None:
     mailer = get_email_sender(db)
     for lead in leads:
         if lead.status in _SKIP_STATUSES:
+            continue
+        if institute_outreach_service.lead_is_on_hold(lead, now=now):
             continue
         email_draft = next((m for m in (lead.messages or []) if m.channel == "email" and m.status == "draft"), None)
         wa_draft = next((m for m in (lead.messages or []) if m.channel == "whatsapp" and m.status == "draft"), None)

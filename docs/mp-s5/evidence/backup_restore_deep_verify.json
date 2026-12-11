@@ -1,0 +1,34 @@
+{
+  "started_at": "2026-12-08T11:00:36.862090+00:00",
+  "database": "applyxainew_restore_cert",
+  "checks": {
+    "alembic": "0079",
+    "users": 5,
+    "service_configs": 2,
+    "workflows": 1,
+    "tasks": 10,
+    "approvals": 2,
+    "ledger": 4,
+    "resumes": 1,
+    "cover_letters": 2,
+    "feedback": 0,
+    "audit": 48,
+    "modes": [
+      {
+        "operating_mode": "STANDARD",
+        "n": 1
+      },
+      {
+        "operating_mode": "WORKFORCE",
+        "n": 1
+      }
+    ],
+    "orphan_tasks": 0,
+    "app_health_status": 200,
+    "app_health_ok": true,
+    "recover_expired_leases": 0
+  },
+  "meaningful_synthetic_records": true,
+  "passed": true,
+  "finished_at": "2026-12-08T11:00:41.891508+00:00"
+}

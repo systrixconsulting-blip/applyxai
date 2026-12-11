@@ -90,7 +90,41 @@ class MapDnsLookup:
         return list(self.records.get(hostname, []))
 
 
+class SystemDnsLookup:
+    """Live A / AAAA / CNAME lookup via the OS resolver (dnspython). Does not follow CNAME."""
+
+    def lookup(self, hostname: str) -> list[DnsRecord]:
+        try:
+            import dns.resolver
+        except ImportError as exc:
+            raise AppError(
+                "DNS_PROVIDER_NOT_CONFIGURED",
+                "dnspython is not installed. No live DNS query was sent.",
+                503,
+            ) from exc
+        name = normalized_hostname(hostname)
+        found: list[DnsRecord] = []
+        for rtype in ("CNAME", "A", "AAAA"):
+            try:
+                answers = dns.resolver.resolve(name, rtype)
+            except Exception:
+                continue
+            for rdata in answers:
+                value = str(rdata).rstrip(".")
+                found.append(DnsRecord(rtype, value))
+            # If a CNAME exists, stop — diagnose treats CNAME alone as routing.
+            if rtype == "CNAME" and found:
+                break
+        return found
+
+
 def get_dns_lookup() -> DnsLookup:
+    """Live system DNS when an edge address is configured; otherwise fail closed."""
+    from backend.app.core.config import get_settings
+
+    settings = get_settings()
+    if settings.edge_addresses:
+        return SystemDnsLookup()
     return UnconfiguredDnsLookup()
 
 

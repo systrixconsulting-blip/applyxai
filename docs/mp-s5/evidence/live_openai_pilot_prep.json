@@ -1,0 +1,44 @@
+{
+  "pilot_candidate_email": "mp5.live.pilot@example.test",
+  "candidate_user_id": "509c0c0c-10a2-40bf-8b63-4a4159c087f2",
+  "operating_mode": "WORKFORCE",
+  "enabled_workers": [
+    "career_manager",
+    "career_analyst",
+    "profile_analyst",
+    "job_discovery",
+    "job_matching",
+    "account_creation",
+    "resume_specialist",
+    "cover_letter_specialist",
+    "application_manager",
+    "mail_manager",
+    "quality_control"
+  ],
+  "worker_count": 11,
+  "candidate_budget_usd_monthly": 0.0,
+  "consent_state": "granted",
+  "provider_snapshot": {
+    "execution_mode": "MOCK",
+    "live_flag": false,
+    "global_budget_usd_monthly": 0.0,
+    "workforce_compatible": true,
+    "platform_provider": "openai",
+    "platform_ai_configured": true
+  },
+  "external_actions": {
+    "portal_creation": false,
+    "outbound_email": false,
+    "allow_live_external_actions": false,
+    "schedules": false
+  },
+  "proposed_owner_authorization": {
+    "ENABLE_AI_WORKFORCE": true,
+    "AI_WORKFORCE_LIVE_PROVIDER_ENABLED": true,
+    "AI_WORKFORCE_BUDGET_USD_MONTHLY": 5.0,
+    "candidate_budget_usd_monthly": 5.0,
+    "note": "PROPOSED ONLY \u2014 not applied by this script. Explicit owner approval required before spend."
+  },
+  "billable_requests_executed": false,
+  "status": "PILOT_PREP_READY_AWAITING_OWNER_BUDGET_AUTH"
+}

@@ -678,12 +678,23 @@ def agent_review(db: Session, staff: User, candidate_id: uuid.UUID, *, decision:
     else:
         raise AppError("INVALID_DECISION", "Decision is not recognized.", 422)
     db.commit()
-    if decision == "verify" and background is not None and settings.BRIEF_AUTO_SEARCH_ON_VERIFY:
-        # Nothing for the agent to remember: the first search starts as soon as the brief is verified.
+    if decision == "verify":
+        # Durable server career workflow (search → match → apply). Desktop apply is not used.
         try:
-            approve_and_run(db, staff, candidate_id, background=background)
-        except AppError as exc:
-            logger.info("auto search after verify skipped: %s", exc.message)
+            from backend.app.services import career_automation_service
+
+            career_automation_service.start_from_brief_verify(
+                db, brief=brief, staff=staff, background=background,
+            )
+            db.commit()
+        except Exception:  # noqa: BLE001
+            logger.exception("career workflow start after verify failed")
+            db.rollback()
+        if background is not None and settings.BRIEF_AUTO_SEARCH_ON_VERIFY:
+            try:
+                approve_and_run(db, staff, candidate_id, background=background)
+            except AppError as exc:
+                logger.info("auto search after verify skipped: %s", exc.message)
     return agent_overview(db, staff, candidate_id)
 
 

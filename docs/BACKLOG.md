@@ -44,8 +44,8 @@ Execute by **MP-ID** priority from traceability (Product/Sponsor to rank).
 | Theme | Example MP-IDs | Status |
 |-------|----------------|--------|
 | CRM / outreach hardening | MP-WS-09, MP-S7 | PARTIAL — extend tests |
-| Job intelligence | MP-WS-04, §7.2 | PARTIAL |
-| AI workforce foundation | MP-S5, MP-CH-06 | NOT_STARTED |
+| Job intelligence | MP-WS-04, §7.2 | **PARTIAL → 1.3.0** — tiered interval discovery + Telegram channel JobSources (flags OFF); see [`planning/V1_3_0_TELEGRAM_INTERVAL_DISCOVERY.md`](./planning/V1_3_0_TELEGRAM_INTERVAL_DISCOVERY.md) |
+| AI workforce foundation | MP-S5, MP-CH-06 | **PARTIAL** — MVP mock + gated LIVE provider JSON; account/application/mail still FUNCTIONAL_MOCK |
 | ApplyX Connect | §7.5 | **MVP code** (2026-12-06) — `ENABLE_APPLYX_CONNECT` default OFF; `/api/connect/*` |
 | Staff admin UI | MP-PORT-05 | **Done** (grant/list/revoke + confirms) |
 
@@ -67,9 +67,10 @@ Design: [`monetization/PHASE_2_PRE_IMPLEMENTATION_DESIGN.md`](./monetization/PHA
 
 | ID | Scope | Status |
 |----|-------|--------|
-| W4-01 | Ledger, refunds, payouts (MP-S3) | **PARTIAL** — ledger MVP `/api/admin/finance/ledger`; refunds earlier; payouts TBD |
-| W4-02 | OD-18 CRM migration | NOT_STARTED |
-| W4-03 | Employer contracts (MP-MON-12) | NOT_STARTED |
+| W4-01 | Ledger, refunds, payouts (MP-S3) | **PARTIAL** — ledger MVP + auto-post capture/refund; RazorpayX auto-payouts TBD (needs API keys) |
+| W4-02 | OD-18 CRM unification | **PARTIAL (narrow)** — shared email+WhatsApp suppression **DONE**; staged lead↔company map scaffold **DONE** (propose/confirm/rollback, no blind merge). Owner survivorship field policy text still open. |
+| W4-03 | Employer contracts (MP-MON-12) | **CLOSED — OUT OF SCOPE** (2026-12-08 owner decision — no direct employer-contract business model; see [`monetization/OD_MP_MON_12_EMPLOYER_CONTRACTS_OUT_OF_SCOPE.md`](./monetization/OD_MP_MON_12_EMPLOYER_CONTRACTS_OUT_OF_SCOPE.md)) |
+| W4-04 | Discounts / promotions (MP-MON-03) | **CLOSED — OUT OF SCOPE** (2026-12-08 owner decision — no coupons/promo engines; fixed catalogue pricing; see [`monetization/OD_MP_MON_03_DISCOUNTS_PROMOTIONS_OUT_OF_SCOPE.md`](./monetization/OD_MP_MON_03_DISCOUNTS_PROMOTIONS_OUT_OF_SCOPE.md)) |
 
 Separate business GO per master plan §11.
 
@@ -104,13 +105,13 @@ Source: Cursor plan `full_product_gap_audit`. Alembic head is now **0067**; back
 | Institute: billing (payments + GST invoices) | **Done** | `/institute/payments`, `/institute/invoices`, `/institute/billing` page |
 | Institute: suspend email | **Done** | Suspend now sends a "paused" mail, not the "released" mail |
 | Partner: error states, KYC/commission/payout notifications | **Done** | Pages show the error; `partner_service` notifies on KYC verified/rejected, commission approved, payout approved/paid/rejected |
-| Still open | Pending | Partner dashboard `recent_*` blocks; institute student search is page-local; Vitest for Vault/Onboarding/Settings; live PG migration matrix (W0-05) |
+| Still open | Pending | Forms A–F sign-off; Form F checkout enable; live external actions hardening; inbound email IMAP; OD-18 narrow items (map policy / shared opt-out); live PG migration matrix (W0-05). *(MP-MON-12 + MP-MON-03: CLOSED — OUT OF SCOPE. Candidate nav/Vault Vitest/partner marketing honesty/workforce MOCK UX closed 2026-12-08.)* |
 
 ### Institute outreach removed (2026-12-05)
 
 Campus-side Outreach (`/institute/outreach`, `/api/institute/outreach/*`) was removed on purpose: the institute panel has no outreach functions. Outreach is now an admin-only tool. The `owner_institute_id` columns on `institute_scrape_jobs` and `institute_leads` are kept (no migration, data intact) but nothing reads or sets them.
 
-Admin Outreach items not built (decision pending): email chat channel (WhatsApp only), scrape-job cancel, lead delete, lead/send-history CSV export, per-lead schedule UI and configurable send intervals, confirmation on Send and Convert, reply/conversion analytics.
+Admin Outreach (2026-12-08): email **outbound** chat channel + per-lead hold schedule are built; inbound email IMAP sync still needs a mail host. Scrape cancel / lead delete / CSV / confirms / intervals already done earlier.
 
 
 ### Admin gaps completion (2026-12-05)
@@ -123,4 +124,9 @@ Buildable Admin gaps from the completion plan are **Done**:
 - Monitors: paginated preparation recent rows and execution request table
 - Staff admin UI is complete in code (stale API-only notes are historical)
 
-Still deferred: inbound email chat, Form F orders admin, finance ledger, ATS adapters, per-lead schedule, platform-account CRUD.
+Still deferred (external API or human only): inbound email IMAP, Form F checkout enable, live AI credits, live external apply/signup flags, Forms A–F, W0-05 Docker PG host, RazorpayX auto-payouts, ACME live certs. OD-18 remains **narrow PARTIAL** (mapping policy + shared opt-out — not a new CRM).
+
+**Scope correction (2026-12-08):**  
+- **MP-MON-12** Employer Contract Management — **CLOSED — OUT OF SCOPE**.  
+- **MP-MON-03** Discounts / Promotions — **CLOSED — OUT OF SCOPE** (no coupons, promo campaigns, discount engines).  
+Fixed catalogue pricing, GST, checkout, ledger, partner commissions, AI workforce, job discovery/applications, and candidate/institute/partner commerce remain in scope.

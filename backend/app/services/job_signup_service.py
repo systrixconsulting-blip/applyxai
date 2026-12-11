@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import secrets
 import string
 import uuid
@@ -9,6 +10,8 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger("applyxai.job_signup")
 
 from backend.app.core.errors import AppError
 from backend.app.models import JobSiteSignupJob, User, UserProfile
@@ -119,11 +122,30 @@ def _alert_agent(db: Session, job: JobSiteSignupJob, *, title: str, body: str) -
         )
 
 
+def _ledger_for_signup(db: Session, job: JobSiteSignupJob):
+    from backend.app.services import ai_workforce_ledger as ledger
+
+    return ledger.find_active(
+        db,
+        candidate_user_id=job.candidate_user_id,
+        action_kind="portal_registration",
+        resource_key=job.site_key,
+    )
+
+
 def _fail(db: Session, job: JobSiteSignupJob, *, status: str, step: str, error: str, save_untested: bool = False) -> JobSiteSignupJob:
+    from backend.app.services import ai_workforce_ledger as ledger
+
     job.status = status
     job.step = step
     job.error_summary = (error or "")[:500]
     job.finished_at = _now()
+    claim = _ledger_for_signup(db, job)
+    if claim is not None and claim.status == "claimed":
+        if status in {"failed", "needs_agent"} and "uncertain" in (error or "").lower():
+            ledger.mark_needs_reconcile(db, claim, fencing_token=claim.fencing_token, reason=error[:300])
+        else:
+            ledger.cancel(db, claim, fencing_token=claim.fencing_token, reason=f"signup_{status}:{step}")
     if save_untested and job.username and job.password_ciphertext:
         try:
             password = decrypt_secret(job.password_ciphertext)
@@ -153,6 +175,11 @@ def _fail(db: Session, job: JobSiteSignupJob, *, status: str, step: str, error: 
 
 
 def _succeed(db: Session, job: JobSiteSignupJob, *, password: str) -> JobSiteSignupJob:
+    from backend.app.services import ai_workforce_ledger as ledger
+
+    claim = _ledger_for_signup(db, job)
+    if claim is not None and claim.status == "claimed":
+        ledger.complete(db, claim, fencing_token=claim.fencing_token, evidence={"signup_job_id": str(job.id), "status": "succeeded"})
     job_login_service._save(
         db,
         job.candidate_user_id,
@@ -181,6 +208,14 @@ def _succeed(db: Session, job: JobSiteSignupJob, *, password: str) -> JobSiteSig
     job.finished_at = _now()
     _wipe_temp_secret(job)
     db.commit()
+    # After vault is populated, fill the board account from Master Profile.
+    try:
+        from backend.app.services import job_site_profile_fill_service
+
+        job_site_profile_fill_service.enqueue_fill(db, job.candidate_user_id, job.site_key)
+        db.commit()
+    except Exception:  # noqa: BLE001
+        logger.exception("post-signup profile fill enqueue failed for %s", job.site_key)
     return job
 
 
@@ -252,6 +287,20 @@ def enqueue(
     if not email:
         raise AppError("VALIDATION_ERROR", "Candidate needs an email (dedicated Gmail preferred).", 422)
 
+    # Shared ledger: STANDARD signup cannot race workforce portal registration for the same site.
+    from backend.app.services import ai_workforce_ledger as ledger
+
+    claim = ledger.claim(
+        db,
+        candidate_user_id=candidate_id,
+        action_kind="portal_registration",
+        resource_key=key,
+        idempotency_key=f"standard-signup:{candidate_id}:{key}",
+        owner_system="STANDARD",
+        owner_ref=f"staff:{agent.id}",
+        evidence={"site_key": key, "path": "job_signup_service.enqueue"},
+    )
+
     password = generate_strong_password()
     job = JobSiteSignupJob(
         candidate_user_id=candidate_id,
@@ -264,6 +313,11 @@ def enqueue(
         expires_at=_now() + timedelta(minutes=OTP_TTL_MINUTES),
     )
     db.add(job)
+    db.flush()
+    detail = dict(claim.evidence_json or {})
+    detail["signup_job_id"] = str(job.id)
+    claim.evidence_json = detail
+    claim.owner_ref = str(job.id)[:255]
     db.commit()
     db.refresh(job)
     return job_out(run_job(db, job.id), site_name=_site_name(db, key))
@@ -328,6 +382,32 @@ def run_job(db: Session, job_id: uuid.UUID) -> JobSiteSignupJob:
         )
 
     if result.outcome == "captcha":
+        # One optional solver attempt (admin 2Captcha/CapSolver); otherwise honest agent handoff.
+        try:
+            from backend.app.services import captcha_solver_service
+
+            site_key = ""
+            page_url = ""
+            if isinstance(result.detail, str) and "sitekey=" in result.detail.lower():
+                # Playbooks may append sitekey=...; otherwise solver cannot run.
+                for part in result.detail.split():
+                    if part.lower().startswith("sitekey="):
+                        site_key = part.split("=", 1)[-1].strip()
+            playbook = job_signup_playbooks.playbook_for(job.site_key)
+            page_url = (playbook.signup_url if playbook else "") or ""
+            token = captcha_solver_service.try_solve_recaptcha_v2(
+                db, site_key=site_key, page_url=page_url,
+            ) if site_key and page_url else None
+            if token:
+                job.error_summary = "Captcha solver returned a token; agent should retry submit."[:500]
+                # Token is not persisted (security). Signal retry via needs_agent with hint.
+                return _fail(
+                    db, job, status="needs_agent", step="captcha_solver_token",
+                    error="Captcha token obtained — Internal Agent should resume signup in the browser session.",
+                    save_untested=True,
+                )
+        except Exception:  # noqa: BLE001
+            pass
         return _fail(db, job, status="needs_agent", step="captcha", error=result.detail or "Captcha blocked signup.")
 
     return _fail(

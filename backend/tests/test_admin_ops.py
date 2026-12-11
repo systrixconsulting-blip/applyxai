@@ -29,6 +29,8 @@ def _payment(db, alice, **kw):
 
 
 def test_refund_goes_through_the_provider_and_is_audited(app, admin, alice, db):
+    from backend.app.models.finance_ledger import FinanceLedgerEntry
+
     provider = FakeProvider()
     app.dependency_overrides[get_payment_provider] = lambda: provider
     pay = _payment(db, alice)
@@ -43,6 +45,14 @@ def test_refund_goes_through_the_provider_and_is_audited(app, admin, alice, db):
     assert db.scalar(select(Notification).where(Notification.user_id == alice.user.id, Notification.title == "A refund was issued"))
     overview = data(get(admin, "/analytics"))
     assert sum(overview["revenue_30d_cents"].values()) == 0  # refunded money is not revenue
+    ledger = db.scalars(
+        select(FinanceLedgerEntry).where(FinanceLedgerEntry.source_type == "refund", FinanceLedgerEntry.source_id == str(pay.id))
+        .order_by(FinanceLedgerEntry.posted_at)
+    ).all()
+    assert len(ledger) == 2
+    assert ledger[0].debit_account == "revenue" and ledger[0].credit_account == "cash"
+    assert ledger[0].amount_cents == 10000
+    assert ledger[1].amount_cents == 39900
 
 
 def test_refund_can_be_recorded_when_the_provider_cannot_do_it(admin, alice, db):

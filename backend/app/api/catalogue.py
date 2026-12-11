@@ -20,10 +20,11 @@ def list_published_products(
     db: Session = Depends(get_db),
 ):
     if not settings.ENABLE_MONETIZATION_CATALOGUE:
-        return ok({"items": []})
+        return ok({"items": [], "enabled": False, "reason": "monetization_catalogue_disabled"})
     items = catalogue_service.list_candidate_catalogue(db)
     return ok({
         "items": [CandidateCatalogueItemOut.model_validate(i).model_dump(mode="json") for i in items],
+        "enabled": True,
     })
 
 

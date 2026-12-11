@@ -1,0 +1,161 @@
+start=2026-12-08T13:41:34.6210373+05:30
+python.exe : INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+At line:19 char:10
++ $log += (& .\venv\Scripts\python.exe -m alembic -c backend/alembic.in ...
++          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (INFO  [alembic....PostgresqlImpl.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+
+python.exe : INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+At line:20 char:10
++ $log += (& .\venv\Scripts\python.exe -m alembic -c backend/alembic.in ...
++          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (INFO  [alembic....PostgresqlImpl.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+ERROR [alembic.util.messaging] Destination 0078 is not a valid downgrade target from current head(s)
+FAILED: Destination 0078 is not a valid downgrade target from current head(s)
+
+python.exe : INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+At line:21 char:10
++ $log += (& .\venv\Scripts\python.exe -m alembic -c backend/alembic.in ...
++          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (INFO  [alembic....PostgresqlImpl.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001, initial schema
+INFO  [alembic.runtime.migration] Running upgrade 0001 -> 0002, auth tokens
+INFO  [alembic.runtime.migration] Running upgrade 0002 -> 0003, application preferences
+INFO  [alembic.runtime.migration] Running upgrade 0003 -> 0004, notifications
+INFO  [alembic.runtime.migration] Running upgrade 0004 -> 0005, automation logs
+INFO  [alembic.runtime.migration] Running upgrade 0005 -> 0006, agent devices and run control
+INFO  [alembic.runtime.migration] Running upgrade 0006 -> 0007, payments and billing events
+INFO  [alembic.runtime.migration] Running upgrade 0007 -> 0008, admin audit log
+INFO  [alembic.runtime.migration] Running upgrade 0008 -> 0009, platform settings
+INFO  [alembic.runtime.migration] Running upgrade 0009 -> 0010, platform ai settings
+INFO  [alembic.runtime.migration] Running upgrade 0010 -> 0011, application qa columns
+INFO  [alembic.runtime.migration] Running upgrade 0011 -> 0012, Resume master skills and AI metadata.
+INFO  [alembic.runtime.migration] Running upgrade 0012 -> 0013, Platform Razorpay / payment settings.
+INFO  [alembic.runtime.migration] Running upgrade 0013 -> 0014, Preferred resume template on user profile.
+INFO  [alembic.runtime.migration] Running upgrade 0014 -> 0015, Link generated resumes to applications.
+INFO  [alembic.runtime.migration] Running upgrade 0015 -> 0016, Browser-assisted one-click agent connect sessions.
+INFO  [alembic.runtime.migration] Running upgrade 0016 -> 0017, Questions seen during LinkedIn Easy Apply, pending 
+user answers.
+INFO  [alembic.runtime.migration] Running upgrade 0017 -> 0018, Education and work history on user profile.
+INFO  [alembic.runtime.migration] Running upgrade 0018 -> 0019, Institute and partner workspaces, seats, and 
+commissions.
+INFO  [alembic.runtime.migration] Running upgrade 0019 -> 0020, Partner commission mode: percent, flat payment, flat 
+seat, flat candidate.
+INFO  [alembic.runtime.migration] Running upgrade 0020 -> 0021, email templates and user notification email preferences
+INFO  [alembic.runtime.migration] Running upgrade 0021 -> 0022, merge new notification and email template defaults 
+into platform_settings
+INFO  [alembic.runtime.migration] Running upgrade 0022 -> 0023, Deactivate internal unlimited plan; fix placeholder 
+support email in CMS.
+INFO  [alembic.runtime.migration] Running upgrade 0023 -> 0024, Store contacts a job posting publishes (name, email, 
+phone).
+INFO  [alembic.runtime.migration] Running upgrade 0024 -> 0025, Mock interview sessions and messages.
+INFO  [alembic.runtime.migration] Running upgrade 0025 -> 0026, Mock interview feedback jobs, turn idempotency, TTS 
+cache on messages.
+INFO  [alembic.runtime.migration] Running upgrade 0026 -> 0027, User TOTP two-factor authentication columns.
+INFO  [alembic.runtime.migration] Running upgrade 0027 -> 0028, Live interview pricing, support chat, tokens, and 
+sessions.
+INFO  [alembic.runtime.migration] Running upgrade 0028 -> 0029, Monthly count of resumes created, for the per-plan 
+resume limit.
+INFO  [alembic.runtime.migration] Running upgrade 0029 -> 0030, Job sources and switch count on each automation run.
+INFO  [alembic.runtime.migration] Running upgrade 0030 -> 0031, Admin activation flags for LinkedIn and Naukri.
+INFO  [alembic.runtime.migration] Running upgrade 0031 -> 0032, Master profile extended data and photo storage key.
+INFO  [alembic.runtime.migration] Running upgrade 0032 -> 0033, Automation run kind (job apply vs LinkedIn profile 
+sync).
+INFO  [alembic.runtime.migration] Running upgrade 0033 -> 0034, Institute outreach: scrape jobs, leads, proposals, 
+WhatsApp session.
+INFO  [alembic.runtime.migration] Running upgrade 0034 -> 0035, Platform settings: outreach (Firecrawl API key).
+INFO  [alembic.runtime.migration] Running upgrade 0035 -> 0036, Lead WhatsApp chat thread (inbound/outbound after 
+proposal).
+INFO  [alembic.runtime.migration] Running upgrade 0036 -> 0037, Platform GST settings JSON and tax_invoices table.
+INFO  [alembic.runtime.migration] Running upgrade 0037 -> 0038, Company directory profiles for admin HR contact 
+enrichment.
+INFO  [alembic.runtime.migration] Running upgrade 0038 -> 0039, Outreach scrape job metrics (stats JSON, 
+leads_updated).
+INFO  [alembic.runtime.migration] Running upgrade 0039 -> 0040, Candidate referrals, payout transfer ids, 
+institute-owned outreach, Naukri default on.
+INFO  [alembic.runtime.migration] Running upgrade 0040 -> 0041, Monetization catalogue, pricing, entitlements and 
+staff membership foundation.
+INFO  [alembic.runtime.migration] Running upgrade 0041 -> 0042, Institute domain registry, challenges, history, 
+certificates, and audit institute id.
+INFO  [alembic.runtime.migration] Running upgrade 0042 -> 0043, Central browser execution queue.
+INFO  [alembic.runtime.migration] Running upgrade 0043 -> 0044, Job discovery sources, runs, and catalogue fields.
+INFO  [alembic.runtime.migration] Running upgrade 0044 -> 0045, Discovery approval, leases, dedupe keys, and field 
+history.
+INFO  [alembic.runtime.migration] Running upgrade 0045 -> 0046, Application preparation workflow.
+INFO  [alembic.runtime.migration] Running upgrade 0046 -> 0047, Current approval uniqueness for one preparation 
+version and role.
+INFO  [alembic.runtime.migration] Running upgrade 0047 -> 0048, Application execution authorization and mock execution 
+records.
+INFO  [alembic.runtime.migration] Running upgrade 0048 -> 0049, Playwright worker lease columns. No new queue table.
+INFO  [alembic.runtime.migration] Running upgrade 0049 -> 0050, Extend the execution status check and the 
+one-active-request index.
+INFO  [alembic.runtime.migration] Running upgrade 0050 -> 0051, Record actor type and worker name on execution events.
+INFO  [alembic.runtime.migration] Running upgrade 0051 -> 0052, Destination permission, review history, and scoped 
+credentials.
+INFO  [alembic.runtime.migration] Running upgrade 0052 -> 0053, Candidate details the institute records when it adds a 
+student.
+INFO  [alembic.runtime.migration] Running upgrade 0053 -> 0054, Job briefs (exact job requirement posting) and 
+agent-run job searches.
+INFO  [alembic.runtime.migration] Running upgrade 0054 -> 0055, Candidate job-site logins (encrypted passwords).
+INFO  [alembic.runtime.migration] Running upgrade 0055 -> 0056, Global portals, company trust, account tasks, mail 
+log, admin platform accounts.
+INFO  [alembic.runtime.migration] Running upgrade 0056 -> 0057, Allow two_factor auth tokens (TokenPurpose.TWO_FACTOR).
+INFO  [alembic.runtime.migration] Running upgrade 0057 -> 0058, Job search run stats: jobs searched, companies found 
+and a per-source breakdown.
+INFO  [alembic.runtime.migration] Running upgrade 0058 -> 0059, Candidate interviews and offers tracked by internal 
+agents.
+INFO  [alembic.runtime.migration] Running upgrade 0059 -> 0060, Job description capture: where the JD came from and 
+when it was read from the job link.
+INFO  [alembic.runtime.migration] Running upgrade 0060 -> 0061, Job site logins: who added them and whether a test 
+sign-in connected.
+INFO  [alembic.runtime.migration] Running upgrade 0061 -> 0062, Job verification: strict genuine / doubt / scam 
+verdict per job posting.
+INFO  [alembic.runtime.migration] Running upgrade 0062 -> 0063, Keep the text of mail-apply messages so the candidate 
+mailbox can show what was sent.
+INFO  [alembic.runtime.migration] Running upgrade 0063 -> 0064, AI company review: one review per employer, and the AI 
+part of each job verdict.
+INFO  [alembic.runtime.migration] Running upgrade 0064 -> 0065, Jobs an agent removed from a candidate's list because 
+they do not fit what the candidate asked for.
+INFO  [alembic.runtime.migration] Running upgrade 0065 -> 0066, Company website, location, industry and about on the 
+directory profile.
+INFO  [alembic.runtime.migration] Running upgrade 0066 -> 0067, Refunds recorded on a payment: amount refunded and 
+when.
+INFO  [alembic.runtime.migration] Running upgrade 0067 -> 0068, Seed boards.greenhouse.io as an authorized_browser 
+destination (pending approval).
+INFO  [alembic.runtime.migration] Running upgrade 0068 -> 0069, Institute student advance checkout orders.
+INFO  [alembic.runtime.migration] Running upgrade 0069 -> 0070, Company directory logo_url for employer marks.
+INFO  [alembic.runtime.migration] Running upgrade 0070 -> 0071, Job site auto-signup jobs.
+INFO  [alembic.runtime.migration] Running upgrade 0071 -> 0072, Orders (checkout v2), finance ledger, Connect MVP, 
+Lever/Ashby destinations.
+INFO  [alembic.runtime.migration] Running upgrade 0072 -> 0073, Job and candidate embedding cache for learned-1 ranker.
+INFO  [alembic.runtime.migration] Running upgrade 0073 -> 0074, Seed LinkedIn, Naukri, and Facebook as 
+authorized_browser destinations.
+INFO  [alembic.runtime.migration] Running upgrade 0074 -> 0075, MP-S5 foundation: ai worker registry, workflows, 
+tasks, dependencies, attempts, audit.
+INFO  [alembic.runtime.migration] Running upgrade 0075 -> 0076, MP-S5 engine: extend tasks, QC, approvals, memory, 
+conversations, provider usage, portal attempts.
+INFO  [alembic.runtime.migration] Running upgrade 0076 -> 0077, MP-S5 dual-system: candidate operating modes, shared 
+ledger, schedules, control plane.
+INFO  [alembic.runtime.migration] Running upgrade 0077 -> 0078, MP-S5: candidate feedback + shared ledger claim expiry.
+INFO  [alembic.runtime.migration] Running upgrade 0078 -> 0079, MP-S5: candidate-owned cover letter document artifacts.
+
+python.exe : INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+At line:22 char:10
++ $log += (& .\venv\Scripts\python.exe -m alembic -c backend/alembic.in ...
++          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (INFO  [alembic....PostgresqlImpl.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+0079 (head)
+
+end=2026-12-08T13:41:50.6365749+05:30

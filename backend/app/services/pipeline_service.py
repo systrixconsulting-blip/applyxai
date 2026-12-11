@@ -49,6 +49,11 @@ def _has_link_apply(job: Job) -> bool:
     return False
 
 
+def is_email_apply(job: Job) -> bool:
+    """True when the job should go through mail_apply (mailto / email-only), not Playwright."""
+    return apply_via(job) == "mail"
+
+
 def apply_via(job: Job) -> str:
     """How this job can be applied to from the agent desk: mail, link, both, or none."""
     mail, link = _has_mail_apply(job), _has_link_apply(job)
@@ -536,8 +541,13 @@ def _offer_out(row: CandidateOffer) -> dict:
 
 def list_interviews(db: Session, staff_id: uuid.UUID, candidate_id: uuid.UUID) -> list[dict]:
     staff_service.assert_candidate_assignment(db, staff_id, candidate_id)
+    return my_interviews(db, candidate_id)
+
+
+def my_interviews(db: Session, user_id: uuid.UUID) -> list[dict]:
+    """Signed-in candidate view of interviews recorded for their account."""
     rows = db.scalars(
-        select(CandidateInterview).where(CandidateInterview.user_id == candidate_id)
+        select(CandidateInterview).where(CandidateInterview.user_id == user_id)
         .order_by(func.coalesce(CandidateInterview.scheduled_at, CandidateInterview.created_at).desc())
     )
     return [_interview_out(r) for r in rows]
@@ -563,8 +573,13 @@ def save_interview(db: Session, staff_id: uuid.UUID, candidate_id: uuid.UUID, da
 
 def list_offers(db: Session, staff_id: uuid.UUID, candidate_id: uuid.UUID) -> list[dict]:
     staff_service.assert_candidate_assignment(db, staff_id, candidate_id)
+    return my_offers(db, candidate_id)
+
+
+def my_offers(db: Session, user_id: uuid.UUID) -> list[dict]:
+    """Signed-in candidate view of offers recorded for their account."""
     rows = db.scalars(
-        select(CandidateOffer).where(CandidateOffer.user_id == candidate_id).order_by(CandidateOffer.created_at.desc())
+        select(CandidateOffer).where(CandidateOffer.user_id == user_id).order_by(CandidateOffer.created_at.desc())
     )
     return [_offer_out(r) for r in rows]
 

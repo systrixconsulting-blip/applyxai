@@ -15,13 +15,14 @@ from fastapi.middleware.cors import CORSMiddleware
 logger = logging.getLogger("applyxai")
 
 from backend.app.api import (
-    admin, admin_catalogue, admin_finance, admin_ops, admin_domains, admin_job_sources, admin_outreach, admin_portals, admin_staff, agent, ai_workforce, applications, application_executions, application_preparations, auth, automation, billing,
+    admin, admin_catalogue, admin_crm, admin_finance, admin_ops, admin_domains, admin_job_sources, admin_outreach, admin_portals, admin_social_media_sources, admin_staff, agent, ai_workforce, applications, application_executions, application_preparations, auth, automation, billing,
     browser_executions,
     candidate_gmail,
     catalogue,
     connect,
     dashboard, health,
-    institute, internal_outreach, job_brief, job_logins, jobs, live_interviews, mock_interviews, notifications, orders, partner,
+    institute, internal_outreach, internal_telegram, job_brief, job_logins, jobs, live_interviews, mock_interviews, notifications, orders, partner,
+    pipeline,
     plans, profile, staff,
     profile_linkedin, questions, referrals, resumes, settings_automation, site, staff_portals, support,
 )
@@ -110,6 +111,7 @@ def create_app() -> FastAPI:
     app.include_router(resumes.router, prefix="/api")
     app.include_router(jobs.router, prefix="/api")
     app.include_router(applications.router, prefix="/api")
+    app.include_router(pipeline.router, prefix="/api")
     app.include_router(application_executions.router, prefix="/api")
     app.include_router(application_executions.staff_router, prefix="/api")
     app.include_router(application_executions.admin_router, prefix="/api")
@@ -132,6 +134,7 @@ def create_app() -> FastAPI:
     app.include_router(admin_job_sources.router, prefix="/api")
     app.include_router(admin_catalogue.router, prefix="/api")
     app.include_router(admin_portals.router, prefix="/api")
+    app.include_router(admin_social_media_sources.router, prefix="/api")
     app.include_router(admin_ops.router, prefix="/api")
     app.include_router(admin_staff.router, prefix="/api")
     app.include_router(catalogue.router, prefix="/api")
@@ -140,7 +143,9 @@ def create_app() -> FastAPI:
     app.include_router(connect.router, prefix="/api")
     app.include_router(staff.router, prefix="/api")
     app.include_router(admin_outreach.router, prefix="/api")
+    app.include_router(admin_crm.router, prefix="/api")
     app.include_router(internal_outreach.router, prefix="/api")
+    app.include_router(internal_telegram.router, prefix="/api")
     app.include_router(institute.router, prefix="/api")
     app.include_router(institute.invites, prefix="/api")
     app.include_router(partner.router, prefix="/api")

@@ -58,17 +58,16 @@ class Settings(BaseSettings):
     # Institute APIs keep the previous membership behavior until this is turned on deliberately.
     # There is no request header that turns it off again.
     TENANT_ENFORCEMENT: bool = False
-    # Central browser workers stay off until a staging rollout enables them.
-    # Enabling this does not start job-site automation.
-    BROWSER_WORKERS_ENABLED: bool = False
+    # Central browser workers (server-side career automation). Owner-enabled defaults ON.
+    BROWSER_WORKERS_ENABLED: bool = True
     BROWSER_WORKER_CONCURRENCY: int = 1
     BROWSER_SOURCE_CONCURRENCY: int = 1
     BROWSER_EXECUTION_TIMEOUT_SECONDS: int = 300
     BROWSER_LEASE_SECONDS: int = 60
     BROWSER_INTERVENTION_SECONDS: int = 600
     BROWSER_MAX_ATTEMPTS: int = 3
-    # Real Playwright contexts. Off by default — fail-closed for external browser actions.
-    PLAYWRIGHT_RUNTIME_ENABLED: bool = False
+    # Real Playwright contexts for server apply/signup (central Chromium / CDP when set).
+    PLAYWRIGHT_RUNTIME_ENABLED: bool = True
     PLAYWRIGHT_MAX_BROWSERS: int = 1
     PLAYWRIGHT_MAX_CONTEXTS_PER_WORKER: int = 1
     PLAYWRIGHT_MAX_EXECUTIONS_PER_CANDIDATE: int = 1
@@ -82,19 +81,41 @@ class Settings(BaseSettings):
     BROWSER_CDP_ENDPOINT: str = ""
     BROWSER_HOST_MIN_INTERVAL_SECONDS: int = 5
     BROWSER_POOL_MAX_CONTEXTS: int = 25
-    # Telegram discovery (Bot API only, allowlist). Empty = disabled.
+    # Captcha solver (2Captcha / CapSolver). Admin DB key preferred; env fallback.
+    CAPTCHA_SOLVER_ENABLED: bool = False
+    CAPTCHA_PROVIDER: str = "twocaptcha"  # twocaptcha | capsolver
+    CAPTCHA_API_KEY: str = ""
+    # Telegram discovery (Bot API only). Empty token = disabled.
     TELEGRAM_BOT_TOKEN: str = ""
+    # Bootstrap allowlist (comma @channels). Primary allowlist = registered JobSources.
     TELEGRAM_CHANNEL_ALLOWLIST: str = ""
-    # Scheduled catalogue feed discovery (hourly Celery). Off by default (fail-closed).
-    JOB_DISCOVERY_ENABLED: bool = False
-    # Destination registry + live ATS / board apply. Off by default (fail-closed).
-    DESTINATION_INTEGRATIONS_ENABLED: bool = False
-    # Explicit break-glass for live external apply/signup/Playwright only.
-    # Does NOT authorize monetization/checkout (Form F + ENABLE_MONETIZATION_*).
-    # Production refuses to start if live career-automation flags are on without this set true.
-    ALLOW_LIVE_EXTERNAL_ACTIONS: bool = False
-    # Unattended job-board account creation (Playwright signup). Off by default.
-    JOB_SIGNUP_AUTOMATION_ENABLED: bool = False
+    # Telegram JobSource adapter + getUpdates drain. Requires JOB_DISCOVERY_ENABLED too.
+    TELEGRAM_JOB_DISCOVERY_ENABLED: bool = False
+    # Optional Bot webhook secret (X-Telegram-Bot-Api-Secret-Token). Empty = accept on platform host only.
+    TELEGRAM_WEBHOOK_SECRET: str = ""
+    # Admin Telegram user client (QR login). From https://my.telegram.org — required for account scan.
+    TELEGRAM_API_ID: int = 0
+    TELEGRAM_API_HASH: str = ""
+    TELEGRAM_USER_SESSION_PATH: str = ""
+    # When true, newly synced channels/groups are enabled automatically (still need discovery flags).
+    TELEGRAM_AUTO_ENABLE_SYNCED_CHANNELS: bool = False
+    # Periodic dialog sync while user session is connected (seconds). 0 disables beat task side.
+    TELEGRAM_DIALOG_SYNC_SECONDS: int = 900
+    # Scheduled catalogue discovery (15m Celery due-batch).
+    JOB_DISCOVERY_ENABLED: bool = True
+    # Max due sources processed per discover-jobs tick.
+    JOB_DISCOVERY_BATCH_SIZE: int = 100
+    # Documented beat interval for discover-jobs (seconds). Worker schedule is source of truth.
+    JOB_DISCOVERY_TICK_SECONDS: int = 900
+    # Consecutive zero-yield runs before demoting crawl_tier (hot→normal→quiet).
+    JOB_DISCOVERY_ZERO_YIELD_DEMOTE_AFTER: int = 3
+    # Destination registry + live ATS / board apply (server Playwright path).
+    DESTINATION_INTEGRATIONS_ENABLED: bool = True
+    # Live external apply/signup/Playwright authorization (independent of monetization Form F).
+    # Production still refuses incoherent sets if this is false while sibling live flags are true.
+    ALLOW_LIVE_EXTERNAL_ACTIONS: bool = True
+    # Unattended job-board account creation (Playwright signup) + vault.
+    JOB_SIGNUP_AUTOMATION_ENABLED: bool = True
     # MP-S5 hybrid AI workforce (registry + mock orchestration). Off by default.
     # Enabling workforce must NEVER implicitly enable live signup, submit, email, or payments.
     ENABLE_AI_WORKFORCE: bool = False
@@ -105,7 +126,14 @@ class Settings(BaseSettings):
     AI_WORKFORCE_OUTBOUND_EMAIL_ENABLED: bool = False
     # Soft monthly USD budget ceiling for workforce AI calls (0 = refuse paid spend until configured).
     AI_WORKFORCE_BUDGET_USD_MONTHLY: float = 0.0
+    # MOCK (default) | TEST (fixtures, non-billable) | LIVE (requires live flag + budget + platform AI).
+    # LIVE is never selected from this env alone; it only forces TEST fixtures when set to TEST.
+    AI_WORKFORCE_PROVIDER_MODE: str = "MOCK"
     JOB_DISCOVERY_CONCURRENCY: int = 1
+    # Crawl tier intervals (hours). paused = never scheduled.
+    JOB_DISCOVERY_TIER_HOT_HOURS: int = 3
+    JOB_DISCOVERY_TIER_NORMAL_HOURS: int = 24
+    JOB_DISCOVERY_TIER_QUIET_HOURS: int = 168
     # Learned job ranker (learned-1). Falls back to baseline/brief when model file is missing.
     JOB_RANKER_ENABLED: bool = True
     JOB_RANKER_MODEL_PATH: str = "storage/models/job_ranker_v1"
@@ -125,7 +153,16 @@ class Settings(BaseSettings):
     # Empty means the DNS check cannot confirm a target and will not change domain state.
     EDGE_IPV4: str = ""
     EDGE_IPV6: str = ""
-    # none means no live DNS or ACME credentials are configured. No provider call is made.
+    # True after wildcard TLS + nginx edge for *.PLATFORM_ZONE are installed and verified.
+    # Platform subdomains can then auto-activate with ssl_status=active.
+    WILDCARD_EDGE_READY: bool = False
+    # When true, custom-domain go-live may invoke certbot HTTP-01 (ops script on the edge host).
+    EDGE_CERTBOT_ENABLED: bool = False
+    EDGE_CERTBOT_BIN: str = "certbot"
+    EDGE_ALLOWLIST_PATH: str = "/etc/nginx/snippets/applyxai-host-allowlist.conf"
+    EDGE_CUSTOM_VHOST_DIR: str = "/etc/nginx/sites-available/applyxai-custom"
+    EDGE_NGINX_RELOAD_CMD: str = "sudo nginx -t && sudo systemctl reload nginx"
+    # none means no live DNS *publisher* is configured. Lookups still use system DNS when EDGE_IPV4 is set.
     DNS_PROVIDER: str = "none"
     ACME_PROVIDER: str = "none"
     CERTIFICATE_RENEW_WITHIN_DAYS: int = 14

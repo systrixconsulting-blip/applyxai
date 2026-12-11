@@ -1,6 +1,7 @@
 # ApplyXAI Desktop
 
-Electron shell for the full ApplyXAI web app with an embedded automation worker.
+Electron shell for the ApplyXAI web app: viewing, live interview, chat, and LinkedIn profile sync.
+Job apply runs on the server (central browser); the desktop worker refuses apply runs.
 
 ## Development (default until production deploy)
 

@@ -18,6 +18,7 @@ from backend.app.schemas.outreach import (
     LeadBulkImportIn,
     LeadChatIn,
     LeadProfileIn,
+    LeadScheduleIn,
     LeadSendIn,
     ScrapeJobCreateIn,
     WhatsappTestSendIn,
@@ -158,7 +159,7 @@ def list_leads(
 @router.get("/leads/{lead_id}")
 def lead_detail(lead_id: uuid.UUID, db: Session = Depends(get_db)):
     lead = institute_outreach_service.get_lead(db, lead_id)
-    return ok(institute_outreach_service.lead_out(lead))
+    return ok(institute_outreach_service.lead_out_with_suppression(db, lead))
 
 
 @router.patch("/leads/{lead_id}")
@@ -167,7 +168,54 @@ def update_lead(lead_id: uuid.UUID, body: LeadProfileIn, admin: User = Depends(r
     institute_outreach_service.update_lead_profile(db, lead, body.payload)
     admin_service._audit(db, admin, "outreach.lead.update", None, target_label=lead.display_name)
     db.commit()
-    return ok(institute_outreach_service.lead_out(lead))
+    return ok(institute_outreach_service.lead_out_with_suppression(db, lead))
+
+
+@router.patch("/leads/{lead_id}/schedule", summary="Set or clear per-lead outreach hold / next-send times")
+def update_lead_schedule(
+    lead_id: uuid.UUID,
+    body: LeadScheduleIn,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    lead = institute_outreach_service.get_lead(db, lead_id)
+    institute_outreach_service.update_lead_schedule(
+        db,
+        lead,
+        hold_until=body.hold_until,
+        next_send_at=body.next_send_at,
+        fields_set=set(body.model_fields_set),
+    )
+    admin_service._audit(db, admin, "outreach.lead.schedule", None, target_label=lead.display_name)
+    db.commit()
+    return ok(institute_outreach_service.lead_out_with_suppression(db, lead))
+
+
+@router.post("/leads/{lead_id}/suppress", summary="OD-18: suppress email+WhatsApp outreach for this contact")
+def suppress_lead(
+    lead_id: uuid.UUID,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+    reason: str = Query(default="Admin suppression"),
+):
+    from backend.app.services import outreach_suppression_service
+
+    lead = institute_outreach_service.get_lead(db, lead_id)
+    outreach_suppression_service.suppress(db, lead, actor=admin, reason=reason, source="admin")
+    admin_service._audit(db, admin, "outreach.lead.suppress", None, target_label=lead.display_name)
+    db.commit()
+    return ok(institute_outreach_service.lead_out_with_suppression(db, lead))
+
+
+@router.delete("/leads/{lead_id}/suppress", summary="Clear active outreach suppression for this lead")
+def clear_lead_suppression(lead_id: uuid.UUID, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    from backend.app.services import outreach_suppression_service
+
+    lead = institute_outreach_service.get_lead(db, lead_id)
+    outreach_suppression_service.clear_suppression(db, lead)
+    admin_service._audit(db, admin, "outreach.lead.suppress_clear", None, target_label=lead.display_name)
+    db.commit()
+    return ok(institute_outreach_service.lead_out_with_suppression(db, lead))
 
 
 @router.delete("/leads/{lead_id}", summary="Delete a lead that has not been converted to an institute")
@@ -226,7 +274,7 @@ def send_proposal(
     sent = institute_outreach_service.send_outreach(db, lead, body.channels, mailer=mailer)
     admin_service._audit(db, admin, "outreach.send", None, target_label=lead.display_name, channels=body.channels)
     db.commit()
-    return ok({"sent": sent, "lead": institute_outreach_service.lead_out(lead)})
+    return ok({"sent": sent, "lead": institute_outreach_service.lead_out_with_suppression(db, lead)})
 
 
 @router.post("/leads/{lead_id}/convert")
@@ -330,14 +378,20 @@ def lead_chat_send(
     body: LeadChatIn,
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
+    mailer: EmailSender = Depends(get_mailer),
     limiter=Depends(get_rate_limiter),
 ):
     limiter.hit("120/hour", "admin-outreach-chat", str(admin.id))
     lead = institute_outreach_service.get_lead(db, lead_id)
-    if body.channel != "whatsapp":
-        raise AppError("NOT_SUPPORTED", "Only WhatsApp chat is supported today.", 422)
-    result = institute_outreach_chat_service.send_whatsapp_reply(db, lead, body.text)
-    admin_service._audit(db, admin, "outreach.chat.send", None, target_label=lead.display_name)
+    if body.channel == "email":
+        result = institute_outreach_chat_service.send_email_reply(
+            db, lead, body.text, subject=body.subject, mailer=mailer
+        )
+    else:
+        result = institute_outreach_chat_service.send_whatsapp_reply(db, lead, body.text)
+    admin_service._audit(
+        db, admin, "outreach.chat.send", None, target_label=lead.display_name, channel=body.channel
+    )
     db.commit()
     return ok(result)
 

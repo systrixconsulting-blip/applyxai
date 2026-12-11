@@ -81,6 +81,24 @@ def top_companies(db: Session = Depends(get_db)):
 @router.get("/agent-release", summary="Latest desktop agent version and download URL for auto-update checks")
 def agent_release():
     url = (settings.AGENT_DOWNLOAD_URL or "").strip()
-    if not url and settings.DESKTOP_APP_SETUP_PATH.is_file():
-        url = "/api/automation/desktop-agent/download"
+    if not url:
+        from backend.app.api.automation import _resolve_desktop_app_installer
+
+        path, _filename = _resolve_desktop_app_installer()
+        if path is not None:
+            url = "/api/automation/desktop-agent/download"
     return ok({"version": settings.AGENT_LATEST_VERSION, "download_url": url})
+
+
+@router.get("/edge-info", summary="Public edge IP and platform zone for campus DNS instructions")
+def edge_info():
+    from backend.app.services.domain_golive_service import edge_public_info
+
+    return ok(edge_public_info())
+
+
+@router.get("/subdomain-available", summary="Whether a platform subdomain label is free to claim")
+def subdomain_available(label: str = Query("", max_length=63), db: Session = Depends(get_db)):
+    from backend.app.services.institute_subdomain_service import preferred_label_available
+
+    return ok(preferred_label_available(db, label))

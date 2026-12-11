@@ -1,4 +1,4 @@
-"""LinkedIn profile sync API and mapping."""
+"""LinkedIn profile sync API and mapping (server Playwright; no desktop)."""
 
 from backend.app.services import linkedin_profile_sync_service as lp_sync
 from backend.tests.conftest import csrf_headers
@@ -11,7 +11,7 @@ def test_profile_sync_readiness_requires_linkedin_url(make_user):
     assert r.json()["data"]["ready"] is False
 
 
-def test_profile_sync_start_without_agent_returns_409(make_user, db):
+def test_profile_sync_start_without_vault_returns_not_ready(make_user, db):
     alice = make_user("sync2@example.com")
     h = csrf_headers(alice)
     alice.put(
@@ -34,6 +34,8 @@ def test_profile_sync_start_without_agent_returns_409(make_user, db):
     r = alice.post("/api/automation/profile-sync/start", json={"dry_run": True}, headers=h)
     assert r.status_code == 422, r.text
     assert r.json()["error"]["code"] == "NOT_READY"
+    problems = r.json()["error"].get("details") or []
+    assert any("Vault" in p or "LinkedIn login" in p for p in problems)
 
 
 def test_sync_plan_returns_fill_actions(make_user):
@@ -65,3 +67,11 @@ def test_build_snapshot_skills(db):
     snap = lp_sync.build_snapshot(db, user)
     assert snap["headline"] == "H"
     assert len(snap["skills"]) >= 2
+
+
+def test_readiness_problems_no_desktop_requirement(db, make_user):
+    alice = make_user("sync4@example.com")
+    # Resolve User from client session if needed via readiness endpoint
+    r = alice.get("/api/automation/profile-sync/readiness")
+    problems = r.json()["data"]["problems"]
+    assert not any("desktop" in p.lower() for p in problems)

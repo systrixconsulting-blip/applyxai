@@ -10,6 +10,14 @@ export function SearchChip({ site }: { site: JobSiteLogin }) {
 
 /** Where the login stands for applying: not added, added but untested, connected, or a failed or blocked test. */
 export function ApplyChip({ site }: { site: JobSiteLogin }) {
+  const registrationRequired =
+    typeof site.registration_required === "boolean"
+      ? site.registration_required
+      : Boolean(site.apply_instructions?.login_required_to_search || site.apply_instructions?.login_required_to_apply);
+  // No board account needed: apply opens the job link, builds resume, answers questions, and submits.
+  if (!registrationRequired) {
+    return <Badge tone="green"><Check className="mr-1 h-3 w-3" aria-hidden />No account · Ready to apply</Badge>;
+  }
   if (!site.added) return <Badge tone="red"><X className="mr-1 h-3 w-3" aria-hidden />Not added</Badge>;
   switch (site.test_status) {
     case "connected":

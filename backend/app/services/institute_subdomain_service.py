@@ -7,8 +7,8 @@ need no special case.
 - Local development (``APP_ENV != production``): the subdomain serves immediately and is the
   primary name. With ``PLATFORM_ZONE=applyxai.test`` the browser still needs a hosts entry per
   institute (``scripts/add_applyxai_test_hosts.ps1``), because ``.test`` does not auto-resolve.
-- Production: the row is created inactive with routing and TLS pending. It does not serve
-  until the wildcard edge is verified and an admin activates it from the domain screen.
+- Production: the row is created inactive with routing and TLS pending until
+  ``WILDCARD_EDGE_READY`` is true; then provision (and backfill activate) serve immediately.
 
 This module never contacts DNS or a certificate authority. A failure here is logged and
 never blocks institute registration.
@@ -17,6 +17,7 @@ never blocks institute registration.
 from __future__ import annotations
 
 import logging
+import os
 import re
 import secrets
 import unicodedata
@@ -68,7 +69,31 @@ def candidate_labels(name: str):
     yield f"{base}-{secrets.token_hex(2)}"
 
 
-def provision(db: Session, institute: Institute, *, actor_id: uuid.UUID | None = None) -> InstituteDomain | None:
+def preferred_label_available(db: Session, label: str) -> dict:
+    """Public availability check for registration. Never raises on taken names."""
+    raw = (label or "").strip()
+    if not raw:
+        return {"available": False, "label": "", "hostname": "", "reason": "empty"}
+    cleaned = slugify(raw)
+    hostname = f"{cleaned}.{PLATFORM_ZONE}"
+    if cleaned in RESERVED_LABELS:
+        return {"available": False, "label": cleaned, "hostname": hostname, "reason": "reserved"}
+    try:
+        normalize_hostname(hostname, DomainType.PLATFORM_SUBDOMAIN)
+    except AppError:
+        return {"available": False, "label": cleaned, "hostname": hostname, "reason": "invalid"}
+    if _taken(db, hostname):
+        return {"available": False, "label": cleaned, "hostname": hostname, "reason": "taken"}
+    return {"available": True, "label": cleaned, "hostname": hostname, "reason": "ok"}
+
+
+def provision(
+    db: Session,
+    institute: Institute,
+    *,
+    actor_id: uuid.UUID | None = None,
+    preferred_subdomain: str = "",
+) -> InstituteDomain | None:
     """Create the institute's platform subdomain. Returns None when disabled or not possible."""
     if not settings.AUTO_INSTITUTE_SUBDOMAIN:
         return None
@@ -76,18 +101,45 @@ def provision(db: Session, institute: Institute, *, actor_id: uuid.UUID | None =
         existing = _current_platform_domain(db, institute.id)
         if existing is not None:
             return existing
-        for label in candidate_labels(institute.name):
+        labels = []
+        preferred_raw = (preferred_subdomain or "").strip()
+        # Empty input must not run through slugify() — that maps blanks to FALLBACK_LABEL.
+        preferred = slugify(preferred_raw) if preferred_raw else ""
+        if preferred:
+            labels.append(preferred)
+        labels.extend(candidate_labels(institute.name))
+        seen: set[str] = set()
+        for label in labels:
+            if not label or label in seen:
+                continue
+            seen.add(label)
             hostname = f"{label}.{PLATFORM_ZONE}"
             try:
                 normalized = normalize_hostname(hostname, DomainType.PLATFORM_SUBDOMAIN)
             except AppError:
                 continue
             if _taken(db, normalized.hostname):
+                if preferred and label == preferred:
+                    raise AppError(
+                        "SUBDOMAIN_TAKEN",
+                        f"The subdomain {hostname} is already taken. Choose another.",
+                        409,
+                    )
                 continue
             domain = _insert(db, institute, normalized.hostname, actor_id)
             if domain is not None:
+                if domain.is_active and os.environ.get("APPLYXAI_SKIP_NGINX_RELOAD", "").strip() not in {
+                    "1", "true", "yes",
+                }:
+                    try:
+                        from backend.app.services import edge_allowlist_service
+                        edge_allowlist_service.sync_edge(db, reload=True)
+                    except Exception:
+                        logger.exception("edge_sync_after_provision_failed")
                 return domain
         logger.warning("institute_subdomain_exhausted", extra={"institute_id": str(institute.id)})
+    except AppError:
+        raise
     except SQLAlchemyError:
         logger.exception("institute_subdomain_failed", extra={"institute_id": str(institute.id)})
     return None
@@ -103,6 +155,39 @@ def backfill(db: Session) -> list[InstituteDomain]:
         if domain is not None and not had:
             created.append(domain)
     return created
+
+
+def activate_platform_when_edge_ready(db: Session) -> list[InstituteDomain]:
+    """Flip pending platform subdomains to serving once WILDCARD_EDGE_READY is true."""
+    if not _edge_ready():
+        return []
+    rows = list(db.scalars(
+        select(InstituteDomain).where(
+            InstituteDomain.domain_type == DomainType.PLATFORM_SUBDOMAIN,
+            InstituteDomain.removed_at.is_(None),
+            InstituteDomain.released_at.is_(None),
+            InstituteDomain.suspended_at.is_(None),
+            InstituteDomain.is_active.is_(False),
+            InstituteDomain.hostname.like(f"%.{PLATFORM_ZONE}"),
+        )
+    ))
+    activated: list[InstituteDomain] = []
+    now = datetime.now(timezone.utc)
+    for domain in rows:
+        domain.verification_status = DomainVerificationStatus.NOT_REQUIRED
+        domain.routing_status = DomainRoutingStatus.READY
+        domain.ssl_status = DomainSslStatus.ACTIVE
+        domain.is_active = True
+        domain.activated_at = domain.activated_at or now
+        if not _has_primary(db, domain.institute_id):
+            domain.is_primary = True
+        _event(db, domain, DomainEventType.ACTIVATED, "pending", "active", None)
+        if domain.is_primary:
+            _event(db, domain, DomainEventType.PRIMARY_SET, "", "primary", None)
+        activated.append(domain)
+    if activated:
+        db.flush()
+    return activated
 
 
 def migrate_to_current_zone(db: Session) -> list[tuple[str, str]]:
@@ -151,15 +236,24 @@ def hosts_lines(db: Session) -> list[str]:
     return [f"127.0.0.1 {name}" for name in sorted(names)]
 
 
+def _edge_ready() -> bool:
+    return bool(getattr(settings, "WILDCARD_EDGE_READY", False))
+
+
 def _insert(db: Session, institute: Institute, hostname: str, actor_id: uuid.UUID | None) -> InstituteDomain | None:
-    serve_now = settings.APP_ENV != "production"
+    # Non-production always serves immediately. Production serves when wildcard edge is ready.
+    serve_now = settings.APP_ENV != "production" or _edge_ready()
+    ssl_status = (
+        DomainSslStatus.ACTIVE if (serve_now and _edge_ready())
+        else (DomainSslStatus.NOT_REQUIRED if serve_now else DomainSslStatus.PENDING)
+    )
     domain = InstituteDomain(
         institute_id=institute.id,
         hostname=hostname,
         domain_type=DomainType.PLATFORM_SUBDOMAIN,
         verification_status=DomainVerificationStatus.NOT_REQUIRED,
         routing_status=DomainRoutingStatus.READY if serve_now else DomainRoutingStatus.NOT_CONFIGURED,
-        ssl_status=DomainSslStatus.NOT_REQUIRED if serve_now else DomainSslStatus.PENDING,
+        ssl_status=ssl_status,
         is_active=serve_now,
         activated_at=datetime.now(timezone.utc) if serve_now else None,
         is_primary=serve_now and not _has_primary(db, institute.id),

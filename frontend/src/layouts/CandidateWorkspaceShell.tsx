@@ -1,33 +1,35 @@
 import { useMutation } from "@tanstack/react-query";
 import {
-  Bot, Briefcase, Download, FileText, GraduationCap, Headphones, HelpCircle,
-  LayoutDashboard, ListChecks, LogOut, Menu, Mic, Search, Settings, Sparkles, X,
+  Briefcase, CalendarCheck, FileText, Gift, GraduationCap, Headphones, HelpCircle,
+  LayoutDashboard, ListChecks, LogOut, Menu, Mic, Search, Settings, Shield,
+  Sparkles, Wallet, X,
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useSession, useSetSession } from "../auth/session";
-import { DesktopAutomationBootstrap } from "../components/DesktopAutomationBootstrap";
 import { NotificationBell } from "../components/NotificationBell";
 import { UserAvatar } from "../components/ui";
 import { LiveInterviewCoachHost, LiveInterviewCoachProvider } from "../features/LiveInterviewCoach";
-import { isDesktopApp } from "../lib/desktop";
 import { instituteThemeStyle } from "../lib/instituteThemes";
-import { auth, automation } from "../services/endpoints";
+import { auth } from "../services/endpoints";
 import type { InstituteWhiteLabel } from "../types";
 
 const PRIMARY_NAV: { to: string; label: string; icon: LucideIcon; end?: boolean }[] = [
   { to: "/app", label: "Dashboard", icon: LayoutDashboard, end: true },
   { to: "/app/jobs", label: "Discover Jobs", icon: Briefcase },
   { to: "/app/job-setup", label: "AI Job Match", icon: Sparkles },
-  { to: "/app/automation", label: "Auto Apply", icon: Bot },
   { to: "/app/applications", label: "My Applications", icon: ListChecks },
+  { to: "/app/interview-schedules", label: "Interview schedules", icon: CalendarCheck },
+  { to: "/app/offers", label: "Offers", icon: Gift },
   { to: "/app/resumes", label: "Resume Studio", icon: FileText },
   { to: "/app/mock-interview", label: "Interview Prep", icon: Mic },
   { to: "/app/live-interviews", label: "Live Interviews", icon: Headphones },
 ];
 
 const FOOTER_NAV: { to: string; label: string; icon: LucideIcon }[] = [
+  { to: "/app/vault", label: "Vault", icon: Shield },
+  { to: "/app/billing", label: "Billing", icon: Wallet },
   { to: "/app/settings", label: "Settings", icon: Settings },
   { to: "/app/support", label: "Help", icon: HelpCircle },
 ];
@@ -60,12 +62,17 @@ function BrandMark({
 function SideNav({
   onNavigate,
   whiteLabel,
+  hideBilling,
 }: {
   onNavigate?: () => void;
   whiteLabel?: InstituteWhiteLabel | null;
+  hideBilling?: boolean;
 }) {
   const branded = Boolean(whiteLabel?.enabled);
   const brandName = whiteLabel?.brand_name?.trim() || "Institute";
+  const footerNav = hideBilling
+    ? FOOTER_NAV.filter((item) => item.to !== "/app/billing")
+    : FOOTER_NAV;
   return (
     <>
       <p className="ax-workspace__badge">
@@ -88,7 +95,7 @@ function SideNav({
       </nav>
       <div className="ax-workspace__nav-foot">
         <nav className="ax-workspace__nav" aria-label="Account">
-          {FOOTER_NAV.map(({ to, label, icon: Icon }) => (
+          {footerNav.map(({ to, label, icon: Icon }) => (
             <NavLink
               key={to}
               to={to}
@@ -134,6 +141,7 @@ export function CandidateWorkspaceShell() {
   }, []);
 
   const whiteLabel = user?.institute_managed ? user.white_label : null;
+  const hideBilling = Boolean(user?.institute_managed);
   const branded = Boolean(whiteLabel?.enabled);
   const instituteName = whiteLabel?.brand_name?.trim() || user?.institute_name?.trim() || "Your Institute";
   const hidePlatform = Boolean(whiteLabel?.hide_platform_name);
@@ -156,7 +164,7 @@ export function CandidateWorkspaceShell() {
   return (
     <div className="ax-workspace" style={themeStyle}>
       <aside className="ax-workspace__sidebar" aria-label="Workspace">
-        <SideNav whiteLabel={whiteLabel} />
+        <SideNav whiteLabel={whiteLabel} hideBilling={hideBilling} />
       </aside>
 
       {drawer ? (
@@ -170,7 +178,7 @@ export function CandidateWorkspaceShell() {
               </button>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto">
-              <SideNav whiteLabel={whiteLabel} onNavigate={() => setDrawer(false)} />
+              <SideNav whiteLabel={whiteLabel} hideBilling={hideBilling} onNavigate={() => setDrawer(false)} />
             </div>
           </aside>
         </div>
@@ -216,16 +224,6 @@ export function CandidateWorkspaceShell() {
                 Admin
               </Link>
             ) : null}
-            {!isDesktopApp ? (
-              <a
-                href={automation.desktopAgentDownloadUrl("exe")}
-                className="hidden items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 sm:inline-flex"
-                download
-              >
-                <Download className="h-3.5 w-3.5" aria-hidden />
-                App
-              </a>
-            ) : null}
             <NotificationBell />
             {user ? <UserAvatar name={name} email={user.email} /> : null}
             <div className="ax-workspace__user-meta">
@@ -246,7 +244,6 @@ export function CandidateWorkspaceShell() {
 
         <main className="ax-workspace__content">
           <LiveInterviewCoachProvider>
-            <DesktopAutomationBootstrap />
             <LiveInterviewCoachHost />
             <Outlet />
           </LiveInterviewCoachProvider>

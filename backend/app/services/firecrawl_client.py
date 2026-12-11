@@ -16,7 +16,8 @@ from backend.app.services.outreach.url_safety import assert_url_safe_for_fetch
 
 logger = logging.getLogger("applyxai.firecrawl")
 
-_BASE = "https://api.firecrawl.dev/v1"
+# Firecrawl v1 shut down 2026-12-10 — use v2 for search/scrape.
+_BASE = "https://api.firecrawl.dev/v2"
 _TIMEOUT = 90.0
 
 
@@ -59,7 +60,7 @@ def _headers(db: Session | None = None) -> dict[str, str]:
 
 
 def _normalize_search_hits(body: Any) -> list[dict[str, Any]]:
-    """Firecrawl v1/v2 may return a list or a keyed object (e.g. web/news)."""
+    """Firecrawl v2 returns web hits under data.web (v1 used a flat data list)."""
     if isinstance(body, list):
         return [h for h in body if isinstance(h, dict)]
     if not isinstance(body, dict):
@@ -69,9 +70,11 @@ def _normalize_search_hits(body: Any) -> list[dict[str, Any]]:
     chunk = body.get("data")
     if chunk is None:
         chunk = body.get("results")
-    if isinstance(chunk, list):
-        return [h for h in chunk if isinstance(h, dict)]
+    # v2 search: { data: { web: [...], news?: [...], images?: [...] } }
     if isinstance(chunk, dict):
+        web = chunk.get("web")
+        if isinstance(web, list):
+            return [h for h in web if isinstance(h, dict)]
         out: list[dict[str, Any]] = []
         for value in chunk.values():
             if isinstance(value, list):
@@ -79,6 +82,8 @@ def _normalize_search_hits(body: Any) -> list[dict[str, Any]]:
             elif isinstance(value, dict):
                 out.append(value)
         return out
+    if isinstance(chunk, list):
+        return [h for h in chunk if isinstance(h, dict)]
     return []
 
 
@@ -89,6 +94,13 @@ def _parse_api_failure(body: Any, *, http_status: int) -> tuple[str, str]:
             return "FIRECRAWL_AUTH", err or "Invalid Firecrawl API key."
         if http_status == 429:
             return "FIRECRAWL_RATE_LIMIT", err or "Firecrawl rate limit exceeded."
+        low = err.lower()
+        if http_status == 402 or "insufficient credit" in low or "0 left" in low:
+            return (
+                "FIRECRAWL_CREDITS",
+                err
+                or "Firecrawl has no credits left. Top up or upgrade at firecrawl.dev, then retry.",
+            )
         if body.get("success") is False:
             return "FIRECRAWL_ERROR", err or "Firecrawl returned an error."
     if http_status >= 500:
@@ -158,7 +170,8 @@ def scrape_url_with_outcome(url: str, *, db: Session | None = None) -> Firecrawl
     except AppError as exc:
         return FirecrawlScrapeOutcome(ok=False, error_code=exc.code, error_message=exc.message)
 
-    payload = {"url": url, "formats": ["markdown"]}
+    # v2 formats use typed objects: {"type": "markdown"} (string form is v1-only).
+    payload = {"url": url, "formats": [{"type": "markdown"}]}
     for attempt in range(2):
         try:
             resp = httpx.post(f"{_BASE}/scrape", json=payload, headers=_headers(db), timeout=_TIMEOUT)

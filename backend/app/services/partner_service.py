@@ -816,7 +816,13 @@ def marketing(partner: Partner) -> dict:
         "referral_path": f"/r/{partner.referral_code}",
         "assets": [
             {"title": "Institute signup", "text": "Share your referral link with training institutes."},
-            {"title": "Campus seats", "text": "Institutes buy seats; you earn commission on verified payments."},
+            {
+                "title": "Per-student campus billing",
+                "text": (
+                    "Refer institutes and earn commission on verified per-student campus payments "
+                    "(not seat packs)."
+                ),
+            },
         ],
     }
 

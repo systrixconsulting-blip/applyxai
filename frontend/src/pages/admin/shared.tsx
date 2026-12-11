@@ -59,16 +59,37 @@ export function AdminQuickLink({ to, label, icon: Icon }: { to: string; label: s
 /** A table that scrolls sideways on small screens instead of squashing columns. */
 export type TableHead = string | { label: string; align?: "left" | "right" };
 
-export function Table({ head, children, dim }: { head: TableHead[]; children: ReactNode; dim?: boolean }) {
+export function Table({
+  head,
+  children,
+  dim,
+  compact,
+}: {
+  head: TableHead[];
+  children: ReactNode;
+  dim?: boolean;
+  /** Tighter padding and middle-aligned cells for dense admin lists. */
+  compact?: boolean;
+}) {
   return (
     <div className={cx("table-scroll -mx-4 sm:-mx-5", dim && "opacity-70 transition-opacity")}>
-      <table className="min-w-full text-sm">
+      <table
+        data-density={compact ? "compact" : undefined}
+        className={cx("min-w-full", compact ? "text-[13px] leading-snug" : "text-sm")}
+      >
         <thead>
-          <tr className="border-b border-slate-200 bg-slate-50/80 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+          <tr className="border-b border-slate-200 bg-slate-50/80 text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500">
             {head.map((h) => {
               const { label, align } = typeof h === "string" ? { label: h, align: "left" as const } : h;
               return (
-                <th key={label} className={cx("whitespace-nowrap px-5 py-3 first:rounded-tl-lg last:rounded-tr-lg", align === "right" && "text-right")}>
+                <th
+                  key={label}
+                  className={cx(
+                    "whitespace-nowrap first:rounded-tl-lg last:rounded-tr-lg",
+                    compact ? "px-3 py-2" : "px-5 py-3",
+                    align === "right" && "text-right",
+                  )}
+                >
                   {label}
                 </th>
               );
@@ -82,7 +103,18 @@ export function Table({ head, children, dim }: { head: TableHead[]; children: Re
 }
 
 export function Td({ children, className }: { children: ReactNode; className?: string }) {
-  return <td className={cx("px-5 py-3.5 align-top text-slate-700", className)}>{children}</td>;
+  return (
+    <td
+      className={cx(
+        "text-slate-700",
+        "px-5 py-3.5 align-top",
+        "[[data-density=compact]_&]:px-3 [[data-density=compact]_&]:py-2 [[data-density=compact]_&]:align-middle",
+        className,
+      )}
+    >
+      {children}
+    </td>
+  );
 }
 
 export function UserLink({ id, email }: { id: string; email: string }) {
@@ -111,6 +143,7 @@ export function SubBadge({ sub }: { sub: Subscription }) {
 
 export function providerLabel(provider: string): string {
   if (provider === "admin") return "Complimentary";
+  if (provider === "per_student") return "Per candidate";
   if (provider === "null") return "Dev (no payment)";
   return provider.charAt(0).toUpperCase() + provider.slice(1);
 }

@@ -85,11 +85,23 @@ celery_app.conf.update(
         },
         "discover-jobs": {
             "task": "applyxai.discover_jobs",
-            "schedule": 3600.0,
+            "schedule": 900.0,
+        },
+        "telegram-channel-updates": {
+            "task": "applyxai.telegram_channel_updates",
+            "schedule": 120.0,
+        },
+        "telegram-dialog-sync": {
+            "task": "applyxai.telegram_dialog_sync",
+            "schedule": float(getattr(settings, "TELEGRAM_DIALOG_SYNC_SECONDS", 900) or 900),
         },
         "scheduled-brief-searches": {
             "task": "applyxai.scheduled_brief_searches",
             "schedule": 900.0,
+        },
+        "career-automation-tick": {
+            "task": "applyxai.career_automation_tick",
+            "schedule": 60.0,
         },
     },
 )
@@ -178,6 +190,16 @@ def run_institute_scrape_job(job_id: str) -> str:
     return job_id
 
 
+@celery_app.task(name="applyxai.run_company_maps_scrape_job")
+def run_company_maps_scrape_job(job_id: str) -> str:
+    from backend.app.services import company_maps_scrape_service
+
+    with SessionLocal() as db:
+        company_maps_scrape_service.run_scrape_job(db, uuid.UUID(job_id))
+        db.commit()
+    return job_id
+
+
 @celery_app.task(name="applyxai.outreach_automation_tick")
 def outreach_automation_tick() -> str:
     from backend.app.services import institute_outreach_automation_service
@@ -211,9 +233,59 @@ def expire_job_signup_otps() -> int:
         return job_signup_service.expire_stale(db)
 
 
+@celery_app.task(name="applyxai.career_automation_tick")
+def career_automation_tick() -> dict:
+    """Advance server-side career workflows (search → match → apply / OTP waits)."""
+    from backend.app.services import career_automation_service
+
+    with SessionLocal() as db:
+        result = career_automation_service.tick(db)
+        db.commit()
+    return result
+
+
+@celery_app.task(name="applyxai.run_linkedin_profile_sync", bind=True, max_retries=1)
+def run_linkedin_profile_sync(self, run_id: str) -> dict:
+    """Execute LinkedIn Master Profile → profile fill on central Playwright."""
+    import uuid as _uuid
+
+    from backend.app.models import AutomationJob, User
+    from backend.app.services import linkedin_profile_playwright_service as li_pw
+
+    with SessionLocal() as db:
+        run = db.get(AutomationJob, _uuid.UUID(run_id))
+        if run is None:
+            return {"ok": False, "error": "run_missing"}
+        user = db.get(User, run.user_id)
+        if user is None:
+            return {"ok": False, "error": "user_missing"}
+        result = li_pw.execute_and_ingest(db, user, run)
+        db.commit()
+        return {
+            "ok": True,
+            "outcome": result.outcome,
+            "updated": result.updated,
+            "skipped": result.skipped,
+            "failed": result.failed,
+        }
+
+
+@celery_app.task(name="applyxai.run_job_site_profile_fill", bind=True, max_retries=1)
+def run_job_site_profile_fill(self, candidate_id: str, site_key: str) -> dict:
+    """Fill a job-board account from Master Profile (adapter registry)."""
+    import uuid as _uuid
+
+    from backend.app.services import job_site_profile_fill_service as fill_svc
+
+    with SessionLocal() as db:
+        result = fill_svc.run_fill(db, _uuid.UUID(candidate_id), site_key)
+        db.commit()
+        return result
+
+
 @celery_app.task(name="applyxai.discover_jobs")
 def discover_jobs() -> int:
-    """Scheduled catalogue refresh. Returns immediately while discovery is disabled."""
+    """Due-batch catalogue refresh (15m). Returns immediately while discovery is disabled."""
     if not settings.JOB_DISCOVERY_ENABLED:
         return 0
     from backend.app.services import job_discovery
@@ -222,6 +294,40 @@ def discover_jobs() -> int:
         started = job_discovery.scheduled_discover(db)
         db.commit()
     return started
+
+
+@celery_app.task(name="applyxai.telegram_channel_updates")
+def telegram_channel_updates() -> dict:
+    """Drain Bot API channel_post updates into telegram_channel_posts staging."""
+    if not settings.JOB_DISCOVERY_ENABLED or not getattr(settings, "TELEGRAM_JOB_DISCOVERY_ENABLED", False):
+        return {"ok": True, "skipped": True, "stored": 0}
+    from backend.app.services import telegram_service
+
+    with SessionLocal() as db:
+        result = telegram_service.drain_bot_updates(db)
+        db.commit()
+    return result
+
+
+@celery_app.task(name="applyxai.telegram_dialog_sync")
+def telegram_dialog_sync() -> dict:
+    """Re-scan admin Telegram account memberships; register newly joined channels/groups."""
+    if not getattr(settings, "TELEGRAM_JOB_DISCOVERY_ENABLED", False):
+        return {"ok": True, "skipped": True, "reason": "telegram_discovery_disabled"}
+    from backend.app.services import telegram_user_client
+
+    if not telegram_user_client.is_user_connected():
+        # Attempt session restore without failing the beat tick
+        try:
+            status = telegram_user_client.refresh_status()
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "skipped": True, "reason": str(exc)[:200]}
+        if status.get("status") != "connected":
+            return {"ok": True, "skipped": True, "reason": "not_connected"}
+    with SessionLocal() as db:
+        summary = telegram_user_client.sync_dialogs_to_sources(db)
+        db.commit()
+    return {"ok": True, **summary}
 
 
 @celery_app.task(name="applyxai.scheduled_brief_searches")

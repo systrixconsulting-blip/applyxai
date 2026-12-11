@@ -25,7 +25,7 @@ export function useSession() {
   });
 }
 
-const PUBLIC_QUERIES = new Set<unknown>([ME_KEY[0], "plans"]);
+const PUBLIC_QUERIES = new Set<unknown>([ME_KEY[0], "plans", "site"]);
 
 /** Forget everything cached for the previous user, without disturbing in-flight public queries. */
 export function forgetUser(client: QueryClient): void {

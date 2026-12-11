@@ -14,8 +14,9 @@ from sqlalchemy.orm import Session, joinedload
 from backend.app.core.config import settings
 from backend.app.core.errors import AppError
 from backend.app.core.pagination import PageParams, page_response
-from backend.app.models.outreach import InstituteLead, InstituteLeadChatMessage
+from backend.app.models.outreach import InstituteLead, InstituteLeadChatMessage, InstituteOutreachMessage
 from backend.app.services import whatsapp_bridge_client
+from backend.app.services.email_service import Email
 
 logger = logging.getLogger("applyxai.outreach.chat")
 
@@ -959,6 +960,9 @@ def send_whatsapp_reply(
     attachment_path: str | None = None,
     attachment_name: str = "",
 ) -> dict:
+    from backend.app.services import outreach_suppression_service
+
+    outreach_suppression_service.assert_not_suppressed(db, lead, "whatsapp")
     if _whatsapp_provider(db) == "cloud":
         from backend.app.services import whatsapp_cloud_client
         phone = (lead.whatsapp_phone or "").strip()
@@ -1035,6 +1039,51 @@ def send_whatsapp_reply(
     lead.whatsapp_phone = phone[:32]
     row = record_outbound(db, lead, body=stored_body[:8000], external_id=f"out:{uuid.uuid4()}")
     return {"message": chat_message_out(row), "bridge": result}
+
+
+def send_email_reply(db: Session, lead: InstituteLead, text: str, *, subject: str = "", mailer) -> dict:
+    """Outbound email chat reply via the same mailer path as institute outreach send."""
+    from backend.app.services import outreach_suppression_service
+
+    outreach_suppression_service.assert_not_suppressed(db, lead, "email")
+    cleaned = (text or "").strip()
+    if not cleaned:
+        raise AppError("VALIDATION_ERROR", "Message text is required.", 422)
+    profile = lead.profile.payload if lead.profile else {}
+    emails = profile.get("emails") or []
+    if not emails:
+        raise AppError("NO_EMAIL", "Lead has no email address.", 422)
+    to = str(emails[0]).strip()
+    if not to:
+        raise AppError("NO_EMAIL", "Lead has no email address.", 422)
+
+    subj = (subject or "").strip()
+    if not subj:
+        draft = db.scalar(
+            select(InstituteOutreachMessage)
+            .where(
+                InstituteOutreachMessage.lead_id == lead.id,
+                InstituteOutreachMessage.channel == "email",
+            )
+            .order_by(InstituteOutreachMessage.created_at.desc())
+            .limit(1)
+        )
+        if draft and (draft.subject or "").strip():
+            raw = draft.subject.strip()
+            subj = raw if raw.lower().startswith("re:") else f"Re: {raw}"
+        else:
+            name = (lead.display_name or "your institute").strip()
+            subj = f"Follow-up — {name}"[:500]
+
+    mailer.send(Email(to=to, subject=subj[:500], body=cleaned, html=""))
+    row = record_outbound(
+        db,
+        lead,
+        body=cleaned[:8000],
+        channel="email",
+        external_id=f"email:{uuid.uuid4()}",
+    )
+    return {"message": chat_message_out(row), "channel": "email", "to": to, "subject": subj[:500]}
 
 
 def verify_bridge_secret(provided: str) -> None:

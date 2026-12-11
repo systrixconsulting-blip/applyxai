@@ -5,6 +5,7 @@ from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.app.api.deps import get_mailer, require_admin, require_platform_host
@@ -32,7 +33,7 @@ from backend.app.schemas.admin import (
 from backend.app.schemas.institute import PasswordIn
 from backend.app.schemas.live_interview import SupportMessageIn
 from backend.app.schemas.platform_settings import (
-    AiIn, AuthEmailIn, CmsIn, EmailTemplatesIn, ElevenLabsTestIn, GstSettingsIn, JobSourcesIn,
+    AiIn, AuthEmailIn, CaptchaSettingsIn, CmsIn, EmailTemplatesIn, ElevenLabsTestIn, GstSettingsIn, JobSourcesIn,
     LiveInterviewSettingsIn, NotificationsIn, OutreachSettingsIn, OutreachTestIn, PaymentsIn, SmtpIn,
 )
 from backend.app.services import gst_service
@@ -188,10 +189,11 @@ def companies(
     q: str | None = Query(None, max_length=200),
     sort: str | None = Query(None, max_length=32, description="e.g. -last_seen, company, -jobs"),
     company_filter: str | None = Query(None, max_length=16, alias="filter", description="applied | search | jobs | ai_genuine | ai_doubt | ai_scam | ai_unchecked"),
+    status: str | None = Query(None, max_length=16, description="pending | approved — career-source verification tab"),
     params: PageParams = Depends(page_params),
     db: Session = Depends(get_db),
 ):
-    return ok(admin_service.list_companies(db, params, q=q, sort=sort, filter=company_filter))
+    return ok(admin_service.list_companies(db, params, q=q, sort=sort, filter=company_filter, status=status))
 
 
 @router.post("/companies/import", summary="Sync companies from Jobs catalogue and career-page job sources")
@@ -201,6 +203,77 @@ def import_companies(admin: User = Depends(require_admin), db: Session = Depends
     admin_service._audit(db, admin, "company.import", None, target_label="jobs+sources", **flat)
     db.commit()
     return ok(result)
+
+
+class CompanyMapsScrapeIn(BaseModel):
+    industry: str
+    city: str
+    country: str
+    state: str = ""
+    limit: int = 100
+    public_listing_attestation: bool = False
+
+
+@router.post("/companies/maps-scrape-jobs", summary="Start a Google Maps–oriented company discovery scrape")
+def start_company_maps_scrape(
+    body: CompanyMapsScrapeIn,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+    limiter: RateLimiter = Depends(get_rate_limiter),
+):
+    from backend.app.services import company_maps_scrape_service
+
+    limiter.hit("6/hour", "admin-company-maps-scrape", str(admin.id))
+    company_maps_scrape_service.check_prerequisites(db)
+    job = company_maps_scrape_service.create_job(
+        db,
+        admin_user_id=admin.id,
+        industry=body.industry,
+        city=body.city,
+        state=body.state,
+        country=body.country,
+        limit=body.limit,
+        attestation=body.public_listing_attestation,
+    )
+    admin_service._audit(
+        db, admin, "company.maps_scrape.start", None,
+        target_label=f"{body.industry} · {body.city}",
+        limit=body.limit,
+    )
+    db.commit()
+    company_maps_scrape_service.dispatch_job(db, job)
+    return ok(company_maps_scrape_service.job_out(job))
+
+
+@router.get("/companies/maps-scrape-jobs", summary="List Google Maps company scrape jobs")
+def list_company_maps_scrapes(
+    params: PageParams = Depends(page_params),
+    db: Session = Depends(get_db),
+):
+    from backend.app.services import company_maps_scrape_service
+
+    return ok(company_maps_scrape_service.list_jobs(db, params))
+
+
+@router.get("/companies/maps-scrape-jobs/{job_id}", summary="Google Maps company scrape job detail")
+def company_maps_scrape_detail(job_id: uuid.UUID, db: Session = Depends(get_db)):
+    from backend.app.services import company_maps_scrape_service
+
+    return ok(company_maps_scrape_service.job_out(company_maps_scrape_service.get_job(db, job_id)))
+
+
+@router.post("/companies/maps-scrape-jobs/{job_id}/cancel", summary="Cancel a queued or running Maps company scrape")
+def cancel_company_maps_scrape(
+    job_id: uuid.UUID,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from backend.app.services import company_maps_scrape_service
+
+    job = company_maps_scrape_service.cancel_job(db, job_id)
+    admin_service._audit(db, admin, "company.maps_scrape.cancel", None, target_label=str(job_id))
+    db.commit()
+    return ok(company_maps_scrape_service.job_out(job))
 
 
 @router.post("/companies/import-logos", summary="Fill employer logos from website domains for every company")
@@ -258,37 +331,140 @@ def company_detail(name: str = Query(min_length=1, max_length=255), db: Session 
     return ok(admin_service.company_detail(db, name))
 
 
-@router.post("/companies/enrich", summary="Search the web for HR contacts and job links (Firecrawl)")
-def enrich_company(name: str = Query(min_length=1, max_length=255), admin: User = Depends(require_admin), db: Session = Depends(get_db),
-                   limiter: RateLimiter = Depends(get_rate_limiter)):
+@router.post("/companies/job-source", summary="Add or verify this company as a company-career job source")
+def add_company_job_source(
+    name: str = Query(min_length=1, max_length=255),
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Promote a directory company (not a job portal) into Job sources after admin review."""
+    from backend.app.services import company_directory_service, job_discovery
+
+    profile = company_directory_service.get_or_create_profile(db, name.strip())
+    company_label = (profile.company_name or name.strip()).strip()
+    career = ""
+    for link in list(profile.job_links or []):
+        if not isinstance(link, dict):
+            continue
+        url = str(link.get("url") or "").strip()
+        if url.startswith(("http://", "https://")):
+            career = url
+            break
+    website = (profile.website or "").strip()
+    existing = job_discovery.find_job_source_for_company(db, company_label)
+    if existing is not None:
+        settings = dict(existing.settings or {})
+        website = website or str(settings.get("website_url") or settings.get("corporate_website") or "").strip()
+        career = career or str(settings.get("career_page_url") or existing.authorized_url or "").strip()
+    row = job_discovery.register_company_career_source(
+        db,
+        company_name=company_label,
+        website_url=website,
+        career_page_url=career,
+        industry=profile.industry or "",
+        admin_verified=True,
+    )
+    admin_service._audit(
+        db, admin, "company.job_source_add", None,
+        target_label=(profile.company_name or name.strip())[:200],
+        source_key=row.key,
+    )
+    db.commit()
+    detail = admin_service.company_detail(db, profile.company_name or name.strip())
+    return ok(detail)
+
+
+class CompanyEnrichIn(BaseModel):
+    website: str | None = None
+
+
+@router.post("/companies/enrich", summary="Crawl company website and public web pages for details and HR contacts")
+def enrich_company(
+    name: str = Query(min_length=1, max_length=255),
+    body: CompanyEnrichIn | None = None,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+    limiter: RateLimiter = Depends(get_rate_limiter),
+):
     limiter.hit("20/hour", "admin-company-enrich", name.strip().lower())
-    result = admin_service.enrich_company_directory(db, name)
+    result = admin_service.enrich_company_directory(db, name, website=(body.website if body else None))
     admin_service._audit(db, admin, "company.enrich", None, target_label=name.strip()[:200])
     db.commit()
     return ok(result)
 
 
-@router.post("/companies/enrich-bulk", summary="Queue HR profiling for every company in the current filter")
+@router.post("/companies/enrich-bulk", summary="Queue public-web profiling for many companies")
 def enrich_companies_bulk(
     q: str | None = Query(None, max_length=200),
     company_filter: str | None = Query(None, max_length=16, alias="filter"),
-    limit: int | None = Query(
-        None, ge=1, le=5000,
-        description="Optional cap. Omit to queue every matching company that still needs profiling.",
-    ),
-    force: bool = Query(False, description="Re-profile companies that are already ready"),
+    status: str | None = Query(None, max_length=16, description="pending | approved"),
+    limit: int | None = Query(10000, ge=1, le=15000, description="Max companies to queue"),
+    force: bool = Query(False, description="Re-profile even if recently completed"),
     admin: User = Depends(require_admin),
     db: Session = Depends(get_db),
     limiter: RateLimiter = Depends(get_rate_limiter),
 ):
     limiter.hit("4/hour", "admin-company-enrich-bulk", str(admin.id))
     result = admin_service.enrich_companies_bulk(
-        db, q=q, filter=company_filter, limit=limit, force=force,
+        db, q=q, filter=company_filter, status=status, limit=limit, force=force, background=True,
     )
     admin_service._audit(
-        db, admin, "company.enrich_bulk", None,
-        target_label=f"queued={result.get('queued', 0)}",
-        **{k: v for k, v in result.items() if k not in {"message", "companies"}},
+        db,
+        admin,
+        "company.enrich_bulk",
+        None,
+        queued=result.get("queued"),
+        scanned=result.get("scanned"),
+        status=status,
+        background=True,
+    )
+    db.commit()
+    return ok(result)
+
+
+@router.get("/companies/enrich-bulk/status", summary="Background company profiling progress")
+def enrich_companies_bulk_status(
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    return ok(admin_service.company_profiling_progress(db))
+
+
+class PendingMaintainIn(BaseModel):
+    purge_incomplete: bool = True
+    enrich: bool = True
+    enrich_limit: int = Field(500, ge=1, le=2000)
+    force_enrich: bool = False
+
+
+@router.post(
+    "/companies/pending-maintain",
+    summary="Pending companies: purge incomplete rows and queue full scrapes",
+)
+def maintain_pending_companies(
+    body: PendingMaintainIn | None = None,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+    limiter: RateLimiter = Depends(get_rate_limiter),
+):
+    """Remove pending directory companies missing a name or website, then scrape the rest."""
+    limiter.hit("2/hour", "admin-company-pending-maintain", str(admin.id))
+    payload = body or PendingMaintainIn()
+    result = admin_service.maintain_pending_companies(
+        db,
+        purge_incomplete=payload.purge_incomplete,
+        enrich=payload.enrich,
+        enrich_limit=payload.enrich_limit,
+        force_enrich=payload.force_enrich,
+    )
+    admin_service._audit(
+        db,
+        admin,
+        "company.pending_maintain",
+        None,
+        purged=result.get("purged"),
+        enrich_queued=result.get("enrich_queued"),
+        backfilled=result.get("backfilled_websites"),
     )
     db.commit()
     return ok(result)
@@ -417,6 +593,19 @@ def put_settings_outreach(body: OutreachSettingsIn, admin: User = Depends(requir
     admin_service.audit_settings(db, admin, "settings.outreach", {"firecrawl_configured": saved["firecrawl_api_key_configured"]})
     db.commit()
     return ok({"outreach": saved})
+
+
+@router.put("/settings/captcha", summary="Captcha solver (2Captcha / CapSolver) for server apply/signup")
+def put_settings_captcha(body: CaptchaSettingsIn, admin: User = Depends(require_admin),
+                         db: Session = Depends(get_db), limiter: RateLimiter = Depends(get_rate_limiter)):
+    limiter.hit("30/hour", "admin-settings", str(admin.id))
+    saved = ps.update_captcha(db, body)
+    admin_service.audit_settings(
+        db, admin, "settings.captcha",
+        {"enabled": saved["enabled"], "provider": saved["provider"], "configured": saved["api_key_configured"]},
+    )
+    db.commit()
+    return ok({"captcha": saved})
 
 
 @router.post("/settings/outreach/test", summary="Verify Firecrawl API key")
@@ -926,3 +1115,4 @@ def payout_status(payout_id: uuid.UUID, body: dict, admin: User = Depends(requir
     admin_service._audit(db, admin, "payout.status", None, target_label=str(payout_id), status=status.value)
     db.commit()
     return ok(partner_service.payout_out(row))
+

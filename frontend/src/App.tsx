@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, type ReactNode } from "react";
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { Spinner } from "./components/ui";
 import { GuestOnly, RequireAdmin, RequireAuth, RequireInstitute, RequireInternalAgent, RequireOnboarded, RequirePartner } from "./auth/session";
 import { AppShell } from "./layouts/AppShell";
@@ -16,10 +16,15 @@ import { AdminCataloguePage } from "./pages/admin/Catalogue";
 import { AdminConnectPage } from "./pages/admin/Connect";
 import { AdminFinancePage } from "./pages/admin/Finance";
 import PortalsPage from "./pages/admin/Portals";
+import { AdminJobPortalsPage } from "./pages/admin/JobPortals";
+import { AdminSocialMediaSourcesPage } from "./pages/admin/SocialMediaSources";
 import { AdminJobSourcesPage } from "./pages/admin/JobSources";
+import { AdminJobSourcesFailedPage } from "./pages/admin/JobSourcesFailed";
+import { AdminJobSourcesLivePage } from "./pages/admin/JobSourcesLive";
 import { AdminStaffPage } from "./pages/admin/Staff";
 import { AdminPlansPage } from "./pages/admin/Plans";
 import { AdminSystemPage } from "./pages/admin/System";
+import { AdminWorkforcePage } from "./pages/admin/Workforce";
 import { AdminInstitutePage, AdminInstitutesPage, AdminPartnerPage, AdminPartnersPage } from "./pages/admin/Orgs";
 import {
   AdminOutreachLeadDetailPage,
@@ -35,6 +40,11 @@ import {
   InstituteDashboardPage, InstitutePlacementsPage, InstituteProfilePage, InstituteReportsPage,
   InstituteSettingsPage, InstituteStudentsPage,
 } from "./pages/institute/Pages";
+import {
+  InstituteApplicationsPage,
+  InstituteInterviewsPage,
+  InstituteOffersPage,
+} from "./pages/institute/Pipeline";
 import { InstituteStudentPage } from "./pages/institute/Student";
 import {
   PartnerCampaignsPage, PartnerCommissionsPage, PartnerDashboardPage, PartnerInstitutesPage,
@@ -45,10 +55,9 @@ import { InstituteRegisterPage, PartnerRegisterPage } from "./pages/RegisterWork
 import { InvitePage } from "./pages/Invite";
 import { ReferralPage } from "./pages/Referral";
 import { ApplicationsPage } from "./pages/app/Applications";
+import { InterviewSchedulesPage, OffersPage } from "./pages/app/Pipeline";
 import { AdminPreparationMonitorPage } from "./pages/app/Preparations";
 import { AdminExecutionsPage } from "./pages/executions/Pages";
-import { AgentConnectPage } from "./pages/app/AgentConnect";
-import { AutomationPage } from "./pages/app/Automation";
 import { CandidateCataloguePage } from "./pages/app/Catalogue";
 import { BillingPage } from "./pages/app/Billing";
 import { PaymentHistoryPage } from "./pages/app/PaymentHistory";
@@ -60,6 +69,7 @@ import { VaultPage } from "./pages/app/Vault";
 import { AdminSupportPage } from "./pages/admin/Support";
 import { DashboardPage } from "./pages/app/Dashboard";
 import { JobsPage } from "./pages/app/Jobs";
+import { WorkforcePage } from "./pages/app/Workforce";
 const MockInterviewSetupPage = lazy(() =>
   import("./pages/app/MockInterview").then((m) => ({ default: m.MockInterviewSetupPage })),
 );
@@ -70,23 +80,8 @@ const MockInterviewReportPage = lazy(() =>
   import("./pages/app/MockInterview").then((m) => ({ default: m.MockInterviewReportPage })),
 );
 
-function MockInterviewRoute({ children }: { children: ReactNode }) {
-  return (
-    <Suspense
-      fallback={
-        <div className="flex justify-center py-16">
-          <Spinner />
-        </div>
-      }
-    >
-      {children}
-    </Suspense>
-  );
-}
 import {
-  AutomationSettingsPage,
   CustomQuestionsPage,
-  JobLoginsPage,
   JobSearchPreferencesPage,
   NotFoundPage,
   NotificationsPage,
@@ -103,6 +98,49 @@ import {
   InternalCandidatePage, InternalCandidatesPage, InternalDashboardPage, InternalExecutionsPage, InternalMessagesPage, InternalPreparationsPage,
 } from "./pages/internal/Pages";
 import { CandidateJobPage } from "./pages/internal/CandidateJobPage";
+
+function MockInterviewRoute({ children }: { children: ReactNode }) {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex justify-center py-16">
+          <Spinner />
+        </div>
+      }
+    >
+      {children}
+    </Suspense>
+  );
+}
+
+/** Soft redirect for retired routes — keeps bookmarks working with a brief notice + CTA. */
+function MovedRoute({
+  to,
+  title,
+  description,
+  delayMs = 1600,
+}: {
+  to: string;
+  title: string;
+  description?: string;
+  delayMs?: number;
+}) {
+  const navigate = useNavigate();
+  useEffect(() => {
+    const timer = window.setTimeout(() => navigate(to, { replace: true }), delayMs);
+    return () => window.clearTimeout(timer);
+  }, [delayMs, navigate, to]);
+  return (
+    <div className="mx-auto max-w-lg px-4 py-16 text-center">
+      <h1 className="text-lg font-semibold text-slate-900">{title}</h1>
+      {description ? <p className="mt-2 text-sm text-slate-600">{description}</p> : null}
+      <p className="mt-3 text-xs text-slate-500">Redirecting automatically…</p>
+      <Link to={to} replace className="mt-4 inline-block text-sm font-medium text-brand-700 hover:underline">
+        Continue now
+      </Link>
+    </div>
+  );
+}
 
 function ScrollToTop() {
   const { pathname, hash } = useLocation();
@@ -172,10 +210,30 @@ export function App() {
         <Route index element={<DashboardPage />} />
         <Route path="jobs" element={<JobsPage />} />
         <Route path="applications" element={<ApplicationsPage />} />
+        <Route path="interview-schedules" element={<InterviewSchedulesPage />} />
+        <Route path="offers" element={<OffersPage />} />
         {/* Candidates no longer prepare or authorize applications themselves. Old bookmarks and
             notification links land on the dashboard instead of a 404. */}
-        <Route path="preparations" element={<Navigate to="/app" replace />} />
-        <Route path="executions" element={<Navigate to="/app" replace />} />
+        <Route
+          path="preparations"
+          element={
+            <MovedRoute
+              to="/app"
+              title="Preparations moved"
+              description="Candidates no longer manage preparations here. Opening your dashboard."
+            />
+          }
+        />
+        <Route
+          path="executions"
+          element={
+            <MovedRoute
+              to="/app"
+              title="Executions moved"
+              description="Application execution is handled by agents. Opening your dashboard."
+            />
+          }
+        />
         <Route
           path="mock-interview"
           element={
@@ -200,16 +258,62 @@ export function App() {
             </MockInterviewRoute>
           }
         />
-        <Route path="automation" element={<AutomationPage />} />
-        <Route path="job-logins" element={<JobLoginsPage />} />
-        <Route path="automation/connect" element={<AgentConnectPage />} />
+        <Route
+          path="automation"
+          element={
+            <MovedRoute
+              to="/app/applications"
+              title="Auto Apply moved"
+              description="Applications are handled by your career team. Track outcomes under My Applications."
+            />
+          }
+        />
+        <Route
+          path="job-logins"
+          element={
+            <MovedRoute
+              to="/app/vault"
+              title="Job logins moved"
+              description="Job site logins now live under Vault with your other credentials."
+            />
+          }
+        />
+        <Route
+          path="automation/connect"
+          element={
+            <MovedRoute
+              to="/app/applications"
+              title="Desktop agent not required"
+              description="Automation runs with the internal agent. Track outcomes under My Applications."
+            />
+          }
+        />
         <Route path="resumes" element={<ResumesPage />} />
-        <Route path="preferences" element={<Navigate to="/app/questions" replace />} />
+        <Route path="workforce" element={<WorkforcePage />} />
+        <Route
+          path="preferences"
+          element={
+            <MovedRoute
+              to="/app/questions"
+              title="Preferences moved"
+              description="Job and screening preferences now live under Custom questions."
+            />
+          }
+        />
         <Route path="job-setup" element={<JobSetupPage />} />
         <Route path="vault" element={<VaultPage />} />
         <Route path="questions" element={<CustomQuestionsPage />} />
         <Route path="profile" element={<ProfilePage />} />
-        <Route path="settings/automation" element={<AutomationSettingsPage />} />
+        <Route
+          path="settings/automation"
+          element={
+            <MovedRoute
+              to="/app/settings"
+              title="Automation settings moved"
+              description="Auto Apply is managed by your career team."
+            />
+          }
+        />
         <Route path="automation/search" element={<JobSearchPreferencesPage />} />
         <Route path="billing" element={<BillingPage />} />
         <Route path="catalogue" element={<CandidateCataloguePage />} />
@@ -254,10 +358,15 @@ export function App() {
         <Route path="finance" element={<AdminFinancePage />} />
         <Route path="connect" element={<AdminConnectPage />} />
         <Route path="portals" element={<PortalsPage />} />
+        <Route path="job-portals" element={<AdminJobPortalsPage />} />
+        <Route path="social-media-sources" element={<AdminSocialMediaSourcesPage />} />
+        <Route path="job-sources/live" element={<AdminJobSourcesLivePage />} />
+        <Route path="job-sources/failed" element={<AdminJobSourcesFailedPage />} />
         <Route path="job-sources" element={<AdminJobSourcesPage />} />
         <Route path="staff" element={<AdminStaffPage />} />
         <Route path="support" element={<AdminSupportPage />} />
         <Route path="system" element={<AdminSystemPage />} />
+        <Route path="workforce" element={<AdminWorkforcePage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
 
@@ -265,12 +374,42 @@ export function App() {
         <Route index element={<InstituteDashboardPage />} />
         <Route path="students" element={<InstituteStudentsPage />} />
         <Route path="students/:id" element={<InstituteStudentPage />} />
-        <Route path="invitations" element={<Navigate to="/institute/students" replace />} />
+        <Route
+          path="invitations"
+          element={
+            <MovedRoute
+              to="/institute/students"
+              title="Invitations moved"
+              description="Invites are managed from the Students roster."
+            />
+          }
+        />
         {/* No seats page and no subscription: billing is per student, on the Students page. */}
-        <Route path="seats" element={<Navigate to="/institute/students" replace />} />
-        <Route path="subscription" element={<Navigate to="/institute/students" replace />} />
+        <Route
+          path="seats"
+          element={
+            <MovedRoute
+              to="/institute/students"
+              title="Seats retired"
+              description="Institute billing is per student on the Students page."
+            />
+          }
+        />
+        <Route
+          path="subscription"
+          element={
+            <MovedRoute
+              to="/institute/students"
+              title="Subscription retired"
+              description="Campus subscription husks were removed; manage students and billing from Students."
+            />
+          }
+        />
         <Route path="placements" element={<InstitutePlacementsPage />} />
         <Route path="reports" element={<InstituteReportsPage />} />
+        <Route path="applications" element={<InstituteApplicationsPage />} />
+        <Route path="interviews" element={<InstituteInterviewsPage />} />
+        <Route path="offers" element={<InstituteOffersPage />} />
         <Route path="profile" element={<InstituteProfilePage />} />
         <Route path="settings" element={<InstituteSettingsPage />} />
         <Route path="billing" element={<InstituteBillingPage />} />

@@ -26,6 +26,69 @@ def test_compute_exclusive_inter_state():
     assert totals["total_cents"] == 11_800
 
 
+def test_apply_exclusive_gst_adds_tax_when_enabled(db):
+    row = db.get(PlatformSettings, PLATFORM_SETTINGS_KEY)
+    if row is None:
+        row = PlatformSettings(key=PLATFORM_SETTINGS_KEY)
+        db.add(row)
+    row.gst = {
+        "enabled": True,
+        "pricing_tax_exclusive": True,
+        "rate_percent": 18,
+        "state_code": "29",
+        "gstin": "29AAAAA0000A1Z5",
+        "legal_name": "ApplyXAI Test",
+    }
+    db.commit()
+    out = gst_service.apply_exclusive_gst(db, 10_000)
+    assert out["taxable_cents"] == 10_000
+    assert out["tax_cents"] == 1800
+    assert out["total_cents"] == 11_800
+
+
+def test_apply_exclusive_gst_noop_when_disabled(db):
+    row = db.get(PlatformSettings, PLATFORM_SETTINGS_KEY)
+    if row is None:
+        row = PlatformSettings(key=PLATFORM_SETTINGS_KEY)
+        db.add(row)
+    row.gst = {"enabled": False, "pricing_tax_exclusive": True, "rate_percent": 18}
+    db.commit()
+    out = gst_service.apply_exclusive_gst(db, 10_000)
+    assert out["tax_cents"] == 0
+    assert out["total_cents"] == 10_000
+
+
+def test_charge_cents_includes_exclusive_gst(db):
+    from backend.app.models import Plan
+    from backend.app.models.enums import PlanKind
+    from backend.app.services import billing_service
+
+    row = db.get(PlatformSettings, PLATFORM_SETTINGS_KEY)
+    if row is None:
+        row = PlatformSettings(key=PLATFORM_SETTINGS_KEY)
+        db.add(row)
+    row.gst = {
+        "enabled": True,
+        "pricing_tax_exclusive": True,
+        "rate_percent": 18,
+        "state_code": "29",
+    }
+    plan = Plan(
+        code="gst-test-pro",
+        name="GST Test Pro",
+        kind=PlanKind.PERSONAL,
+        price_cents=99900,
+        currency="INR",
+        interval="month",
+        limits={},
+        sort_order=99,
+        is_active=True,
+    )
+    db.add(plan)
+    db.commit()
+    assert billing_service.charge_cents(plan, db) == 117_882  # 99900 + 18%
+
+
 def test_validate_gstin_rejects_bad():
     with pytest.raises(Exception):
         gst_service.validate_gstin("not-a-gstin")

@@ -1,6 +1,6 @@
 import uuid
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Response, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Query, Response, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -85,10 +85,11 @@ def dashboard(ctx=Depends(require_institute_member), db: Session = Depends(get_d
 
 
 @router.get("/students")
-def students(status: AssignmentStatus | None = None, params: PageParams = Depends(page_params),
+def students(status: AssignmentStatus | None = None, q: str | None = Query(None, max_length=200),
+             params: PageParams = Depends(page_params),
              ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
     _user, institute, _member = ctx
-    return ok(institute_service.list_assignments(db, institute, params, status=status))
+    return ok(institute_service.list_assignments(db, institute, params, status=status, q=q))
 
 
 @router.get("/students/{assignment_id}")
@@ -241,10 +242,16 @@ def invitations(ctx=Depends(require_institute_member), db: Session = Depends(get
     return ok({"items": institute_service.list_invites(db, institute)})
 
 
-@router.get("/seats")
+@router.get("/seats", summary="Legacy seat inventory (per-student billing UI; endpoint retained)")
 def seats(ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
     _user, institute, _member = ctx
-    return ok({"items": institute_service.list_seats(db, institute), "counts": institute_service.seat_counts(db, institute.id)})
+    return ok({
+        "items": institute_service.list_seats(db, institute),
+        "counts": institute_service.seat_counts(db, institute.id),
+        "billing_model": "per_student",
+        "deprecated_ui": True,
+        "message": "Campus UI uses Students + Billing (per-student). Seat rows remain for assignment bookkeeping.",
+    })
 
 
 @router.get("/plans")
@@ -265,14 +272,19 @@ def plans(db: Session = Depends(get_db)):
     return ok({"plans": items})
 
 
-@router.get("/subscription")
+@router.get("/subscription", summary="Legacy campus subscription (per-student billing UI; endpoint retained)")
 def subscription(ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
     _user, institute, _member = ctx
-    return ok({"subscription": billing_service.sub_out(institute_service.current_subscription(db, institute.id)),
-               "seats": institute_service.seat_counts(db, institute.id)})
+    return ok({
+        "subscription": billing_service.sub_out(institute_service.current_subscription(db, institute.id)),
+        "seats": institute_service.seat_counts(db, institute.id),
+        "billing_model": "per_student",
+        "deprecated_ui": True,
+        "message": "Use Students + Billing for per-student advances. Subscription pack UI is retired.",
+    })
 
 
-@router.post("/subscription/checkout")
+@router.post("/subscription/checkout", summary="Legacy campus subscription checkout (prefer student checkout)")
 def checkout(body: dict, ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
     user, institute, member = ctx
     institute_service.require_active(institute)
@@ -280,10 +292,17 @@ def checkout(body: dict, ctx=Depends(require_institute_member), db: Session = De
     provider = get_payment_provider(db)
     result = billing_service.checkout(db, user, provider, str(body.get("plan") or ""), institute_id=institute.id)
     db.commit()
+    if isinstance(result, dict):
+        result = {
+            **result,
+            "billing_model": "per_student",
+            "deprecated_ui": True,
+            "message": "Prefer /institute/students checkout for per-student advances.",
+        }
     return ok(result)
 
 
-@router.get("/payments", summary="What the institute has paid for seats")
+@router.get("/payments", summary="Institute payments for per-student campus advances")
 def institute_payments(params: PageParams = Depends(page_params), ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
     _user, institute, _member = ctx
     return ok(institute_service.list_payments(db, institute, params))
@@ -469,6 +488,44 @@ def put_settings(body: InstituteSettingsIn, ctx=Depends(require_institute_member
     institute_service.save_settings(db, institute, body.model_dump(exclude_none=True), actor=user)
     db.commit()
     return ok(institute_service.institute_out(db, institute))
+
+
+@router.get("/domains", summary="Campus domains registered for this institute")
+def institute_domains(ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
+    _user, institute, _member = ctx
+    from backend.app.services.domain_golive_service import edge_public_info, list_institute_domains
+
+    return ok({"items": list_institute_domains(db, institute), "edge": edge_public_info()})
+
+
+@router.post("/domains/{domain_id}/challenge", summary="Create ownership TXT challenge")
+def institute_domain_challenge(
+    domain_id: uuid.UUID, ctx=Depends(require_institute_member), db: Session = Depends(get_db),
+):
+    user, institute, member = ctx
+    institute_service.require_admin_member(member)
+    from backend.app.services.domain_golive_service import ensure_challenge
+
+    result = ensure_challenge(db, user, institute, domain_id)
+    db.commit()
+    return ok(result)
+
+
+@router.post("/domains/{domain_id}/go-live", summary="Verify DNS/TLS and activate this campus domain")
+def institute_domain_go_live(
+    domain_id: uuid.UUID, ctx=Depends(require_institute_member), db: Session = Depends(get_db),
+):
+    user, institute, member = ctx
+    institute_service.require_admin_member(member)
+    from backend.app.services.domain_golive_service import go_live
+
+    try:
+        result = go_live(db, user, institute, domain_id)
+    except Exception:
+        db.commit()
+        raise
+    db.commit()
+    return ok(result)
 
 
 invites = APIRouter(prefix="/invites", tags=["invites"])

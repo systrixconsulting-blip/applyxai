@@ -86,7 +86,9 @@ describe("institute portal wiring", () => {
     expect(screen.queryByRole("button", { name: "Home page" })).toBeNull();
     expect(screen.queryByLabelText("Default invite note")).toBeNull();
     expect(screen.queryByLabelText("Invite expiry (days)")).toBeNull();
-    expect(await screen.findByLabelText("Low-seat warning at")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Low-seat warning at")).toBeNull();
+    expect(screen.queryByLabelText("Email when seats run low")).toBeNull();
+    expect(await screen.findByLabelText("Timezone")).toBeInTheDocument();
     await user.type(await screen.findByLabelText("Custom domain"), "harbor.edu.in");
     await user.type(await screen.findByLabelText("Custom subdomain"), "students.harbor.edu.in");
     await user.click(await screen.findByRole("radio", { name: "Forest" }));
@@ -303,7 +305,7 @@ describe("institute portal wiring", () => {
     expect(within(dialog).getByRole("heading", { name: "Release this candidate?" })).toBeInTheDocument();
     expect(dialog).toHaveTextContent(/will no longer be bound to this campus/i);
     expect(dialog).toHaveTextContent(/must buy a candidate plan to apply/i);
-    expect(dialog).toHaveTextContent(/seats stay with the institute/i);
+    expect(dialog).toHaveTextContent(/campus roster and billing remain with the institute/i);
     await userEvent.click(within(dialog).getByRole("button", { name: "Release" }));
     await vi.waitFor(() => expect(calls.some((c) => c.key === "POST /api/institute/students/a1/release")).toBe(true));
     expect(await screen.findByText(/Candidate released\. They must buy a personal plan to apply/)).toBeInTheDocument();
@@ -539,7 +541,7 @@ describe("institute portal wiring", () => {
     expect(screen.queryByText("No active students")).toBeInTheDocument();
   });
 
-  it("shows no seat banner when every seat is assigned, since seats are created per student", async () => {
+  it("does not show seat inventory warnings because billing is per candidate", async () => {
     mockApi({
       "GET /api/institute/profile": {
         ...campus,
@@ -547,31 +549,11 @@ describe("institute portal wiring", () => {
       },
     });
     renderPage(<InstituteSettingsPage />);
-    expect(await screen.findByLabelText("Low-seat warning at")).toBeInTheDocument();
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.queryByText(/No open seats/)).toBeNull();
+    expect(await screen.findByLabelText("Timezone")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Low-seat warning at")).toBeNull();
+    expect(screen.queryByLabelText("Email when seats run low")).toBeNull();
+    expect(screen.queryByText(/open seats/i)).toBeNull();
     expect(screen.queryByText(/at or below the warning/)).toBeNull();
-  });
-
-  it("warns, without promising a future email, when seats are low but not gone", async () => {
-    mockApi({
-      "GET /api/institute/profile": {
-        ...campus,
-        seats: { ...seats, available: 2, assigned: 8 },
-      },
-    });
-    renderPage(<InstituteSettingsPage />);
-    const banner = await screen.findByText(/2 open seats — at or below the warning of 3/);
-    expect(banner).toBeInTheDocument();
-    expect(banner).not.toHaveTextContent(/will go out/);
-    expect(screen.queryByRole("alert")).toBeNull();
-  });
-
-  it("shows no seat banner when seats are above the warning", async () => {
-    mockApi({ "GET /api/institute/profile": campus }); // 8 of 10 available, warning at 3.
-    renderPage(<InstituteSettingsPage />);
-    expect(await screen.findByLabelText("Low-seat warning at")).toBeInTheDocument();
-    expect(screen.queryByText(/open seats? — at or below the warning/)).toBeNull();
-    expect(screen.queryByText(/No open seats/)).toBeNull();
+    expect(screen.getByText(/Pay per candidate with no seat inventory/i)).toBeInTheDocument();
   });
 });

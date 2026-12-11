@@ -1,8 +1,8 @@
 {
   "name": "applyxai-desktop",
-  "version": "1.2.27",
+  "version": "1.3.0",
   "private": true,
-  "description": "ApplyXAI Desktop - full web app with embedded automation worker",
+  "description": "ApplyXAI Desktop - workspace shell, live interview, and LinkedIn profile sync (apply is server-side)",
   "main": "dist/main.js",
   "scripts": {
     "build": "tsc",

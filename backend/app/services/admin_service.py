@@ -5,6 +5,7 @@ the payment provider holds (cards, UPI IDs).
 """
 
 import logging
+import threading
 import uuid
 from datetime import datetime, time, timedelta, timezone
 from time import monotonic
@@ -754,15 +755,49 @@ def list_companies(
     q: str | None = None,
     sort: str | None = None,
     filter: str | None = None,
+    status: str | None = None,
 ) -> dict:
     """Every company in the directory, plus employers from jobs/search filters."""
+    from backend.app.models import JobSource
     from backend.app.services import (
         company_ai_service, company_directory_service, company_logo_service, company_names,
     )
-    from backend.app.services.job_discovery import company_key as _ai_key
+    from backend.app.services.job_discovery import (
+        company_key as _ai_key,
+        company_source_verified,
+        source_kind,
+    )
 
     company_key_expr = func.lower(func.trim(Job.company))
     boards = company_names.board_names(db)
+    # Capture before the JobSource loop — that loop used to reuse the name `status`
+    # and overwrite this query param (so pending/approved tabs never filtered).
+    approval = (status or "").strip().lower()
+
+    # co-* career sources → verified / linked status keyed by company name variants
+    source_status: dict[str, str] = {}
+    for row in db.scalars(
+        select(JobSource).where(
+            or_(JobSource.key.like("co-%"), func.lower(JobSource.name).like("% careers")),
+        )
+    ):
+        if source_kind(row) != "company_career":
+            continue
+        settings = row.settings or {}
+        names = [
+            _company_name_from_job_source(row.name or ""),
+            str(settings.get("company_name") or "").strip(),
+        ]
+        src_status = "verified" if company_source_verified(row) else "linked"
+        for raw in names:
+            if not raw:
+                continue
+            for candidate in {raw.strip().lower(), (_ai_key(raw) or "").strip()}:
+                if not candidate:
+                    continue
+                if source_status.get(candidate) == "verified":
+                    continue
+                source_status[candidate] = src_status
 
     # Job activity is a small set compared with the directory — aggregate once.
     job_stats: dict[str, dict] = {}
@@ -894,17 +929,21 @@ def list_companies(
             continue
         profile = directory.get(key) or (directory.get(ai_key) if ai_key else None)
         domains = (review.official_domains or []) if review is not None else []
+        verified_status = source_status.get(key) or (source_status.get(ai_key) if ai_key else None)
+        website = (profile.website if profile else "") or (f"https://{domains[0]}" if domains else "")
+        logo_url = (profile.logo_url if profile else "") or ""
+        if not logo_url and website:
+            logo_url = company_logo_service.logo_url_for_website(website)
+        if not logo_url and domains:
+            logo_url = company_logo_service.logo_url_for_domain(domains[0])
         items.append({
             "ai": None if review is None else {
                 "verdict": review.verdict, "confidence": review.confidence, "company_type": review.company_type,
                 "summary": review.summary,
             },
-            "website": (profile.website if profile else "") or (f"https://{domains[0]}" if domains else ""),
+            "website": website,
             "location": (profile.location if profile else "") or "",
-            "logo_url": (
-                (profile.logo_url if profile else "")
-                or (company_logo_service.logo_url_for_domain(domains[0]) if domains else "")
-            ),
+            "logo_url": logo_url,
             "company": company,
             "users": len(entry["people"]),
             "user_emails": emails[:8],
@@ -912,7 +951,24 @@ def list_companies(
             "applied": entry["applied"],
             "search_filters": len(entry["filter_users"]),
             "last_seen": _iso(entry["last_seen"]),
+            "verified_source": verified_status == "verified",
+            "has_job_source": verified_status is not None,
         })
+
+    def _has_http_website(row: dict) -> bool:
+        site = str(row.get("website") or "").strip().lower()
+        return site.startswith("http://") or site.startswith("https://")
+
+    # Pending companies without a website are not actionable — drop them from the list.
+    # Approved (verified career source) rows stay even if the website field is empty.
+    items = [row for row in items if row["verified_source"] or _has_http_website(row)]
+
+    approved_n = sum(1 for row in items if row["verified_source"])
+    pending_n = len(items) - approved_n
+    if approval == "approved":
+        items = [row for row in items if row["verified_source"]]
+    elif approval == "pending":
+        items = [row for row in items if not row["verified_source"]]
 
     _sort_company_items(items, sort)
     # Queue AI checks after building the page so listing stays fast.
@@ -928,7 +984,13 @@ def list_companies(
                 company_ai_service.schedule_ai_checks(unchecked_names)
         except Exception:
             logger.exception("Auto-queue of company AI checks failed")
-    return page_response(page_items, len(items), params)
+    payload = page_response(page_items, len(items), params)
+    payload["counts"] = {
+        "all": approved_n + pending_n,
+        "approved": approved_n,
+        "pending": pending_n,
+    }
+    return payload
 
 
 def company_detail(db: Session, name: str) -> dict:
@@ -941,6 +1003,8 @@ def company_detail(db: Session, name: str) -> dict:
         raise AppError("NOT_FOUND", "Company not found", 404)
 
     profile = company_directory_service.get_profile(db, name)
+    if company_directory_service.clear_stale_firecrawl_error(profile):
+        db.commit()
 
     jobs: dict[str, dict] = {}
     published: dict[str, dict] = {}
@@ -1255,6 +1319,11 @@ def company_detail(db: Session, name: str) -> dict:
     )
     portals_view = [portal_service.public_portal(row) for row in portal_rows]
 
+    from backend.app.services import company_intelligence, job_discovery as discovery_service
+
+    job_source_row = discovery_service.find_job_source_for_company(db, display)
+    job_source_view = discovery_service.public_source(job_source_row) if job_source_row is not None else None
+
     return {
         "company": display,
         "users": len(applicants),
@@ -1284,9 +1353,15 @@ def company_detail(db: Session, name: str) -> dict:
         "industry": (profile.industry if profile else "") or "",
         "about": (profile.about if profile else "") or "",
         "logo_url": logo_url,
+        "intelligence": (
+            company_intelligence.intelligence_for_api(getattr(profile, "intelligence", None))
+            if profile is not None
+            else None
+        ),
         "ai": ai_view,
         "trust": trust_view,
         "portals": portals_view,
+        "job_source": job_source_view,
     }
 
 
@@ -1525,9 +1600,6 @@ def import_companies_from_job_sources(db: Session) -> dict:
     from backend.app.services import company_ai_service
 
     ai_queued = company_ai_service.schedule_ai_checks(new_names) if new_names else 0
-    enrich = company_directory_service.schedule_enrichment_bulk(db, new_names, force=False) if new_names else {
-        "queued": [], "skipped_ready": 0, "skipped_running": 0,
-    }
     return {
         "found": created + updated,
         "created": created,
@@ -1536,7 +1608,7 @@ def import_companies_from_job_sources(db: Session) -> dict:
         "skipped": skipped,
         "with_website": with_website,
         "ai_queued": ai_queued,
-        "enrich_queued": len(enrich.get("queued") or []),
+        "enrich_queued": 0,
         "source": "job_sources",
     }
 
@@ -1624,13 +1696,44 @@ def import_companies_from_jobs(db: Session, *, include_job_sources: bool = True)
     }
 
 
-def enrich_company_directory(db: Session, name: str) -> dict:
+def enrich_company_directory(db: Session, name: str, *, website: str | None = None) -> dict:
+    from backend.app.core.errors import AppError
     from backend.app.services import company_directory_service
 
-    company_directory_service.get_or_create_profile(db, name)
+    display = str(name or "").strip()
+    if len(display) < 2:
+        raise AppError("VALIDATION_ERROR", "Company name is required before profiling.", 422)
+    profile = company_directory_service.get_or_create_profile(db, display)
+    company_directory_service.clear_stale_firecrawl_error(profile)
+
+    # Optional website from Save & start — apply before validation so edit→enrich can't race a missing site.
+    incoming = str(website or "").strip()
+    if incoming:
+        if not incoming.lower().startswith(("http://", "https://")):
+            raise AppError("VALIDATION_ERROR", "The website must start with http:// or https://.", 422)
+        profile.website = incoming[:512]
+
+    site = str(profile.website or "").strip()
+    if not site.lower().startswith(("http://", "https://")):
+        raise AppError(
+            "WEBSITE_REQUIRED",
+            "Add the company website (https://…) before running company profiling.",
+            422,
+        )
+    # Ensure the key matches the name used for enrichment (avoids orphan rows after renames).
+    want_key = company_directory_service.company_key(display)
+    if want_key and profile.company_key != want_key:
+        other = company_directory_service.get_profile(db, display)
+        if other is not None and other.id != profile.id:
+            if not str(profile.website or "").strip() and str(other.website or "").strip():
+                profile.website = other.website
+            db.delete(other)
+            db.flush()
+        profile.company_key = want_key
+        profile.company_name = display[:255]
     db.commit()
-    company_directory_service.schedule_enrichment(name, force=True)
-    return company_detail(db, name)
+    company_directory_service.schedule_enrichment(profile.company_name or display, force=True)
+    return company_detail(db, profile.company_name or display)
 
 
 def _enrich_companies_bulk_work(
@@ -1638,13 +1741,14 @@ def _enrich_companies_bulk_work(
     *,
     q: str | None = None,
     filter: str | None = None,
+    status: str | None = None,
     limit: int | None = None,
     force: bool = False,
 ) -> dict:
-    """Scan the company list and enqueue Firecrawl HR profiling (may take a while)."""
+    """Scan the company list and enqueue public-web HR profiling (may take a while)."""
     from backend.app.services import company_directory_service
 
-    cap = None if limit is None or int(limit) <= 0 else max(1, min(int(limit), 5000))
+    cap = None if limit is None or int(limit) <= 0 else max(1, min(int(limit), 15000))
     names: list[str] = []
     total = 0
     page = 1
@@ -1656,14 +1760,19 @@ def _enrich_companies_bulk_work(
             q=q,
             sort="-jobs",
             filter=filter,
+            status=status,
         )
         total = int(listed.get("total") or 0)
         for row in listed["items"]:
             name = (row.get("company") or "").strip()
-            if len(name) >= 2:
-                names.append(name)
-                if cap is not None and len(names) >= cap:
-                    break
+            website = str(row.get("website") or "").strip().lower()
+            if len(name) < 2:
+                continue
+            if not website.startswith(("http://", "https://")):
+                continue
+            names.append(name)
+            if cap is not None and len(names) >= cap:
+                break
         if cap is not None and len(names) >= cap:
             break
         if page * page_size >= total or not listed["items"]:
@@ -1674,23 +1783,27 @@ def _enrich_companies_bulk_work(
     queued = result["queued"]
     skipped_ready = result["skipped_ready"]
     skipped_running = result["skipped_running"]
+    skipped_no_website = int(result.get("skipped_no_website") or 0)
     db.flush()
     return {
         "queued": len(queued),
         "skipped_ready": skipped_ready,
         "skipped_running": skipped_running,
+        "skipped_no_website": skipped_no_website,
         "candidates": total,
         "scanned": len(names),
         "companies": queued[:40],
-        "background": False,
+        "background": True,
         "message": (
-            f"Queued HR profiling for all {len(queued)} compan{'y' if len(queued) == 1 else 'ies'}"
-            f" that still need it ({skipped_ready} already profiled, {skipped_running} already running)."
+            f"Queued company profiling for {len(queued)} "
+            f"compan{'y' if len(queued) == 1 else 'ies'} "
+            f"({skipped_ready} already profiled, {skipped_running} already running"
+            f"{f', {skipped_no_website} missing website' if skipped_no_website else ''})."
             if queued
             else (
                 "Nothing to profile — every matching company is already profiled, running, or on cooldown."
                 if names
-                else "No companies matched this filter."
+                else "No companies with a website matched this filter."
             )
         ),
     }
@@ -1701,71 +1814,235 @@ def enrich_companies_bulk(
     *,
     q: str | None = None,
     filter: str | None = None,
+    status: str | None = None,
     limit: int | None = None,
     force: bool = False,
     background: bool = True,
 ) -> dict:
-    """Start HR web profiling for every company matching the list filter (Firecrawl).
+    """Queue public-web profiling for many companies that still need it.
 
-    By default the scan + Firecrawl work runs in a background thread so the admin UI
-    returns immediately. Pass background=False to run inline (tests).
+    When background=True (default), returns immediately and runs the scan/queue
+    on a daemon thread so the admin UI stays responsive.
     """
-    import threading
-
-    from backend.app.services.platform_settings_service import get_effective_firecrawl_api_key
-
-    if not get_effective_firecrawl_api_key(db):
-        raise AppError(
-            "FIRECRAWL_DISABLED",
-            "Add a Firecrawl API key under Admin → Settings → Integrations before running HR profiling.",
-            503,
-        )
+    from backend.app.services import company_directory_service
 
     if not background:
-        return _enrich_companies_bulk_work(db, q=q, filter=filter, limit=limit, force=force)
+        return _enrich_companies_bulk_work(
+            db, q=q, filter=filter, status=status, limit=limit, force=force,
+        )
 
-    preview = list_companies(
-        db,
-        PageParams(page=1, page_size=1),
-        q=q,
-        sort="-jobs",
-        filter=filter,
+    company_directory_service.begin_bulk_progress(
+        message="Queuing companies for background profiling…",
     )
-    total = int(preview.get("total") or 0)
 
     def _run() -> None:
         from backend.app.core.database import SessionLocal
 
-        with SessionLocal() as session:
-            try:
-                out = _enrich_companies_bulk_work(
-                    session, q=q, filter=filter, limit=limit, force=force,
+        try:
+            with SessionLocal() as thread_db:
+                result = _enrich_companies_bulk_work(
+                    thread_db,
+                    q=q,
+                    filter=filter,
+                    status=status,
+                    limit=limit,
+                    force=force,
                 )
-                session.commit()
-                logger.info(
-                    "Background HR profiling finished: queued=%s scanned=%s",
-                    out.get("queued"), out.get("scanned"),
-                )
-            except Exception:
-                session.rollback()
-                logger.exception("Background HR profiling failed")
+                thread_db.commit()
+                if not result.get("queued"):
+                    company_directory_service._set_bulk_progress(
+                        status="completed",
+                        message=result.get("message") or "Nothing to profile.",
+                        finished_at=company_directory_service._now().isoformat(),
+                    )
+        except Exception as exc:
+            logger.exception("Background bulk company profiling failed")
+            company_directory_service._set_bulk_progress(
+                status="failed",
+                message=f"Bulk profiling failed to start: {exc}",
+                finished_at=company_directory_service._now().isoformat(),
+            )
 
     threading.Thread(target=_run, name="company-enrich-bulk", daemon=True).start()
     return {
-        "queued": total,
+        "queued": 0,
         "skipped_ready": 0,
         "skipped_running": 0,
-        "candidates": total,
+        "skipped_no_website": 0,
+        "candidates": 0,
         "scanned": 0,
         "companies": [],
         "background": True,
-        "message": (
-            f"HR profiling started in the background for {total:,} "
-            f"compan{'y' if total == 1 else 'ies'} in this filter. "
-            "Firecrawl runs off the request — refresh the list to see contacts as they fill in."
-            if total
-            else "No companies matched this filter."
-        ),
+        "status": "queuing",
+        "message": "Bulk profiling started in the background. Progress updates on this page.",
+    }
+
+
+def company_profiling_progress(db: Session) -> dict:
+    from backend.app.services import company_directory_service
+
+    return company_directory_service.profiling_progress(db)
+
+
+def _verified_company_keys(db: Session) -> set[str]:
+    """Keys for employers that already have an admin-verified career job source."""
+    from backend.app.models import JobSource
+    from backend.app.services.job_discovery import (
+        company_key as _ai_key,
+        company_source_verified,
+        source_kind,
+    )
+
+    keys: set[str] = set()
+    for row in db.scalars(
+        select(JobSource).where(
+            or_(JobSource.key.like("co-%"), func.lower(JobSource.name).like("% careers")),
+        )
+    ):
+        if source_kind(row) != "company_career" or not company_source_verified(row):
+            continue
+        settings = row.settings or {}
+        names = [
+            _company_name_from_job_source(row.name or ""),
+            str(settings.get("company_name") or "").strip(),
+        ]
+        for raw in names:
+            if not raw:
+                continue
+            for candidate in {raw.strip().lower(), (_ai_key(raw) or "").strip()}:
+                if candidate:
+                    keys.add(candidate)
+    return keys
+
+
+def _backfill_profile_website_from_jobs(db: Session, profile: CompanyDirectoryProfile) -> bool:
+    """Fill a blank profile website from Job.employer_website when available."""
+    from backend.app.services import company_directory_service
+
+    if str(profile.website or "").strip().lower().startswith(("http://", "https://")):
+        return False
+    key = profile.company_key
+    sites: dict[str, int] = {}
+    for website in db.scalars(
+        select(Job.employer_website).where(
+            or_(
+                Job.company_key == key,
+                func.lower(func.trim(Job.company)) == key,
+            )
+        ).limit(200)
+    ):
+        own = company_directory_service.own_site_from_url(website or "")
+        if own:
+            sites[own] = sites.get(own, 0) + 1
+    if not sites:
+        return False
+    best = max(sites.items(), key=lambda item: item[1])[0]
+    profile.website = best[:512]
+    return True
+
+
+def maintain_pending_companies(
+    db: Session,
+    *,
+    purge_incomplete: bool = True,
+    enrich: bool = True,
+    enrich_limit: int = 500,
+    force_enrich: bool = False,
+) -> dict:
+    """Pending-tab maintenance: backfill sites, drop incomplete directory rows, queue scrapes.
+
+    - Incomplete = missing/junk company name OR missing website (after job-website backfill).
+    - Verified career sources are never purged.
+    - Enrichment only runs for remaining pending profiles that have a website.
+    """
+    from backend.app.services import company_ai_service, company_directory_service
+
+    cap = max(1, min(int(enrich_limit or 500), 2000))
+    verified = _verified_company_keys(db)
+    profiles = list(db.scalars(select(CompanyDirectoryProfile)).all())
+
+    scanned = 0
+    backfilled = 0
+    purged = 0
+    purge_samples: list[str] = []
+    enrich_names: list[str] = []
+
+    for profile in profiles:
+        scanned += 1
+        key = (profile.company_key or "").strip().lower()
+        ai_key = ""
+        try:
+            from backend.app.services.job_discovery import company_key as _ai_key
+
+            ai_key = (_ai_key(profile.company_name or "") or "").strip()
+        except Exception:
+            ai_key = ""
+        if key in verified or (ai_key and ai_key in verified):
+            continue
+
+        if _backfill_profile_website_from_jobs(db, profile):
+            backfilled += 1
+
+        name = (profile.company_name or "").strip()
+        website = str(profile.website or "").strip()
+        has_site = website.lower().startswith(("http://", "https://"))
+        # Reject blank, board names, and Maps/SERP listicle titles (e.g. "Best IT companies in …").
+        try:
+            from backend.app.services.company_maps_scrape_service import _is_plausible_company_name
+
+            has_name = _is_plausible_company_name(name) and company_ai_service.plausible_employer(name)
+        except Exception:
+            has_name = company_ai_service.plausible_employer(name) if name else False
+
+        if purge_incomplete and (not has_name or not has_site):
+            label = name or key or "(blank)"
+            db.delete(profile)
+            purged += 1
+            if len(purge_samples) < 25:
+                purge_samples.append(label[:120])
+            continue
+
+        if enrich and has_name and has_site and len(enrich_names) < cap:
+            enrich_names.append(name)
+
+    db.flush()
+
+    queued: list[str] = []
+    skipped_ready = 0
+    skipped_running = 0
+    if enrich and enrich_names:
+        result = company_directory_service.schedule_enrichment_bulk(db, enrich_names, force=force_enrich)
+        queued = result.get("queued") or []
+        skipped_ready = int(result.get("skipped_ready") or 0)
+        skipped_running = int(result.get("skipped_running") or 0)
+        db.flush()
+
+    message_parts = []
+    if purge_incomplete:
+        message_parts.append(
+            f"Removed {purged} incomplete pending compan{'y' if purged == 1 else 'ies'} (missing name or website)."
+        )
+    if backfilled:
+        message_parts.append(f"Backfilled websites for {backfilled} from job listings.")
+    if enrich:
+        message_parts.append(
+            f"Queued full scrape/profile for {len(queued)} "
+            f"(skipped {skipped_ready} already profiled, {skipped_running} already running)."
+        )
+    if not message_parts:
+        message_parts.append("Nothing to do.")
+
+    return {
+        "scanned": scanned,
+        "backfilled_websites": backfilled,
+        "purged": purged,
+        "purged_samples": purge_samples,
+        "enrich_candidates": len(enrich_names),
+        "enrich_queued": len(queued),
+        "enrich_skipped_ready": skipped_ready,
+        "enrich_skipped_running": skipped_running,
+        "enrich_companies": queued[:40],
+        "message": " ".join(message_parts),
     }
 
 
@@ -1817,7 +2094,21 @@ def workers(db: Session, now: datetime | None = None) -> dict:
         AutomationJob.status.in_(ACTIVE_AUTOMATION_STATUSES), AutomationJob.device_id.is_not(None)))}
     devices = [{**agent_service.device_out(d, now), "user_id": str(d.user_id), "user_email": email,
                 "running": d.id in busy} for d, email in rows]
-    return {"celery": celery_workers(), "devices": devices}
+    from backend.app.core.config import settings as app_settings
+
+    return {
+        "celery": celery_workers(),
+        "devices": devices,
+        "playwright": {
+            "runtime_enabled": bool(app_settings.PLAYWRIGHT_RUNTIME_ENABLED),
+            "browser_workers_enabled": bool(app_settings.BROWSER_WORKERS_ENABLED),
+            "cdp_endpoint_configured": bool((app_settings.BROWSER_CDP_ENDPOINT or "").strip()),
+            "allow_live_external_actions": bool(app_settings.ALLOW_LIVE_EXTERNAL_ACTIONS),
+            "job_signup_automation_enabled": bool(app_settings.JOB_SIGNUP_AUTOMATION_ENABLED),
+            "destination_integrations_enabled": bool(app_settings.DESTINATION_INTEGRATIONS_ENABLED),
+            "pool_max_contexts": int(app_settings.BROWSER_POOL_MAX_CONTEXTS),
+        },
+    }
 
 
 # ----------------------------------------------------------------------------- email

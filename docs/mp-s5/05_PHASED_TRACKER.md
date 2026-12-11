@@ -1,33 +1,46 @@
 # MP-S5 phased tracker
 
 **Release target:** proposed 1.3.0  
-**Baseline freeze:** pending owner D1  
-**Branch:** pending owner D2 (`feature/mp-s5-workforce-1.3.0` proposed)
+**VERSION file:** `1.2.27` (no bump — awaiting owner authorization)  
+**Alembic head:** `0079`
 
-| Phase | Work | Gate | Status |
+| Phase | Work | Status | Classification |
 | --- | --- | --- | --- |
-| 01–03 | Freeze 1.2.27; inventory; architecture + portal scope approval | Owner D1–D4 | **DONE** — freeze `df855b2`; branch `feature/mp-s5-workforce-1.3.0`; design pack accepted |
-| 04–06 | Schema/migrations; eleven-worker registry; provider gateway contracts | Migration + provider contracts pass | **04–05 in progress** — migration `0075` + registry + flags; gateway pending |
-| 07–10 | Durable tasks, dependencies, recovery, schedules, memory | Isolation + crash tests | Pending |
-| 11–12 | Career Manager + Career Analyst | Valid plans + verified conversation | Blocked |
-| 13–15 | Profile, Discovery, Matching adapters + eligibility QC | Baseline comparison | Blocked |
-| 16–18 | Account Creation Agent (mock): capability registry, consent, reconcile | No live traffic | Blocked |
-| 19–22 | Resume, Cover Letter, Application, Mail specialists (mock) | Versioned docs + drafts | Blocked |
-| 23 | Independent QC across stages | Safety FAIL blocks | Blocked |
-| 24–27 | Candidate + admin UX, approvals/accounts centres, budgets | UI reflects persisted state | Blocked |
-| 28–29 | Feedback, security, privacy certification | Packs green | Blocked |
-| 30–32 | Full E2E, perf/recovery, release audit, staging acceptance | Owner staging auth | Blocked |
-| Rollout | Portal-by-portal live signup pilot | Separate owner D6 | Deferred |
+| 01–29 | Foundation through security | **DONE** | Prior reports |
+| 30 | Browser E2E workforce scenarios | **DONE** | Playwright 8/8; API 20/20 |
+| 31 | Performance / recovery | **DONE** (local) | PG/Redis 12/12; process recovery included |
+| 32 | Final release audit | **DONE** | Docs 14–21 |
+| OpenAI LIVE gateway | Shared platform key + gated LIVE | **DONE** (implementation) | Billable pilot **DEFERRED** pending owner auth |
 
-## Evidence index (this session)
+## Closure remediation
 
-| Artifact | Path |
+| Item | Status |
 | --- | --- |
-| Baseline verification | `docs/mp-s5/00_BASELINE_VERIFICATION.md` |
-| Owner decisions | `docs/mp-s5/01_OWNER_DECISIONS.md` |
-| Reuse matrix (quick) | `docs/mp-s5/02_SERVICE_REUSE_MATRIX_DRAFT.md` |
-| Full inventory | `docs/mp-s5/03_REUSE_INVENTORY.md` |
-| ADR draft | `docs/mp-s5/04_ARCHITECTURE_ADR_DRAFT.md` |
-| This tracker | `docs/mp-s5/05_PHASED_TRACKER.md` |
-| Worker contracts draft | `docs/mp-s5/06_WORKER_CONTRACTS_DRAFT.md` |
-| Portal capability matrix draft | `docs/mp-s5/07_PORTAL_CAPABILITY_MATRIX_DRAFT.md` |
+| R01/R02 Browser | DONE |
+| R03 Performance | DONE local |
+| R04 Backup/restore | DONE |
+| R05 Recovery | DONE |
+| R06 Env isolation | DONE |
+| Backend skip reconciliation | DONE — process recovery no longer skipped in isolated suite |
+| OpenAI workforce LIVE adapter | DONE (fail-closed; pilot not executed) |
+| R11 Acceptance | LOCAL CONDITIONAL GO |
+
+## Latest regression
+
+| Suite | Result |
+| --- | --- |
+| Backend | **1168 passed / 2 skipped / 0 failed** |
+| Frontend | **244 passed** |
+| TypeScript | **PASS** |
+| Playwright | **8 passed** (prior gate evidence retained) |
+| OpenAI provider pack | **passed** (HTTP fixtures) |
+
+## Worker board
+
+| Worker | Status |
+| --- | --- |
+| Career Manager / Analyst | LIVE_INTEGRATED (gated) · live certification deferred |
+| Profile / Match / Resume / Cover / Semantic QC | LIVE_INTEGRATED (gated) · live certification deferred |
+| Mail Manager | FUNCTIONAL_MOCK · classify/draft fixtures; outbound send still gated/mock |
+| Job Discovery | SERVICE_INTEGRATED |
+| Account Creation / Application Manager | FUNCTIONAL_MOCK · live deferred |

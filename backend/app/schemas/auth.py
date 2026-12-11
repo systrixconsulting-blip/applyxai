@@ -41,6 +41,7 @@ class RegisterIn(BaseModel):
     pan_number: str = Field(default="", max_length=10)
     organization: str = Field(default="", max_length=190)
     referral_code: str = Field(default="", max_length=16)
+    preferred_subdomain: str = Field(default="", max_length=63)
     agreed: bool = False
 
     _password = field_validator("password")(_check_password)

@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useSession } from "../../auth/session";
 import { ChipSelect, TextArea, TextInput, Toggle } from "../../components/form";
 import { RichHtmlEditor } from "../../components/RichHtmlEditor";
@@ -18,6 +18,7 @@ import type {
 } from "../../types";
 import { authSampleLink, EmailTemplatePreview, sampleTemplateVars } from "./EmailTemplatePreview";
 import { FilterBar, PAGE_SIZE, Table, Td, UserLink } from "./shared";
+import { TelegramAccountCard } from "./TelegramAccountCard";
 
 const SETTINGS_KEY = ["admin", "settings"] as const;
 const TABS = [
@@ -38,7 +39,19 @@ const TABS = [
 type TabId = (typeof TABS)[number]["id"];
 
 export function AdminSettingsPage() {
-  const [tab, setTab] = useState<TabId>("cms");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabFromUrl = searchParams.get("tab");
+  const initialTab = TABS.some((t) => t.id === tabFromUrl) ? (tabFromUrl as TabId) : "cms";
+  const [tab, setTab] = useState<TabId>(initialTab);
+  useEffect(() => {
+    if (TABS.some((t) => t.id === tabFromUrl) && tabFromUrl !== tab) {
+      setTab(tabFromUrl as TabId);
+    }
+  }, [tabFromUrl, tab]);
+  const selectTab = (next: TabId) => {
+    setTab(next);
+    setSearchParams(next === "cms" ? {} : { tab: next }, { replace: true });
+  };
   const query = useQuery({ queryKey: SETTINGS_KEY, queryFn: admin.settings });
 
   let panel: ReactNode;
@@ -75,7 +88,7 @@ export function AdminSettingsPage() {
         {tab === "ai" && <AiTab ai={data.ai} />}
         {tab === "payments" && <PaymentsTab payments={data.payments} />}
         {tab === "gst" && <GstTab gst={data.gst} />}
-        {tab === "sources" && <JobSourcesTab sources={data.job_sources} />}
+        {tab === "sources" && <JobSourcesTab />}
         {tab === "live" && <LiveInterviewTab offer={data.live_interview} />}
         {tab === "integrations" && (
           <IntegrationsTab
@@ -85,6 +98,7 @@ export function AdminSettingsPage() {
             payments={data.payments}
             gst={data.gst}
             outreach={data.outreach}
+            captcha={data.captcha}
           />
         )}
         {tab === "operations" && <OperationsTab />}
@@ -96,7 +110,7 @@ export function AdminSettingsPage() {
     <>
       <PageHeader title="Settings" description="CMS, email, auth policy, notifications, and platform operations." />
       <div className="grid gap-6 lg:grid-cols-[15rem_minmax(0,1fr)] lg:items-start">
-        <AdminSettingsSideNav tabs={[...TABS]} value={tab} onChange={setTab} ariaLabel="Platform settings" />
+        <AdminSettingsSideNav tabs={[...TABS]} value={tab} onChange={selectTab} ariaLabel="Platform settings" />
         <div className="min-w-0">{panel}</div>
       </div>
     </>
@@ -889,16 +903,89 @@ function BroadcastNotificationsCard() {
   );
 }
 
+type AiProviderId = "openai" | "openai_compatible" | "gemini";
+
+const AI_PROVIDER_META: { id: AiProviderId; label: string; needsBaseUrl: boolean }[] = [
+  { id: "openai", label: "OpenAI", needsBaseUrl: true },
+  { id: "openai_compatible", label: "OpenAI-compatible", needsBaseUrl: true },
+  { id: "gemini", label: "Google Gemini", needsBaseUrl: false },
+];
+
+type ProviderDraft = {
+  enabled: boolean;
+  baseUrl: string;
+  apiKey: string;
+  apiKeyConfigured: boolean;
+  fast: string;
+  strong: string;
+  embedding: string;
+  wfDefault: string;
+  wfPlanning: string;
+  wfConversation: string;
+  wfDocuments: string;
+  wfClassification: string;
+  wfSemanticQc: string;
+};
+
+function emptyProviderDraft(id: AiProviderId, from?: AdminPlatformSettings["ai"]["providers"]): ProviderDraft {
+  const slot = from?.[id];
+  const models = slot?.models;
+  const wf = slot?.workforce_models ?? {};
+  const defaults =
+    id === "gemini"
+      ? { fast: "gemini-2.0-flash", strong: "gemini-1.5-pro", embedding: "text-embedding-004" }
+      : { fast: "gpt-4o-mini", strong: "gpt-4o", embedding: "text-embedding-3-small" };
+  return {
+    enabled: Boolean(slot?.enabled),
+    baseUrl: slot?.base_url || (id === "gemini" ? "" : "https://api.openai.com/v1"),
+    apiKey: "",
+    apiKeyConfigured: Boolean(slot?.api_key_configured),
+    fast: models?.fast || defaults.fast,
+    strong: models?.strong || defaults.strong,
+    embedding: models?.embedding || defaults.embedding,
+    wfDefault: wf.default ?? "",
+    wfPlanning: wf.planning ?? "",
+    wfConversation: wf.conversation ?? "",
+    wfDocuments: wf.documents ?? "",
+    wfClassification: wf.classification ?? "",
+    wfSemanticQc: wf.semantic_qc ?? "",
+  };
+}
+
 function AiTab({ ai }: { ai: AdminPlatformSettings["ai"] }) {
   const qc = useQueryClient();
   const [enabled, setEnabled] = useState(ai.enabled);
-  const [provider, setProvider] = useState(ai.provider);
-  const [baseUrl, setBaseUrl] = useState(ai.base_url);
-  const [apiKey, setApiKey] = useState("");
-  const [apiKeyConfigured, setApiKeyConfigured] = useState(ai.api_key_configured);
-  const [fast, setFast] = useState(ai.models.fast);
-  const [strong, setStrong] = useState(ai.models.strong);
-  const [embedding, setEmbedding] = useState(ai.models.embedding);
+  const [primary, setPrimary] = useState<AiProviderId>(
+    (ai.primary_provider as AiProviderId) || (ai.provider as AiProviderId) || "openai",
+  );
+  const [failoverOrder, setFailoverOrder] = useState<AiProviderId[]>(() => {
+    const order = (ai.failover_order || []).filter((p): p is AiProviderId =>
+      ["openai", "openai_compatible", "gemini"].includes(p),
+    );
+    return order.length ? order : ["openai", "openai_compatible", "gemini"];
+  });
+  const [drafts, setDrafts] = useState<Record<AiProviderId, ProviderDraft>>(() => ({
+    openai: emptyProviderDraft("openai", ai.providers),
+    openai_compatible: emptyProviderDraft("openai_compatible", ai.providers),
+    gemini: emptyProviderDraft("gemini", ai.providers),
+  }));
+  // Seed legacy single-provider into drafts when providers map is absent.
+  useEffect(() => {
+    if (!ai.providers && ai.api_key_configured) {
+      setDrafts((prev) => ({
+        ...prev,
+        [ai.provider as AiProviderId]: {
+          ...prev[ai.provider as AiProviderId],
+          enabled: true,
+          baseUrl: ai.base_url || prev[ai.provider as AiProviderId]?.baseUrl || "",
+          apiKeyConfigured: true,
+          fast: ai.models.fast,
+          strong: ai.models.strong,
+          embedding: ai.models.embedding,
+        },
+      }));
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [featApp, setFeatApp] = useState(ai.features.applications);
   const [featResume, setFeatResume] = useState(ai.features.resume);
   const [featMock, setFeatMock] = useState(ai.features.mock_interview ?? true);
@@ -929,19 +1016,43 @@ function AiTab({ ai }: { ai: AdminPlatformSettings["ai"] }) {
   const [elevenApiKey, setElevenApiKey] = useState("");
   const [elevenConfigured, setElevenConfigured] = useState(ai.elevenlabs_api_key_configured ?? false);
   const [saved, setSaved] = useState(false);
+
+  const patchDraft = (id: AiProviderId, patch: Partial<ProviderDraft>) => {
+    setDrafts((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }));
+  };
+
   useEffect(() => {
     setEnabled(ai.enabled);
-    setProvider(ai.provider);
-    setBaseUrl(ai.base_url);
-    setFast(ai.models.fast);
-    setStrong(ai.models.strong);
-    setEmbedding(ai.models.embedding);
+    const prim = (ai.primary_provider as AiProviderId) || (ai.provider as AiProviderId) || "openai";
+    setPrimary(prim);
+    const order = (ai.failover_order || []).filter((p): p is AiProviderId =>
+      ["openai", "openai_compatible", "gemini"].includes(p),
+    );
+    setFailoverOrder(order.length ? order : ["openai", "openai_compatible", "gemini"]);
+    setDrafts({
+      openai: emptyProviderDraft("openai", ai.providers),
+      openai_compatible: emptyProviderDraft("openai_compatible", ai.providers),
+      gemini: emptyProviderDraft("gemini", ai.providers),
+    });
+    if (!ai.providers && ai.api_key_configured) {
+      setDrafts((prev) => ({
+        ...prev,
+        [prim]: {
+          ...prev[prim],
+          enabled: true,
+          baseUrl: ai.base_url || prev[prim].baseUrl,
+          apiKeyConfigured: true,
+          fast: ai.models.fast,
+          strong: ai.models.strong,
+          embedding: ai.models.embedding,
+        },
+      }));
+    }
     setFeatApp(ai.features.applications);
     setFeatResume(ai.features.resume);
     setFeatMock(ai.features.mock_interview ?? true);
     setFeatProfileSync(ai.features.profile_sync ?? true);
     setFeatOutreach(ai.features.outreach ?? true);
-    setApiKeyConfigured(ai.api_key_configured);
     const p = ai.mock_interview_presenter;
     if (p) {
       setPresenterMode(p.mode);
@@ -959,37 +1070,109 @@ function AiTab({ ai }: { ai: AdminPlatformSettings["ai"] }) {
     }
     setElevenConfigured(ai.elevenlabs_api_key_configured ?? false);
   }, [ai]);
+
+  const moveFailover = (id: AiProviderId, dir: -1 | 1) => {
+    setFailoverOrder((prev) => {
+      const idx = prev.indexOf(id);
+      if (idx < 0) return prev;
+      const next = [...prev];
+      const j = idx + dir;
+      if (j < 0 || j >= next.length) return prev;
+      [next[idx], next[j]] = [next[j], next[idx]];
+      return next;
+    });
+  };
+
   const save = useMutation({
-    mutationFn: () => admin.updateAi({
-      enabled, provider, base_url: baseUrl, api_key: apiKey,
-      elevenlabs_api_key: elevenApiKey,
-      models: { fast, strong, embedding },
-      features: {
-        applications: featApp,
-        resume: featResume,
-        mock_interview: featMock,
-        profile_sync: featProfileSync,
-        outreach: featOutreach,
-      },
-      mock_interview_presenter: {
-        mode: presenterMode,
-        image_url: presenterImage.trim() || "/mock-interviewer-host.jpg",
-        glb_url: presenterGlb.trim() || "/portrait",
-        live_stream_url: presenterStream.trim(),
-        supports_barge_in: presenterBargeIn,
-        supports_replay: presenterReplay,
-      },
-      mock_interview_voice: {
-        provider: voiceProvider,
-        elevenlabs_agent_id: elevenAgentId.trim() || "fA4eSDsx5xNZ1RV7zEu5",
-        elevenlabs_model_id: elevenModelId.trim() || "eleven_multilingual_v2",
-      },
-    }),
+    mutationFn: () => {
+      const providers: Record<string, {
+        enabled: boolean;
+        api_key?: string;
+        base_url?: string;
+        models: { fast: string; strong: string; embedding: string };
+        workforce_models: {
+          default: string;
+          planning: string;
+          conversation: string;
+          documents: string;
+          classification: string;
+          semantic_qc: string;
+        };
+      }> = {};
+      for (const meta of AI_PROVIDER_META) {
+        const d = drafts[meta.id];
+        providers[meta.id] = {
+          enabled: d.enabled,
+          api_key: d.apiKey.trim() || undefined,
+          base_url: meta.needsBaseUrl ? d.baseUrl : "",
+          models: { fast: d.fast.trim(), strong: d.strong.trim(), embedding: d.embedding.trim() },
+          workforce_models: {
+            default: d.wfDefault.trim(),
+            planning: d.wfPlanning.trim(),
+            conversation: d.wfConversation.trim(),
+            documents: d.wfDocuments.trim(),
+            classification: d.wfClassification.trim(),
+            semantic_qc: d.wfSemanticQc.trim(),
+          },
+        };
+      }
+      const primaryDraft = drafts[primary];
+      return admin.updateAi({
+        enabled,
+        primary_provider: primary,
+        failover_order: failoverOrder,
+        providers,
+        provider: primary,
+        base_url: primaryDraft.baseUrl,
+        api_key: primaryDraft.apiKey.trim() || undefined,
+        models: {
+          fast: primaryDraft.fast.trim(),
+          strong: primaryDraft.strong.trim(),
+          embedding: primaryDraft.embedding.trim(),
+        },
+        workforce_models: {
+          default: primaryDraft.wfDefault.trim(),
+          planning: primaryDraft.wfPlanning.trim(),
+          conversation: primaryDraft.wfConversation.trim(),
+          documents: primaryDraft.wfDocuments.trim(),
+          classification: primaryDraft.wfClassification.trim(),
+          semantic_qc: primaryDraft.wfSemanticQc.trim(),
+        },
+        elevenlabs_api_key: elevenApiKey,
+        features: {
+          applications: featApp,
+          resume: featResume,
+          mock_interview: featMock,
+          profile_sync: featProfileSync,
+          outreach: featOutreach,
+        },
+        mock_interview_presenter: {
+          mode: presenterMode,
+          image_url: presenterImage.trim() || "/mock-interviewer-host.jpg",
+          glb_url: presenterGlb.trim() || "/portrait",
+          live_stream_url: presenterStream.trim(),
+          supports_barge_in: presenterBargeIn,
+          supports_replay: presenterReplay,
+        },
+        mock_interview_voice: {
+          provider: voiceProvider,
+          elevenlabs_agent_id: elevenAgentId.trim() || "fA4eSDsx5xNZ1RV7zEu5",
+          elevenlabs_model_id: elevenModelId.trim() || "eleven_multilingual_v2",
+        },
+      });
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: SETTINGS_KEY });
-      if (apiKey.trim()) setApiKeyConfigured(true);
+      setDrafts((prev) => {
+        const next = { ...prev };
+        for (const id of Object.keys(next) as AiProviderId[]) {
+          if (next[id].apiKey.trim()) {
+            next[id] = { ...next[id], apiKey: "", apiKeyConfigured: true };
+          }
+        }
+        return next;
+      });
       if (elevenApiKey.trim()) setElevenConfigured(true);
-      setApiKey("");
       setElevenApiKey("");
       setSaved(true);
     },
@@ -1001,6 +1184,8 @@ function AiTab({ ai }: { ai: AdminPlatformSettings["ai"] }) {
   });
   const elevenSource = ai.elevenlabs_api_key_source ?? "none";
   const canTestEleven = elevenConfigured || Boolean(elevenApiKey.trim());
+  const anyKeyConfigured =
+    Object.values(drafts).some((d) => d.apiKeyConfigured || d.apiKey.trim()) || ai.api_key_configured;
 
   return (
     <div className="space-y-6">
@@ -1013,44 +1198,92 @@ function AiTab({ ai }: { ai: AdminPlatformSettings["ai"] }) {
               : "Not configured"}
         </Badge>
       }>
-        <p className="mb-4 text-sm text-slate-600">API keys are encrypted and never shown to users. Enable Platform AI, save an API key, and turn on <strong>Resume AI</strong> for JD tailoring during automation. Desktop automation uses the <strong>platform AI proxy</strong> (server key) when AI is available — do not rely on local engine secrets.</p>
+        <p className="mb-4 text-sm text-slate-600">
+          Enable one or more providers. Each enabled provider supports chat, STT, TTS, vision, embeddings, streaming, and workforce JSON.
+          Calls use the <strong>primary</strong> provider first; if it is busy (rate limit / overload / auth failure), traffic auto-fails over in the order below.
+        </p>
         <Toggle label="Enable platform AI" checked={enabled} onChange={setEnabled} />
-        {provider === "gemini" && (
-          <Alert kind="warning">
-            Gemini supports text chat only. Mock/live interview STT, OpenAI TTS, camera vision, embeddings, and true live streaming require OpenAI or OpenAI-compatible.
-            {(ai.capability_notes || []).length > 0 ? ` ${(ai.capability_notes || []).join(" ")}` : ""}
-          </Alert>
-        )}
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <label className="block text-sm">
-            <span className="mb-1 block font-medium text-slate-700">Provider</span>
-            <select className="w-full rounded-lg border border-slate-300 px-3 py-2" value={provider} onChange={(e) => setProvider(e.target.value)}>
-              <option value="openai">OpenAI</option>
-              <option value="openai_compatible">OpenAI-compatible</option>
-              <option value="gemini">Google Gemini</option>
+            <span className="mb-1 block font-medium text-slate-700">Primary provider</span>
+            <select
+              className="w-full rounded-lg border border-slate-300 px-3 py-2"
+              value={primary}
+              onChange={(e) => {
+                const next = e.target.value as AiProviderId;
+                setPrimary(next);
+                setFailoverOrder((prev) => [next, ...prev.filter((p) => p !== next)]);
+                patchDraft(next, { enabled: true });
+              }}
+            >
+              {AI_PROVIDER_META.map((m) => (
+                <option key={m.id} value={m.id}>{m.label}</option>
+              ))}
             </select>
           </label>
-          <TextInput label="Base URL (OpenAI-compatible, public https only)" value={baseUrl} onChange={setBaseUrl} maxLength={512} />
-          <TextInput
-            label="API key"
-            type="password"
-            value={apiKey}
-            onChange={setApiKey}
-            maxLength={500}
-            configured={apiKeyConfigured}
-            configuredMessage="Key uploaded"
-            autoComplete="off"
-          />
-          <TextInput label="Fast model (Q&A, scoring)" value={fast} onChange={setFast} maxLength={120} />
-          <TextInput label="Strong model (resume tailor)" value={strong} onChange={setStrong} maxLength={120} />
-          <TextInput
-            label="Embedding model"
-            value={embedding}
-            onChange={setEmbedding}
-            maxLength={120}
-            hint={provider === "gemini" ? "Embeddings need OpenAI-compatible provider." : "Used for semantic resume–JD match."}
-          />
+          <div className="text-sm">
+            <span className="mb-1 block font-medium text-slate-700">Failover order</span>
+            <ul className="space-y-1 rounded-lg border border-slate-200 p-2">
+              {failoverOrder.map((id, idx) => (
+                <li key={id} className="flex items-center justify-between gap-2 text-slate-700">
+                  <span>{idx + 1}. {AI_PROVIDER_META.find((m) => m.id === id)?.label ?? id}
+                    {!drafts[id].enabled ? " (disabled)" : ""}
+                  </span>
+                  <span className="flex gap-1">
+                    <button type="button" className="rounded border px-2 py-0.5 text-xs" onClick={() => moveFailover(id, -1)} disabled={idx === 0}>Up</button>
+                    <button type="button" className="rounded border px-2 py-0.5 text-xs" onClick={() => moveFailover(id, 1)} disabled={idx === failoverOrder.length - 1}>Down</button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
         </div>
+
+        <div className="mt-6 space-y-4">
+          {AI_PROVIDER_META.map((meta) => {
+            const d = drafts[meta.id];
+            return (
+              <div key={meta.id} className="rounded-lg border border-slate-200 p-4">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-medium text-slate-800">{meta.label}</div>
+                  <div className="flex items-center gap-3">
+                    {primary === meta.id && <Badge tone="green">Primary</Badge>}
+                    <Badge tone={d.apiKeyConfigured ? "green" : "amber"}>{d.apiKeyConfigured ? "Key set" : "No key"}</Badge>
+                    <Toggle label="Enabled" checked={d.enabled} onChange={(v) => patchDraft(meta.id, { enabled: v })} />
+                  </div>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  {meta.needsBaseUrl && (
+                    <TextInput label="Base URL (public https only)" value={d.baseUrl} onChange={(v) => patchDraft(meta.id, { baseUrl: v })} maxLength={512} />
+                  )}
+                  <TextInput
+                    label="API key"
+                    type="password"
+                    value={d.apiKey}
+                    onChange={(v) => patchDraft(meta.id, { apiKey: v })}
+                    maxLength={500}
+                    configured={d.apiKeyConfigured}
+                    configuredMessage="Key uploaded"
+                    autoComplete="off"
+                  />
+                  <TextInput label="Fast model" value={d.fast} onChange={(v) => patchDraft(meta.id, { fast: v })} maxLength={120} />
+                  <TextInput label="Strong model" value={d.strong} onChange={(v) => patchDraft(meta.id, { strong: v })} maxLength={120} />
+                  <TextInput label="Embedding model" value={d.embedding} onChange={(v) => patchDraft(meta.id, { embedding: v })} maxLength={120} />
+                </div>
+                <p className="mt-3 text-xs text-slate-500">Optional workforce model overrides (empty → Fast/Strong).</p>
+                <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                  <TextInput label="Workforce default" value={d.wfDefault} onChange={(v) => patchDraft(meta.id, { wfDefault: v })} maxLength={120} />
+                  <TextInput label="Planning" value={d.wfPlanning} onChange={(v) => patchDraft(meta.id, { wfPlanning: v })} maxLength={120} />
+                  <TextInput label="Conversation" value={d.wfConversation} onChange={(v) => patchDraft(meta.id, { wfConversation: v })} maxLength={120} />
+                  <TextInput label="Documents" value={d.wfDocuments} onChange={(v) => patchDraft(meta.id, { wfDocuments: v })} maxLength={120} />
+                  <TextInput label="Classification" value={d.wfClassification} onChange={(v) => patchDraft(meta.id, { wfClassification: v })} maxLength={120} />
+                  <TextInput label="Semantic QC" value={d.wfSemanticQc} onChange={(v) => patchDraft(meta.id, { wfSemanticQc: v })} maxLength={120} />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
         <div className="mt-4 flex flex-wrap gap-4">
           <Toggle label="Application Q&A" checked={featApp} onChange={setFeatApp} />
           <Toggle label="Resume AI" checked={featResume} onChange={setFeatResume} />
@@ -1058,6 +1291,10 @@ function AiTab({ ai }: { ai: AdminPlatformSettings["ai"] }) {
           <Toggle label="Profile sync (LinkedIn)" checked={featProfileSync} onChange={setFeatProfileSync} />
           <Toggle label="Institute outreach (enrichment)" checked={featOutreach} onChange={setFeatOutreach} />
         </div>
+        <p className="mt-3 text-sm text-slate-600">
+          Workforce compatible: {ai.workforce_provider_compatible ? "yes" : "no"}.
+          Capabilities: STT/TTS/vision/embeddings/streaming when any enabled provider has a key.
+        </p>
         <SaveBar saving={save.isPending} saved={saved} onSave={() => { setSaved(false); save.mutate(); }} />
         {save.error && <Alert kind="error">{errorMessage(save.error)}</Alert>}
       </Card>
@@ -1116,11 +1353,8 @@ function AiTab({ ai }: { ai: AdminPlatformSettings["ai"] }) {
         <p className="mb-4 text-sm text-slate-600">
           Powers interviewer speech in mock interviews (LLM questions stay on Platform AI). Keys are encrypted in the database.
           You can also set <code className="text-xs">ELEVENLABS_API_KEY</code> in <code className="text-xs">.env</code> as a fallback.
-          Choose <strong>OpenAI TTS only</strong> for a pure OpenAI voice path (models: gpt-4o-mini-tts → tts-1-hd → tts-1, voice shimmer).
+          Choose <strong>Platform TTS</strong> (OpenAI/Gemini via the primary provider) when ElevenLabs is off.
         </p>
-        {provider === "gemini" && voiceProvider === "openai" && (
-          <Alert kind="warning">OpenAI TTS requires an OpenAI-compatible Platform AI provider — Gemini cannot synthesize speech.</Alert>
-        )}
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="block text-sm">
             <span className="mb-1 block font-medium text-slate-700">TTS provider</span>
@@ -1130,7 +1364,7 @@ function AiTab({ ai }: { ai: AdminPlatformSettings["ai"] }) {
               onChange={(e) => setVoiceProvider(e.target.value as "elevenlabs" | "openai")}
             >
               <option value="elevenlabs">ElevenLabs (recommended)</option>
-              <option value="openai">OpenAI TTS only</option>
+              <option value="openai">Platform TTS (OpenAI / Gemini)</option>
             </select>
           </label>
           <TextInput
@@ -1165,7 +1399,7 @@ function AiTab({ ai }: { ai: AdminPlatformSettings["ai"] }) {
         <p className="mt-3 text-xs text-slate-500">Save voice settings with the Platform AI card above.</p>
       </Card>
       <Card title="Test AI connection">
-        <Button variant="secondary" loading={test.isPending} disabled={!apiKeyConfigured && !apiKey} onClick={() => test.mutate()}>Run test</Button>
+        <Button variant="secondary" loading={test.isPending} disabled={!anyKeyConfigured} onClick={() => test.mutate()}>Run test</Button>
         {test.data && (
           test.data.ok ? <Alert kind="success">Provider replied: {test.data.reply}</Alert>
             : <Alert kind="error">Unexpected reply: {test.data.reply}</Alert>
@@ -1227,44 +1461,17 @@ function LiveInterviewTab({ offer }: { offer: AdminPlatformSettings["live_interv
   );
 }
 
-function JobSourcesTab({ sources }: { sources?: AdminPlatformSettings["job_sources"] }) {
+function JobSourcesTab() {
   const queryClient = useQueryClient();
-  const [linkedin, setLinkedin] = useState(sources?.linkedin ?? true);
-  const [naukri, setNaukri] = useState(sources?.naukri ?? false);
-  const [saved, setSaved] = useState(false);
-  useEffect(() => {
-    setLinkedin(sources?.linkedin ?? true);
-    setNaukri(sources?.naukri ?? false);
-  }, [sources]);
-  const save = useMutation({
-    mutationFn: () => admin.updateJobSources({ linkedin, naukri }),
-    onSuccess: async () => {
-      setSaved(true);
-      await queryClient.invalidateQueries({ queryKey: SETTINGS_KEY });
-    },
-  });
   return (
-    <Card title="Job sources">
-      <p className="mb-4 text-sm text-slate-600">
-        Turn a site on to let people choose it when they start a run. A site that is off does not appear on Start run.
-        At least one site stays on.
-      </p>
-      <div className="grid max-w-lg gap-4">
-        <Toggle label="LinkedIn" checked={linkedin} onChange={setLinkedin} hint="Easy Apply in the agent browser." />
-        <Toggle label="Naukri" checked={naukri} onChange={setNaukri} hint="On-site Apply when this is on. Company-site links are saved for the user. Off by default until you enable it here." />
-      </div>
-      {!linkedin && !naukri && <Alert kind="error">Turn on at least one job source.</Alert>}
-      {save.error && <Alert kind="error">{errorMessage(save.error)}</Alert>}
-      <SaveBar
-        saving={save.isPending}
-        saved={saved}
-        onSave={() => {
-          if (!linkedin && !naukri) return;
-          setSaved(false);
-          save.mutate();
+    <div className="space-y-6">
+      <TelegramAccountCard
+        showJobSourcesLink
+        onSynced={() => {
+          void queryClient.invalidateQueries({ queryKey: ["admin", "job-sources"] });
         }}
       />
-    </Card>
+    </div>
   );
 }
 
@@ -1466,7 +1673,8 @@ function GstTab({ gst }: { gst: AdminPlatformSettings["gst"] }) {
         }
       >
         <p className="mb-4 text-sm text-slate-600">
-          Plan prices are <strong>pre-tax</strong> (exclusive). Checkout will add GST in a later release. SAC{" "}
+          Plan prices are <strong>pre-tax</strong> (exclusive). When GST is enabled, checkout and plan charges
+          include GST on top of the listed price. SAC{" "}
           <code className="text-xs">998313</code> is typical for online IT/SaaS services in India.
         </p>
         <Toggle label="Enable GST on invoices" checked={form.enabled} onChange={set("enabled")} />
@@ -1567,6 +1775,83 @@ function GstTab({ gst }: { gst: AdminPlatformSettings["gst"] }) {
   );
 }
 
+function CaptchaSolverCard({ captcha }: { captcha?: AdminPlatformSettings["captcha"] }) {
+  const qc = useQueryClient();
+  const [apiKey, setApiKey] = useState("");
+  const [enabled, setEnabled] = useState(captcha?.enabled ?? false);
+  const [provider, setProvider] = useState<"twocaptcha" | "capsolver">(captcha?.provider ?? "twocaptcha");
+  const [configured, setConfigured] = useState(captcha?.api_key_configured ?? false);
+  const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    setEnabled(captcha?.enabled ?? false);
+    setProvider(captcha?.provider ?? "twocaptcha");
+    setConfigured(captcha?.api_key_configured ?? false);
+  }, [captcha]);
+  const save = useMutation({
+    mutationFn: () =>
+      admin.updateCaptcha({
+        enabled,
+        provider,
+        ...(apiKey.trim() ? { api_key: apiKey.trim() } : {}),
+      }),
+    onSuccess: (data) => {
+      qc.invalidateQueries({ queryKey: SETTINGS_KEY });
+      setConfigured(data.captcha.api_key_configured);
+      setApiKey("");
+      setSaved(true);
+    },
+  });
+  return (
+    <Card
+      title="Captcha solver (apply / signup)"
+      actions={<Badge tone={configured && enabled ? "green" : "amber"}>{enabled ? (configured ? "On" : "Key missing") : "Off"}</Badge>}
+      className="lg:col-span-2"
+    >
+      <p className="mb-4 text-sm text-slate-600">
+        Optional assist for reCAPTCHA on server signup/apply. One attempt, then human handoff. Keys are encrypted.
+        Env fallback: <code className="text-xs">CAPTCHA_API_KEY</code> / <code className="text-xs">CAPTCHA_PROVIDER</code>.
+      </p>
+      <div className="grid gap-4 sm:max-w-xl">
+        <label className="flex items-center gap-2 text-sm text-slate-700">
+          <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+          Enable captcha solver
+        </label>
+        <label className="block text-sm">
+          <span className="mb-1 block text-slate-600">Provider</span>
+          <select
+            className="w-full rounded-lg border border-slate-300 px-3 py-2"
+            value={provider}
+            onChange={(e) => setProvider(e.target.value as "twocaptcha" | "capsolver")}
+          >
+            <option value="twocaptcha">2Captcha</option>
+            <option value="capsolver">CapSolver</option>
+          </select>
+        </label>
+        <TextInput
+          label="API key"
+          type="password"
+          value={apiKey}
+          onChange={setApiKey}
+          configured={configured}
+          configuredMessage="Key saved"
+          placeholder="…"
+          autoComplete="off"
+        />
+        <p className="text-xs text-slate-500">
+          Active source: {captcha?.source === "database" ? "Admin settings" : captcha?.source === "environment" ? ".env" : "None"}
+        </p>
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          <Button loading={save.isPending} onClick={() => { setSaved(false); save.mutate(); }}>
+            Save changes
+          </Button>
+          {saved && <span className="text-sm text-green-700">Saved.</span>}
+        </div>
+        {save.error && <Alert kind="error">{errorMessage(save.error)}</Alert>}
+      </div>
+    </Card>
+  );
+}
+
 function OutreachFirecrawlCard({ outreach }: { outreach?: AdminPlatformSettings["outreach"] }) {
   const qc = useQueryClient();
   const [apiKey, setApiKey] = useState("");
@@ -1640,17 +1925,19 @@ function OutreachFirecrawlCard({ outreach }: { outreach?: AdminPlatformSettings[
   );
 }
 
-function IntegrationsTab({ infra, smtp, ai, payments, gst, outreach }: {
+function IntegrationsTab({ infra, smtp, ai, payments, gst, outreach, captcha }: {
   infra: AdminPlatformSettings["infrastructure"];
   smtp: AdminPlatformSettings["smtp"];
   ai: AdminPlatformSettings["ai"];
   payments: AdminPlatformSettings["payments"];
   gst?: AdminPlatformSettings["gst"];
   outreach?: AdminPlatformSettings["outreach"];
+  captcha?: AdminPlatformSettings["captcha"];
 }) {
   return (
     <div className="grid gap-6 lg:grid-cols-2">
       <OutreachFirecrawlCard outreach={outreach} />
+      <CaptchaSolverCard captcha={captcha} />
       <Card title="Infrastructure (read-only)">
         <dl className="divide-y divide-slate-100 text-sm">
           <Row label="Environment">{infra.app_env}</Row>
@@ -1698,10 +1985,27 @@ function OperationsTab() {
 
 function BrowserPoolCard() {
   const breaker = useQuery({ queryKey: ["admin", "portals", "breaker", "general"], queryFn: () => admin.breakerStatus("general") });
+  const workers = useQuery({ queryKey: ["admin", "workers"], queryFn: () => admin.workers() });
+  const poolHint = (workers.data as any)?.browser_pool || (workers.data as any)?.playwright || {};
   return (
-    <Card title="Browser pool">
-      {breaker.isLoading ? <Spinner /> : breaker.error ? <Alert kind="error">{errorMessage(breaker.error)}</Alert> : (
-        <p className="text-sm text-slate-600">Host <strong>general</strong> · Open: <strong>{(breaker.data as any)?.open ? "yes (rate-limited)" : "no"}</strong> · Pool: 1 browser → 25 contexts via <code>BROWSER_CDP_ENDPOINT=http://browser-pool:3000</code></p>
+    <Card title="Central Chromium / Playwright">
+      {breaker.isLoading || workers.isLoading ? <Spinner /> : (
+        <div className="space-y-2 text-sm text-slate-600">
+          {breaker.error ? <Alert kind="error">{errorMessage(breaker.error)}</Alert> : (
+            <p>
+              Host breaker <strong>general</strong> · open:{" "}
+              <strong>{(breaker.data as any)?.open ? "yes (rate-limited)" : "no"}</strong>
+            </p>
+          )}
+          <p>
+            Playwright runtime and browser workers default <strong>on</strong> for server apply.
+            Empty <code className="text-xs">BROWSER_CDP_ENDPOINT</code> = local Chromium launch; set a CDP URL for a
+            shared pool (one isolated context per execution).
+          </p>
+          {poolHint && Object.keys(poolHint).length > 0 && (
+            <pre className="overflow-auto rounded bg-slate-50 p-2 text-xs">{JSON.stringify(poolHint, null, 2)}</pre>
+          )}
+        </div>
       )}
     </Card>
   );

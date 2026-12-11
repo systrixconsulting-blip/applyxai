@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { Check, KeyRound, Trash2, X } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Check, KeyRound, Sparkles, Trash2, X } from "lucide-react";
 import { TextInput } from "../components/form";
 import { Alert, Badge, Button, Card, Spinner } from "../components/ui";
 import { formatDate } from "../lib/format";
@@ -12,8 +12,16 @@ import type { JobSiteLogin } from "../types";
 const KEY = ["job-logins"] as const;
 const OTHER = "custom";
 
-function Row({ site, onEdit, onRemove, removing }: {
-  site: JobSiteLogin; onEdit: () => void; onRemove: () => void; removing: boolean;
+function Row({
+  site, completion, onEdit, onRemove, onFill, removing, filling,
+}: {
+  site: JobSiteLogin;
+  completion?: { percent: number; status: string; missing_sections: string[] };
+  onEdit: () => void;
+  onRemove: () => void;
+  onFill: () => void;
+  removing: boolean;
+  filling: boolean;
 }) {
   return (
     <li className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
@@ -25,6 +33,14 @@ function Row({ site, onEdit, onRemove, removing }: {
         {site.added && (site.test_status === "connected" || site.test_status === "failed" || site.test_status === "blocked") && (
           <div className="mt-1.5"><ApplyChip site={site} /></div>
         )}
+        {site.added && completion ? (
+          <p className="mt-1 text-xs text-slate-500">
+            Profile fill: {completion.percent}% ({completion.status})
+            {completion.missing_sections?.length
+              ? ` · missing ${completion.missing_sections.slice(0, 3).join(", ")}`
+              : ""}
+          </p>
+        ) : null}
       </div>
       <div className="flex items-center gap-2">
         {!site.added && site.signup_url && (
@@ -37,6 +53,11 @@ function Row({ site, onEdit, onRemove, removing }: {
           <Badge tone="green"><Check className="mr-1 h-3 w-3" aria-hidden />Added</Badge>
         ) : (
           <Badge tone="red"><X className="mr-1 h-3 w-3" aria-hidden />Not added</Badge>
+        )}
+        {site.added && (
+          <Button variant="secondary" loading={filling} onClick={onFill} aria-label={`Fill ${site.site_name} profile`}>
+            <Sparkles className="h-4 w-4" aria-hidden /> Fill profile
+          </Button>
         )}
         <Button variant="secondary" onClick={onEdit} aria-label={`${site.added ? "Change" : "Add"} ${site.site_name} login`}>
           {site.added ? "Change" : "Add"}
@@ -55,7 +76,12 @@ function Row({ site, onEdit, onRemove, removing }: {
 export function JobLoginsCard() {
   const client = useQueryClient();
   const list = useQuery({ queryKey: KEY, queryFn: jobLogins.list });
-  const [editing, setEditing] = useState<string | null>(null); // a site key, or OTHER for a new site
+  const completions = useQuery({
+    queryKey: ["job-logins", "completions"],
+    queryFn: jobLogins.profileCompletions,
+    refetchInterval: 20000,
+  });
+  const [editing, setEditing] = useState<string | null>(null);
   const [siteName, setSiteName] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -75,6 +101,16 @@ export function JobLoginsCard() {
     },
   });
   const remove = useMutation({ mutationFn: (key: string) => jobLogins.remove(key), onSuccess: done });
+  const fill = useMutation({
+    mutationFn: (siteKey: string) => jobLogins.profileFill(siteKey),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["job-logins", "completions"] }),
+  });
+
+  const completionBySite = useMemo(() => {
+    const map = new Map<string, { percent: number; status: string; missing_sections: string[] }>();
+    for (const row of completions.data?.items ?? []) map.set(row.site_key, row);
+    return map;
+  }, [completions.data]);
 
   const sites = list.data ?? [];
   const current = sites.find((s) => s.site_key === editing);
@@ -92,7 +128,7 @@ export function JobLoginsCard() {
     >
       <p className="mb-4 text-sm text-slate-600">
         Job searching never needs a login — your agent searches public listings without signing in. Save the logins for every admin-approved job source only so your agent can apply on sites that need sign-in. Passwords are
-        stored encrypted. They are never shown again, not even to you, and your agent can only see which sites are added.
+        stored encrypted. After a login is saved, use Fill profile to push your Master Profile onto that board account.
       </p>
       {list.isPending ? <Spinner /> : list.error ? <Alert kind="error">{errorMessage(list.error)}</Alert> : (
         <ul className="max-h-[520px] divide-y divide-slate-100 overflow-y-auto pr-1">
@@ -100,14 +136,18 @@ export function JobLoginsCard() {
             <Row
               key={site.site_key}
               site={site}
+              completion={completionBySite.get(site.site_key)}
               onEdit={() => open(site)}
               onRemove={() => remove.mutate(site.site_key)}
+              onFill={() => fill.mutate(site.site_key)}
               removing={remove.isPending && remove.variables === site.site_key}
+              filling={fill.isPending && fill.variables === site.site_key}
             />
           ))}
         </ul>
       )}
       {remove.error && <div className="mt-3"><Alert kind="error">{errorMessage(remove.error)}</Alert></div>}
+      {fill.error && <div className="mt-3"><Alert kind="error">{errorMessage(fill.error)}</Alert></div>}
       {editing === null && !list.isPending && (
         <div className="mt-4">
           <Button variant="secondary" onClick={() => setEditing(OTHER)}>

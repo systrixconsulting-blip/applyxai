@@ -2,13 +2,14 @@
 
 from datetime import datetime
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.app.api.deps import require_admin, require_platform_host
 from backend.app.core.database import get_db
 from backend.app.core.errors import ok
+from backend.app.core.pagination import PageParams, page_params
 from backend.app.models import User
 from backend.app.services.admin_service import _audit as audit_action
 from backend.app.services import job_discovery
@@ -59,12 +60,40 @@ class SiteUrlsIn(BaseModel):
     career_page_url: str = Field(default="", max_length=1024)
 
 
+class TelegramIn(BaseModel):
+    channel: str = Field(default="", max_length=128)
+    chat_id: str = Field(default="", max_length=64)
+    name: str = Field(default="", max_length=120)
+    crawl_tier: str = Field(default="normal", max_length=16)
+
+
+class TelegramCredentialsIn(BaseModel):
+    api_id: int = Field(gt=0)
+    api_hash: str = Field(min_length=8, max_length=128)
+
+
+class CrawlTierIn(BaseModel):
+    crawl_tier: str = Field(min_length=3, max_length=16)
+
+
 @router.get("")
-def list_sources(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+def list_sources(
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+    q: str | None = Query(None, max_length=200),
+    kind: str | None = Query(None, max_length=32, description="job_portal | company_career | public_feed | telegram_channel"),
+    listing: str = Query("catalog", max_length=16, description="catalog | portals"),
+    status: str | None = Query(None, max_length=16, description="pending | approved (portals listing)"),
+    monitor: str | None = Query(None, max_length=16, description="active | failed"),
+    params: PageParams = Depends(page_params),
+):
     del admin
-    items = job_discovery.list_sources(db)
-    db.commit()  # persist the built-in sources seeded by list_sources
-    return ok({"items": items})
+    # Paginated: the full catalogue is thousands of rows / multi-MB and was timing out the admin UI.
+    data = job_discovery.list_sources_page(
+        db, params, q=q, kind=kind, listing=listing, status=status, monitor=monitor,
+    )
+    db.commit()  # persist built-ins / instruction seeds / paused unverified sources
+    return ok(data)
 
 
 @router.get("/health")
@@ -83,8 +112,97 @@ def register_feed(body: FeedIn, admin: User = Depends(require_admin), db: Sessio
     return ok(job_discovery.public_source(row))
 
 
+@router.post("/telegram")
+def register_telegram(body: TelegramIn, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    row = job_discovery.register_telegram_channel(
+        db,
+        channel=body.channel,
+        chat_id=body.chat_id,
+        name=body.name,
+        crawl_tier=body.crawl_tier,
+    )
+    audit_action(db, admin, "job_source.register_telegram", target_label=row.key, channel=body.channel or body.chat_id)
+    db.commit()
+    return ok(job_discovery.public_source(row))
+
+
+@router.get("/telegram/account")
+def telegram_account_status(admin: User = Depends(require_admin)):
+    del admin
+    from backend.app.services import telegram_user_client
+
+    return ok(telegram_user_client.refresh_status())
+
+
+@router.put("/telegram/account/credentials")
+def telegram_account_credentials(
+    body: TelegramCredentialsIn,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from backend.app.services import telegram_user_client
+
+    status = telegram_user_client.save_api_credentials(body.api_id, body.api_hash)
+    audit_action(db, admin, "telegram.account.credentials", target_label="telegram")
+    db.commit()
+    return ok(status)
+
+
+@router.post("/telegram/account/qr")
+def telegram_account_qr_start(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    from backend.app.services import telegram_user_client
+
+    status = telegram_user_client.start_qr_login()
+    audit_action(db, admin, "telegram.account.qr_start", target_label="telegram")
+    db.commit()
+    return ok(status)
+
+
+@router.post("/telegram/account/disconnect")
+def telegram_account_disconnect(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    from backend.app.services import telegram_user_client
+
+    status = telegram_user_client.disconnect()
+    audit_action(db, admin, "telegram.account.disconnect", target_label="telegram")
+    db.commit()
+    return ok(status)
+
+
+@router.post("/telegram/account/sync")
+def telegram_account_sync(admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """Import all joined channels/groups as JobSources; re-run picks up future joins."""
+    from backend.app.services import telegram_user_client
+
+    summary = telegram_user_client.sync_dialogs_to_sources(db)
+    audit_action(
+        db, admin, "telegram.account.sync", target_label="telegram",
+        created=summary.get("created"), dialogs=summary.get("dialogs"),
+    )
+    db.commit()
+    return ok(summary)
+
+
+@router.get("/telegram/account/dialogs")
+def telegram_account_dialogs(admin: User = Depends(require_admin)):
+    del admin
+    from backend.app.services import telegram_user_client
+
+    return ok({"items": telegram_user_client.list_joined_dialogs()})
+
+
 class DiscoverIn(BaseModel):
     idempotency_key: str = Field(min_length=8, max_length=80)
+    # Admin manual runs bypass the per-source rate window (scheduled ticks still respect it).
+    force: bool = True
+
+
+@router.post("/{key}/approve-portal")
+def approve_job_portal(key: str, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """One-click approve a job board so it appears on Job sources for enable/crawl."""
+    row = job_discovery.approve_job_portal(db, key, admin.id)
+    audit_action(db, admin, "job_source.approve_portal", target_label=key)
+    db.commit()
+    return ok(job_discovery.public_source(row))
 
 
 @router.post("/{key}/approve")
@@ -175,13 +293,54 @@ def revoke_credential(key: str, admin: User = Depends(require_admin), db: Sessio
 
 @router.post("/{key}/discover")
 def discover(key: str, body: DiscoverIn, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
-    run = job_discovery.discover(db, key, idempotency_key=body.idempotency_key)
-    audit_action(db, admin, "job_source.discover", target_label=key)
+    run = job_discovery.discover(db, key, idempotency_key=body.idempotency_key, force=bool(body.force))
+    audit_action(db, admin, "job_source.discover", target_label=key, force=bool(body.force))
     db.commit()
     return ok(job_discovery._public_run(run))
+
+
+@router.put("/{key}/crawl-tier")
+def save_crawl_tier(key: str, body: CrawlTierIn, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    row = job_discovery.set_crawl_tier(db, key, body.crawl_tier)
+    audit_action(db, admin, "job_source.crawl_tier", target_label=key, crawl_tier=body.crawl_tier)
+    db.commit()
+    return ok(job_discovery.public_source(row))
+
+
+@router.get("/{key}/telegram-posts")
+def telegram_posts(key: str, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    del admin
+    from sqlalchemy import select
+
+    from backend.app.core.errors import AppError
+    from backend.app.models import JobSource
+    from backend.app.services import telegram_service
+
+    source = db.scalar(select(JobSource).where(JobSource.key == key))
+    if source is None:
+        raise AppError("NOT_FOUND", "Source not found", 404)
+    return ok({"items": telegram_service.recent_posts(db, source.id), "source": job_discovery.public_source(source)})
+
+
+@router.post("/{key}/telegram-sync")
+def telegram_sync(key: str, body: DiscoverIn, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    """Drain bot updates (best-effort) then run discovery for this Telegram source."""
+    from backend.app.services import telegram_service
+
+    drain = telegram_service.drain_bot_updates(db)
+    run = job_discovery.discover(db, key, idempotency_key=body.idempotency_key, force=bool(body.force))
+    audit_action(db, admin, "job_source.telegram_sync", target_label=key, force=bool(body.force))
+    db.commit()
+    return ok({"drain": drain, "run": job_discovery._public_run(run)})
 
 
 @router.get("/{key}/runs")
 def runs(key: str, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
     del admin
     return ok({"items": job_discovery.list_runs(db, key)})
+
+
+@router.get("/{key}/candidates")
+def source_candidates(key: str, admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    del admin
+    return ok(job_discovery.list_source_candidates(db, key))

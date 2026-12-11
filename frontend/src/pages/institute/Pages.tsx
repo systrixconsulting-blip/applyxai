@@ -10,13 +10,11 @@ import {
   Globe,
   Mail,
   Palette,
-  MinusCircle,
   Package,
   Phone,
   Plus,
   Search,
   Send,
-  Settings,
   Trash2,
   TrendingUp,
   Trophy,
@@ -24,7 +22,6 @@ import {
   UserPlus,
   Users,
   Wallet,
-  XCircle,
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router-dom";
@@ -55,7 +52,7 @@ import { Pagination } from "../../components/Pagination";
 import { formatDate, formatMoney } from "../../lib/format";
 import { STUDENT_FEES, studentFeeQuote } from "../../lib/studentFees";
 import { errorMessage } from "../../services/api";
-import { institute } from "../../services/endpoints";
+import { institute, site } from "../../services/endpoints";
 import type {
   CandidateDetails,
   Institute,
@@ -95,53 +92,133 @@ function dnsHostname(raw: string): string {
   return name;
 }
 
-function DnsInstructions({ hostname }: { hostname: string }) {
+function DnsInstructions({
+  hostname,
+  edgeIpv4,
+  cnameTarget = "applyxai.com",
+  challengeValue,
+  challengeHost,
+}: {
+  hostname: string;
+  edgeIpv4?: string;
+  cnameTarget?: string;
+  challengeValue?: string;
+  challengeHost?: string;
+}) {
   const name = dnsHostname(hostname);
-  const usingExample = name === "students.college.edu.in" && hostname.trim().toLowerCase().replace(/\.$/, "") !== name;
+  const entered = hostname.trim().toLowerCase().replace(/\.$/, "");
+  const usingExample = !entered || name !== entered;
+  const classified = entered ? classifyHost(entered) : null;
+  const routeKind: "apex" | "subdomain" =
+    classified?.kind === "custom_apex" ? "apex"
+      : classified?.kind === "custom_subdomain" ? "subdomain"
+        : usingExample ? "subdomain"
+          : (name.split(".").length <= 2 ? "apex" : "subdomain");
+  const edge = (edgeIpv4 || "").trim() || "52.63.211.116";
+  const txtHost = (challengeHost || "").trim() || `_applyxai-verification.${name}`;
+  const txtValue = (challengeValue || "").trim() || "applyxai-verification=… (appears after Check DNS)";
+  const labelParts = name.split(".");
+  const tldPair = labelParts.slice(-2).join(".");
+  const zoneLabels = MULTI_SUFFIXES.has(tldPair) ? 3 : 2; // e.g. college.edu.in vs example.com
+  const relativeHost = labelParts.length > zoneLabels
+    ? labelParts.slice(0, -zoneLabels).join(".")
+    : name;
+  const dnsNameHint = routeKind === "apex"
+    ? "@ (or leave blank — some panels use the domain itself)"
+    : relativeHost;
+
   return (
-    <div>
-      <p className="text-sm text-slate-600">
-        Add these records at the DNS provider for this domain. Saving the hostname here does not create them.
-        {usingExample ? " The names below use students.college.edu.in until you enter your hostname." : ` The names below use ${name}.`}
-      </p>
-      <div className="mt-3 overflow-x-auto">
+    <div className="space-y-4 text-sm text-slate-600">
+      <div>
+        <p className="font-medium text-slate-900">DNS setup guide</p>
+        <p className="mt-1">
+          Saving the hostname above only stores it in ApplyXAI. You add the DNS records at your registrar
+          (Hostinger, GoDaddy, Cloudflare, etc.).{" "}
+          {usingExample
+            ? "Enter a custom domain or subdomain first — the table below uses an example until then."
+            : <>Showing records for <span className="font-mono text-xs text-slate-800">{name}</span> ({routeKind === "apex" ? "apex domain" : "subdomain"}).</>}
+        </p>
+      </div>
+
+      <ol className="list-decimal space-y-2 pl-5">
+        <li>
+          <span className="font-medium text-slate-800">Save</span> your custom domain or subdomain in the fields above.
+        </li>
+        <li>
+          At your DNS provider, add the <span className="font-medium text-slate-800">TXT</span> record (ownership).
+          Click <span className="font-medium text-slate-800">Check DNS / Go live</span> once so ApplyXAI issues the exact TXT value if it is still a placeholder.
+        </li>
+        <li>
+          {routeKind === "apex" ? (
+            <>
+              Add one <span className="font-medium text-slate-800">A</span> record pointing at{" "}
+              <span className="font-mono text-xs text-slate-800">{edge}</span>. Do not change existing MX / mail records.
+            </>
+          ) : (
+            <>
+              Add one <span className="font-medium text-slate-800">CNAME</span> pointing at{" "}
+              <span className="font-mono text-xs text-slate-800">{cnameTarget}</span>. Do not add an A record next to that CNAME.
+            </>
+          )}
+        </li>
+        <li>
+          Wait a few minutes for DNS, then click <span className="font-medium text-slate-800">Check DNS / Go live</span> again.
+          ApplyXAI verifies ownership, routing, issues TLS, and activates the campus on that host only.
+        </li>
+      </ol>
+
+      <div className="overflow-x-auto rounded-lg bg-white ring-1 ring-slate-200/80">
         <table className="w-full min-w-[36rem] text-left text-sm">
           <thead>
-            <tr className="border-b border-slate-200 text-xs font-medium uppercase tracking-wide text-slate-500">
-              <th className="py-2 pr-3 font-medium">Purpose</th>
-              <th className="py-2 pr-3 font-medium">Type</th>
-              <th className="py-2 pr-3 font-medium">Name</th>
-              <th className="py-2 font-medium">Value</th>
+            <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-medium uppercase tracking-wide text-slate-500">
+              <th className="px-3 py-2.5 font-medium">Step</th>
+              <th className="px-3 py-2.5 font-medium">Type</th>
+              <th className="px-3 py-2.5 font-medium">Name / host</th>
+              <th className="px-3 py-2.5 font-medium">Value</th>
             </tr>
           </thead>
           <tbody className="text-slate-700">
             <tr className="border-b border-slate-200/80 align-top">
-              <td className="py-2 pr-3">Prove ownership</td>
-              <td className="py-2 pr-3 font-medium">TXT</td>
-              <td className="py-2 pr-3 font-mono text-xs">_applyxai-verification.{name}</td>
-              <td className="py-2 font-mono text-xs">applyxai-verification=…</td>
+              <td className="px-3 py-2.5">1. Ownership</td>
+              <td className="px-3 py-2.5 font-medium">TXT</td>
+              <td className="px-3 py-2.5 font-mono text-xs break-all">{txtHost}</td>
+              <td className="px-3 py-2.5 font-mono text-xs break-all">{txtValue}</td>
             </tr>
-            <tr className="border-b border-slate-200/80 align-top">
-              <td className="py-2 pr-3">Subdomain routing</td>
-              <td className="py-2 pr-3 font-medium">CNAME</td>
-              <td className="py-2 pr-3 font-mono text-xs">{name}</td>
-              <td className="py-2 font-mono text-xs">applyxai.com</td>
-            </tr>
-            <tr className="align-top">
-              <td className="py-2 pr-3">Apex routing</td>
-              <td className="py-2 pr-3 font-medium">A or AAAA</td>
-              <td className="py-2 pr-3 font-mono text-xs">{name}</td>
-              <td className="py-2 text-xs">The ApplyXAI edge address</td>
-            </tr>
+            {routeKind === "subdomain" ? (
+              <tr className="align-top">
+                <td className="px-3 py-2.5">2. Point traffic</td>
+                <td className="px-3 py-2.5 font-medium">CNAME</td>
+                <td className="px-3 py-2.5 font-mono text-xs">
+                  {name}
+                  <span className="mt-1 block font-sans text-[11px] font-normal normal-case text-slate-500">
+                    In many panels under the parent zone, the name field is only{" "}
+                    <span className="font-mono">{dnsNameHint}</span>.
+                  </span>
+                </td>
+                <td className="px-3 py-2.5 font-mono text-xs">{cnameTarget}</td>
+              </tr>
+            ) : (
+              <tr className="align-top">
+                <td className="px-3 py-2.5">2. Point traffic</td>
+                <td className="px-3 py-2.5 font-medium">A</td>
+                <td className="px-3 py-2.5 font-mono text-xs">
+                  {name}
+                  <span className="mt-1 block font-sans text-[11px] font-normal normal-case text-slate-500">
+                    Often entered as <span className="font-mono">@</span> for the zone root.
+                  </span>
+                </td>
+                <td className="px-3 py-2.5 font-mono text-xs">{edge}</td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
-      <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-slate-600">
-        <li>Add the TXT record first. The value is the code issued for this request and must match exactly, including applyxai-verification=. A CNAME is not proof of ownership.</li>
-        <li>If the name is a subdomain, such as students.college.edu.in, add one CNAME to applyxai.com. Do not add an A record beside that CNAME.</li>
-        <li>If the name is the domain itself, such as college.edu.in, add A or AAAA records to the ApplyXAI edge. Do not replace that name with a CNAME. Leave existing MX mail records in place.</li>
-        <li>If the DNS panel adds the domain for you, enter the host relative to that domain, such as _applyxai-verification. Use the default TTL.</li>
-        <li>The TXT record and the routing record do not turn the site on. The name serves only after verification, routing, and SSL are active.</li>
+
+      <ul className="list-disc space-y-1.5 pl-5">
+        <li>TXT value must match exactly, including the <span className="font-mono text-xs">applyxai-verification=</span> prefix. A CNAME alone is not ownership proof.</li>
+        <li>Use either A <em>or</em> CNAME for routing — not both on the same name.</li>
+        <li>Leave MX / SPF mail records unchanged when pointing an apex domain.</li>
+        <li>Your free ApplyXAI address (<span className="font-mono text-xs">*.applyxai.com</span>) keeps working; custom DNS only unlocks your own hostname.</li>
       </ul>
     </div>
   );
@@ -224,7 +301,8 @@ function settingsOf(row: Institute): InstituteSettings {
     timezone: String(s.timezone || "Asia/Kolkata"),
     notify_invites: s.notify_invites !== false,
     notify_acceptances: s.notify_acceptances !== false,
-    notify_low_seats: s.notify_low_seats !== false,
+    // Legacy seat-pack alerts are off under per-student billing; keep keys for API compatibility.
+    notify_low_seats: false,
     low_seat_threshold: Number(s.low_seat_threshold ?? 3),
     invite_expiry_days: Number(s.invite_expiry_days ?? 7),
     invite_note: String(s.invite_note || ""),
@@ -427,11 +505,11 @@ export function InstituteDashboardPage() {
 
   const shortcuts = [
     { to: "/institute/students", icon: Users, title: "Students" },
+    { to: "/institute/applications", icon: Send, title: "Applications" },
+    { to: "/institute/interviews", icon: CalendarCheck, title: "Interviews" },
+    { to: "/institute/offers", icon: Trophy, title: "Offers" },
     { to: "/institute/placements", icon: Briefcase, title: "Placements" },
-    { to: "/institute/reports", icon: FileText, title: "Reports" },
     { to: "/institute/billing", icon: Wallet, title: "Billing" },
-    { to: "/institute/profile", icon: Building2, title: "Profile" },
-    { to: "/institute/settings", icon: Settings, title: "Settings" },
   ];
 
   const placement = data.placement_stats ?? {
@@ -478,108 +556,86 @@ export function InstituteDashboardPage() {
     { key: "job_offers", label: "Job offers", value: offersShown, hint: "Tracked", icon: Trophy },
   ];
 
+  const topStats = [
+    {
+      key: "students",
+      label: "Active Students",
+      value: data.students,
+      hint: data.students > 0 ? "+ active roster" : "On campus roster",
+    },
+    {
+      key: "searched",
+      label: "Jobs Found",
+      value: activity?.searched ?? 0,
+      hint: "Campus search matches",
+    },
+    {
+      key: "applied",
+      label: "Applied",
+      value: activity?.applied ?? 0,
+      hint: ratePct == null ? "Submitted applications" : `${ratePct}% success`,
+    },
+    {
+      key: "skipped",
+      label: "Skipped",
+      value: activity?.skipped ?? 0,
+      hint: "Passed over in runs",
+    },
+    {
+      key: "failed",
+      label: "Failed",
+      value: activity?.failed ?? 0,
+      hint: "Apply attempts failed",
+    },
+    {
+      key: "pending",
+      label: "Pending Invites",
+      value: data.pending_invites,
+      hint: "Waiting on campus",
+    },
+  ];
+
   return (
     <div className="space-y-6">
       {pending && <InstitutePending />}
 
-      <header className="relative overflow-hidden rounded-[1.75rem] bg-white ring-1 ring-slate-200/80">
-        <div
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,_rgba(37,99,235,0.10),_transparent_55%),radial-gradient(ellipse_at_bottom_right,_rgba(15,23,42,0.05),_transparent_50%)]"
-          aria-hidden
-        />
-        <div className="relative border-b border-slate-100/80 px-5 py-6 sm:px-7 sm:py-7">
-          <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
-            <div className="min-w-0">
-              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-brand-700">Campus workspace</p>
-              <h1 className="mt-1.5 text-3xl font-semibold tracking-tight text-slate-900 sm:text-4xl">
-                {data.institute.name}
-              </h1>
-              <p className="mt-2 max-w-xl text-sm leading-relaxed text-slate-500">
-                Pay per student — no subscription. Students keep campus limits until you release them.
-              </p>
-            </div>
-            <div className="flex shrink-0 flex-wrap gap-2">
-              <ButtonLink to="/institute/students">
-                <UserPlus className="h-4 w-4" aria-hidden /> Add student
-              </ButtonLink>
-              <ButtonLink to="/institute/billing" variant="secondary">
-                <Wallet className="h-4 w-4" aria-hidden /> Billing
-              </ButtonLink>
-            </div>
+      <header className="ax-inst-hero px-5 py-6 sm:px-7 sm:py-7">
+        <div className="relative z-[1] flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+          <div className="min-w-0">
+            <p className="ax-inst-hero-kicker">Institute workspace: {data.institute.name}</p>
+            <h1>{data.institute.name}</h1>
+            <p>Pay per student — no subscription. Track applications, interviews, and offers across your campus roster.</p>
           </div>
-
-          <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
-            {[
-              {
-                key: "students",
-                label: "Active students",
-                value: data.students,
-                hint: data.pending_invites > 0 ? `${data.pending_invites} pending` : "On campus roster",
-                icon: Users,
-              },
-              {
-                key: "searched",
-                label: "Jobs found",
-                value: activity?.searched ?? 0,
-                hint: "Campus search matches",
-                icon: Briefcase,
-              },
-              {
-                key: "applied",
-                label: "Applied",
-                value: activity?.applied ?? 0,
-                hint: activity?.success_rate == null
-                  ? "Submitted applications"
-                  : `${Math.round(activity.success_rate * 100)}% success`,
-                icon: Send,
-              },
-              {
-                key: "skipped",
-                label: "Skipped",
-                value: activity?.skipped ?? 0,
-                hint: "Passed over in runs",
-                icon: MinusCircle,
-              },
-              {
-                key: "failed",
-                label: "Failed",
-                value: activity?.failed ?? 0,
-                hint: "Apply attempts failed",
-                icon: XCircle,
-              },
-              {
-                key: "pending",
-                label: "Pending invites",
-                value: data.pending_invites,
-                hint: "Waiting on campus",
-                icon: UserPlus,
-              },
-            ].map((stat) => (
-              <div
-                key={stat.key}
-                className="rounded-2xl bg-slate-50/90 px-3.5 py-3 ring-1 ring-slate-200/70"
-              >
-                <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-500">
-                  <stat.icon className="h-3.5 w-3.5 text-brand-600" aria-hidden />
-                  {stat.label}
-                </div>
-                <p className="mt-1.5 text-xl font-semibold tracking-tight text-slate-900 tabular-nums">
-                  {Number(stat.value).toLocaleString()}
-                </p>
-                <p className="mt-0.5 text-xs text-slate-500">{stat.hint}</p>
-              </div>
-            ))}
+          <div className="flex shrink-0 flex-wrap gap-2">
+            <ButtonLink to="/institute/students">
+              <UserPlus className="h-4 w-4" aria-hidden /> Add Student
+            </ButtonLink>
+            <ButtonLink to="/institute/billing" variant="secondary" className="!bg-white/15 !text-white !ring-white/30 hover:!bg-white/25">
+              <Wallet className="h-4 w-4" aria-hidden /> Billing
+            </ButtonLink>
           </div>
         </div>
+      </header>
 
-        <div className="relative px-5 py-5 sm:px-7">
+      <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+        {topStats.map((stat) => (
+          <div key={stat.key} className="ax-inst-stat">
+            <p className="ax-inst-stat-label">{stat.label}</p>
+            <p className="ax-inst-stat-value">{Number(stat.value).toLocaleString()}</p>
+            <p className="ax-inst-stat-hint">{stat.hint}</p>
+          </div>
+        ))}
+      </section>
+
+      <div className="grid gap-6 lg:grid-cols-12">
+        <section className="ax-inst-panel p-5 sm:p-6 lg:col-span-7">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm font-semibold text-slate-900">Walk-in enquiry</h2>
-              <p className="text-xs text-slate-500">Match a profile against past campus job searches</p>
+              <h2 className="text-base font-semibold text-slate-900">Walk-in Enquiry</h2>
+              <p className="text-sm text-slate-500">Match a profile against past campus job searches</p>
             </div>
             <span className="inline-flex items-center gap-1 text-xs font-medium text-brand-700">
-              <TrendingUp className="h-3.5 w-3.5" aria-hidden /> Live from campus data
+              <TrendingUp className="h-3.5 w-3.5" aria-hidden /> Live campus data
             </span>
           </div>
           <form
@@ -611,40 +667,34 @@ export function InstituteDashboardPage() {
                 type="button"
                 onClick={() => runEnquiry(hint)}
                 disabled={marketSearch.isPending}
-                className="rounded-full bg-white px-3 py-1 text-xs font-medium text-slate-600 ring-1 ring-slate-200 transition hover:text-brand-800 hover:ring-brand-300 disabled:opacity-60"
+                className="rounded-full bg-brand-50 px-3 py-1 text-xs font-medium text-brand-800 ring-1 ring-brand-100 transition hover:bg-brand-100 disabled:opacity-60"
               >
                 {hint}
               </button>
             ))}
           </div>
-        </div>
-      </header>
+        </section>
 
-      <section className="rounded-[1.75rem] bg-white p-5 ring-1 ring-slate-200/80 sm:p-6">
-        <div className="mb-4">
-          <h2 className="text-base font-semibold text-slate-900">Global placement statistics</h2>
-          <p className="mt-0.5 text-sm text-slate-500">Campus-wide funnel across active students</p>
-        </div>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
-          {placementTiles.map((tile) => (
-            <div
-              key={tile.key}
-              className="rounded-2xl bg-slate-50/90 p-4 ring-1 ring-slate-200/70 transition hover:bg-white hover:ring-slate-300/80"
-            >
-              <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-slate-500">
-                <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-white text-brand-700 ring-1 ring-slate-200/80">
-                  <tile.icon className="h-3.5 w-3.5" aria-hidden />
-                </span>
-                {tile.label}
-              </div>
-              <p className="mt-3 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">
-                {tile.value.toLocaleString()}
-              </p>
-              {tile.hint ? <p className="mt-1 text-xs text-slate-500">{tile.hint}</p> : null}
-            </div>
-          ))}
-        </div>
-      </section>
+        <section className="ax-inst-panel p-5 sm:p-6 lg:col-span-5">
+          <div className="mb-4">
+            <h2 className="text-base font-semibold text-slate-900">Placement Funnel</h2>
+            <p className="text-sm text-slate-500">Candidates through offers</p>
+          </div>
+          <div className="ax-inst-funnel">
+            {[
+              { label: "Candidates", value: candidatesShown, to: "/institute/students" },
+              { label: "Applications", value: applicationsShown, to: "/institute/applications" },
+              { label: "Interviews", value: interviewsShown, to: "/institute/interviews" },
+              { label: "Job Offers", value: offersShown, to: "/institute/offers" },
+            ].map((step) => (
+              <Link key={step.label} to={step.to} className="ax-inst-funnel-step transition hover:border-brand-300 hover:shadow-sm">
+                <strong>{step.value.toLocaleString()}</strong>
+                <span>{step.label}</span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      </div>
 
       <Modal
         open={enquiryOpen}
@@ -657,111 +707,105 @@ export function InstituteDashboardPage() {
       </Modal>
 
       <div className="grid gap-6 xl:grid-cols-12">
-        <div className="space-y-6 xl:col-span-8">
-          <section className="rounded-[1.75rem] bg-white p-5 ring-1 ring-slate-200/80 sm:p-6">
-            <div className="mb-5 flex flex-wrap items-end justify-between gap-2">
-              <div>
-                <h2 className="text-base font-semibold text-slate-900">Student activity</h2>
-                <p className="mt-0.5 text-sm text-slate-500">Across all active campus students</p>
-              </div>
-              {ratePct != null && (
-                <Badge tone="green">{ratePct}% apply success</Badge>
-              )}
+        <section className="ax-inst-panel p-5 sm:p-6 xl:col-span-7">
+          <div className="mb-5 flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">Institute Placement Analytics</h2>
+              <p className="mt-0.5 text-sm text-slate-500">
+                Candidates {candidatesShown.toLocaleString()} · Applications {applicationsShown.toLocaleString()} · Interviews {interviewsShown.toLocaleString()} · Offers {offersShown.toLocaleString()}
+              </p>
             </div>
+            {ratePct != null && <Badge tone="green">{ratePct}% apply success</Badge>}
+          </div>
+          {activity?.searched ? (
+            <div className="rounded-2xl bg-slate-50/80 p-3 ring-1 ring-slate-100 sm:p-4">
+              <DailyChart
+                data={activity.daily}
+                ariaLabel="Applications and interviews trend for campus students"
+              />
+            </div>
+          ) : (
+            <p className="rounded-2xl bg-slate-50 px-4 py-3 text-sm text-slate-600 ring-1 ring-slate-100">
+              No campus search activity yet. Totals and the 30-day chart appear after students start job runs.
+            </p>
+          )}
+        </section>
 
-            {activity ? (
-              <>
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  <DashMetric
-                    icon={<Briefcase className="h-3.5 w-3.5" aria-hidden />}
-                    label="Searched"
-                    value={activity.searched.toLocaleString()}
-                    hint="Jobs found"
-                  />
-                  <DashMetric
-                    icon={<CheckCircle2 className="h-3.5 w-3.5" aria-hidden />}
-                    label="Applied"
-                    value={activity.applied.toLocaleString()}
-                    hint="Submitted"
-                  />
-                  <DashMetric
-                    icon={<MinusCircle className="h-3.5 w-3.5" aria-hidden />}
-                    label="Skipped"
-                    value={activity.skipped.toLocaleString()}
-                    hint="Passed over"
-                  />
-                  <DashMetric
-                    icon={<XCircle className="h-3.5 w-3.5" aria-hidden />}
-                    label="Failed"
-                    value={activity.failed.toLocaleString()}
-                    hint="Did not go through"
-                  />
+        <div className="space-y-6 xl:col-span-5">
+          <section className="ax-inst-panel p-5 sm:p-6">
+            <div className="mb-4">
+              <h2 className="text-base font-semibold text-slate-900">Global ApplyX AI Statistics</h2>
+              <p className="text-sm text-slate-500">Platform inventory feeding campus matches</p>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              {placementTiles.slice(0, 4).map((tile) => (
+                <div key={tile.key} className="rounded-xl bg-slate-50 px-3 py-3 ring-1 ring-slate-100">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{tile.label}</p>
+                  <p className="mt-1 text-xl font-semibold tabular-nums text-slate-900">{tile.value.toLocaleString()}</p>
                 </div>
-                {activity.searched > 0 ? (
-                  <div className="mt-6 rounded-2xl bg-slate-50/80 p-3 ring-1 ring-slate-100 sm:p-4">
-                    <DailyChart
-                      data={activity.daily}
-                      ariaLabel="Applied and failed jobs by all students over the last 30 days"
-                    />
-                  </div>
-                ) : (
-                  <p className="mt-5 rounded-2xl bg-slate-50 px-4 py-3 text-sm text-slate-600 ring-1 ring-slate-100">
-                    No campus search activity yet. Totals and the 30-day chart appear after students start job runs.
-                  </p>
-                )}
-              </>
-            ) : (
-              <EmptyState icon={<Briefcase className="h-8 w-8" aria-hidden />} title="Activity not available">
-                Campus job-search totals will show once students are active.
-              </EmptyState>
-            )}
-          </section>
-
-          <nav aria-label="Campus shortcuts" className="rounded-[1.75rem] bg-white p-3 ring-1 ring-slate-200/80 sm:p-4">
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-              {shortcuts.map((item) => (
-                <Link
-                  key={item.to}
-                  to={item.to}
-                  className="group flex flex-col items-center gap-2 rounded-2xl px-2 py-3 text-center transition hover:bg-slate-50"
-                >
-                  <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-700 ring-1 ring-brand-100 transition group-hover:bg-brand-600 group-hover:text-white group-hover:ring-brand-600">
-                    <item.icon className="h-4 w-4" aria-hidden />
-                  </span>
-                  <span className="text-xs font-medium text-slate-700 group-hover:text-slate-900">{item.title}</span>
-                </Link>
               ))}
             </div>
-          </nav>
-        </div>
+          </section>
 
-        <aside className="space-y-6 xl:col-span-4">
-          <section className="rounded-[1.75rem] bg-white p-5 ring-1 ring-slate-200/80 sm:p-6">
+          <section className="ax-inst-panel p-5 sm:p-6">
             <div className="mb-4 flex items-center justify-between gap-2">
-              <h2 className="text-base font-semibold text-slate-900">Roster</h2>
-              <Link to="/institute/students" className="inline-flex items-center gap-1 text-sm font-medium text-brand-600 hover:text-brand-800">
-                View all <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+              <h2 className="text-base font-semibold text-slate-900">Student Activity</h2>
+              <Link to="/institute/applications" className="text-sm font-medium text-brand-600 hover:text-brand-800">
+                Applications
               </Link>
             </div>
-
-            {data.recent_assignments.length === 0 ? (
-              <EmptyState icon={<Users className="h-8 w-8" aria-hidden />} title="No students yet">
-                Add students once approved. Each is billed per student.
-                <div className="mt-4">
-                  <ButtonLink to="/institute/students" size="sm">
-                    <UserPlus className="h-4 w-4" aria-hidden /> Add student
-                  </ButtonLink>
-                </div>
-              </EmptyState>
-            ) : (
-              <ul className="-mx-1 divide-y divide-slate-100">
-                {data.recent_assignments.map((a) => (
-                  <AssignmentRow key={a.id} row={a} compact />
-                ))}
-              </ul>
-            )}
+            <div className="grid grid-cols-2 gap-3">
+              <DashMetric icon={<Briefcase className="h-3.5 w-3.5" aria-hidden />} label="Job searches" value={(activity?.searched ?? 0).toLocaleString()} />
+              <DashMetric icon={<Send className="h-3.5 w-3.5" aria-hidden />} label="Applications" value={(activity?.applied ?? 0).toLocaleString()} />
+              <DashMetric icon={<CalendarCheck className="h-3.5 w-3.5" aria-hidden />} label="Interviews" value={interviewsShown.toLocaleString()} />
+              <DashMetric icon={<Trophy className="h-3.5 w-3.5" aria-hidden />} label="Offers" value={offersShown.toLocaleString()} />
+            </div>
           </section>
-        </aside>
+        </div>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-12">
+        <nav aria-label="Campus shortcuts" className="ax-inst-panel p-3 sm:p-4 lg:col-span-7">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+            {shortcuts.map((item) => (
+              <Link
+                key={item.to}
+                to={item.to}
+                className="group flex flex-col items-center gap-2 rounded-2xl px-2 py-3 text-center transition hover:bg-slate-50"
+              >
+                <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-brand-50 text-brand-700 ring-1 ring-brand-100 transition group-hover:bg-brand-600 group-hover:text-white group-hover:ring-brand-600">
+                  <item.icon className="h-4 w-4" aria-hidden />
+                </span>
+                <span className="text-xs font-medium text-slate-700 group-hover:text-slate-900">{item.title}</span>
+              </Link>
+            ))}
+          </div>
+        </nav>
+
+        <section className="ax-inst-panel p-5 sm:p-6 lg:col-span-5">
+          <div className="mb-4 flex items-center justify-between gap-2">
+            <h2 className="text-base font-semibold text-slate-900">Campus Roster</h2>
+            <Link to="/institute/students" className="inline-flex items-center gap-1 text-sm font-medium text-brand-600 hover:text-brand-800">
+              View all <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+            </Link>
+          </div>
+          {data.recent_assignments.length === 0 ? (
+            <EmptyState icon={<Users className="h-8 w-8" aria-hidden />} title="No students yet">
+              Add students once approved. Each is billed per student.
+              <div className="mt-4">
+                <ButtonLink to="/institute/students" size="sm">
+                  <UserPlus className="h-4 w-4" aria-hidden /> Add student
+                </ButtonLink>
+              </div>
+            </EmptyState>
+          ) : (
+            <ul className="-mx-1 divide-y divide-slate-100">
+              {data.recent_assignments.map((a) => (
+                <AssignmentRow key={a.id} row={a} compact />
+              ))}
+            </ul>
+          )}
+        </section>
       </div>
     </div>
   );
@@ -925,9 +969,15 @@ export function InstituteStudentsPage() {
   const [page, setPage] = useState(1);
   const [confirm, setConfirm] = useState<{ id: string; title: string; message: string; confirm: string; danger: boolean; run: () => void } | null>(null);
   const dash = useQuery({ queryKey: ["institute", "dashboard"], queryFn: institute.dashboard });
+  const searchQuery = search.trim();
   const { data, isLoading } = useQuery({
-    queryKey: ["institute", "students", status, page],
-    queryFn: () => institute.students({ status: status || undefined, page, page_size: 20 }),
+    queryKey: ["institute", "students", status, page, searchQuery],
+    queryFn: () => institute.students({
+      status: status || undefined,
+      page,
+      page_size: 20,
+      q: searchQuery || undefined,
+    }),
   });
   const [checkoutPending, setCheckoutPending] = useState(false);
   const invite = useMutation({
@@ -982,13 +1032,7 @@ export function InstituteStudentsPage() {
   const fee = studentFeeQuote(student.fee_category);
   const canInvite = student.name.trim().length > 0 && student.phone.trim().length >= 5
     && student.email.includes("@") && !passwordShort && fee !== null;
-  const query = search.trim().toLowerCase();
-  const items = (data?.items ?? []).filter((a) => {
-    if (!query) return true;
-    return [a.candidate_name, a.candidate_email, a.candidate_phone].some((value) =>
-      (value || "").toLowerCase().includes(query),
-    );
-  });
+  const items = data?.items ?? [];
   function openAdd() {
     setStudent(EMPTY_STUDENT);
     setShowPassword(false);
@@ -1017,6 +1061,11 @@ export function InstituteStudentsPage() {
 
   function setStatusFilter(next: string) {
     setStatus(next);
+    setPage(1);
+  }
+
+  function setSearchFilter(next: string) {
+    setSearch(next);
     setPage(1);
   }
 
@@ -1061,7 +1110,7 @@ export function InstituteStudentsPage() {
             <TextInput
               label="Search"
               value={search}
-              onChange={setSearch}
+              onChange={setSearchFilter}
               placeholder="Name, email, or phone"
               className="pl-9"
             />
@@ -1070,7 +1119,13 @@ export function InstituteStudentsPage() {
         </div>
       </Card>
 
-      {isLoading ? <Spinner /> : !data?.items.length ? (
+      {isLoading ? <Spinner /> : !items.length && searchQuery ? (
+        <Card>
+          <EmptyState icon={<Search className="h-8 w-8" aria-hidden />} title="No matching students">
+            <p>Try a different name, email, or phone, or clear the search.</p>
+          </EmptyState>
+        </Card>
+      ) : !items.length ? (
         <Card>
           <EmptyState icon={<Users className="h-8 w-8" aria-hidden />} title="No students yet">
             <p className="mb-4">Add a student, choose their type, and pay the advance online to submit them.</p>
@@ -1079,18 +1134,12 @@ export function InstituteStudentsPage() {
             </Button>
           </EmptyState>
         </Card>
-      ) : items.length === 0 ? (
-        <Card>
-          <EmptyState icon={<Search className="h-8 w-8" aria-hidden />} title="No matching students">
-            <p>Try a different name, email, or phone, or clear the search.</p>
-          </EmptyState>
-        </Card>
       ) : (
         <>
           <p className="mb-4 text-sm text-slate-600">
             Showing <span className="font-medium text-slate-900">{items.length}</span>
-            {query ? " match" : ""} of{" "}
-            <span className="font-medium text-slate-900">{data.total.toLocaleString()}</span> students
+            {searchQuery ? " match" : ""} of{" "}
+            <span className="font-medium text-slate-900">{(data?.total ?? items.length).toLocaleString()}</span> students
           </p>
           <ul className="grid gap-4">
             {items.map((a) => (
@@ -1105,7 +1154,7 @@ export function InstituteStudentsPage() {
                       {a.status === "active" && (
                         <Button size="sm" variant="ghost" onClick={() => setConfirm({
                           id: a.id, title: "Suspend this student?", confirm: "Suspend", danger: true,
-                          message: `${a.candidate_email} loses this campus seat until you invite them again or they are reassigned.`,
+                          message: `${a.candidate_email} loses this campus assignment until you invite them again or they are reassigned.`,
                           run: () => suspend.mutate(a.id),
                         })}>Suspend</Button>
                       )}
@@ -1122,7 +1171,7 @@ export function InstituteStudentsPage() {
               </li>
             ))}
           </ul>
-          {data.total > data.page_size && (
+          {data && data.total > data.page_size && (
             <Pagination page={data.page} pageSize={data.page_size} total={data.total} onPage={setPage} />
           )}
         </>
@@ -1982,7 +2031,7 @@ function HomeLayoutPreview({
 
 function HomePageSettings({
   form, setForm, campusName, openUrl, openHost, bannerInput,
-  uploadBannerPending, removeBannerPending, onUploadBanner, onRemoveBanner,
+  uploadBannerPending, removeBannerPending, onUploadBanner, onRemoveBanner, onThemeChange,
 }: {
   form: InstituteSettings;
   setForm: (update: (form: InstituteSettings) => InstituteSettings) => void;
@@ -1994,6 +2043,7 @@ function HomePageSettings({
   removeBannerPending: boolean;
   onUploadBanner: (file: File) => void;
   onRemoveBanner: () => void;
+  onThemeChange: (themeId: string) => void;
 }) {
   const [part, setPart] = useState<"look" | "hero" | "programs" | "advantage" | "placements" | "reviews" | "join" | "contact" | "footer">("hero");
   const set = (key: keyof InstituteSettings) => (value: string) => setForm((current) => ({ ...current, [key]: value }));
@@ -2094,7 +2144,7 @@ function HomePageSettings({
                     type="button"
                     role="radio"
                     aria-checked={selected}
-                    onClick={() => setForm((current) => ({ ...current, frontend_theme: theme.id }))}
+                    onClick={() => onThemeChange(theme.id)}
                     className={selected ? "overflow-hidden rounded-xl bg-white text-left ring-2 ring-brand-600" : "overflow-hidden rounded-xl bg-white text-left ring-1 ring-slate-200 hover:ring-slate-300"}
                   >
                     <span className="block h-8" style={{ backgroundColor: theme.swatch }} aria-hidden />
@@ -2265,6 +2315,10 @@ export function InstituteSettingsPage() {
   const toast = useToast();
   const client = useQueryClient();
   const { data, isLoading, error } = useQuery({ queryKey: ["institute", "profile"], queryFn: institute.profile });
+  const domainsQ = useQuery({ queryKey: ["institute", "domains"], queryFn: institute.domains });
+  const edgeQ = useQuery({ queryKey: ["site", "edge-info"], queryFn: site.edgeInfo });
+  const [challengeHint, setChallengeHint] = useState<{ host: string; value: string } | null>(null);
+  const [goLiveLog, setGoLiveLog] = useState<string>("");
   const [form, setForm] = useState<InstituteSettings>({
     timezone: "Asia/Kolkata", notify_invites: true, notify_acceptances: true, notify_low_seats: true,
     low_seat_threshold: 3, invite_expiry_days: 7, invite_note: "",
@@ -2276,6 +2330,13 @@ export function InstituteSettingsPage() {
     smtp_password: "", smtp_password_configured: false,
   });
   useEffect(() => { if (data) setForm(settingsOf(data)); }, [data]);
+  const applyFrontendTheme = (themeId: string) => {
+    setForm((f) => ({ ...f, frontend_theme: themeId }));
+    // Live-update the campus shell colours while editing; Save persists to the server.
+    client.setQueryData(ME_KEY, (current: User | null | undefined) => (
+      current ? { ...current, frontend_theme: themeId } : current
+    ));
+  };
   const save = useMutation({
     mutationFn: () => institute.saveSettings({ ...form }),
     onSuccess: (updated) => {
@@ -2337,12 +2398,34 @@ export function InstituteSettingsPage() {
   const testMail = useMutation({
     mutationFn: () => institute.testEmail(testTo.trim()),
   });
-  const alertsOn = [form.notify_acceptances, form.notify_low_seats].filter(Boolean).length;
-  const available = data?.seats.available ?? 0;
-  const total = data?.seats.total ?? 0;
-  // Seats are created per student, so having none open is normal and shows no banner.
-  // Low seats means some seats remain, at or below the warning.
-  const lowSeats = total > 0 && available > 0 && available <= form.low_seat_threshold;
+  const goLive = useMutation({
+    mutationFn: async () => {
+      await institute.saveSettings({ ...form });
+      const latest = await institute.domains();
+      const want = (form.custom_domain || form.custom_subdomain || "").trim().toLowerCase().replace(/\.$/, "");
+      const target = latest.items.find((row) => row.hostname === want)
+        || latest.items.find((row) => row.domain_type !== "platform_subdomain" && !row.is_active)
+        || latest.items.find((row) => row.domain_type !== "platform_subdomain");
+      if (!target) throw new Error("Save a custom domain or subdomain first, then try again.");
+      return institute.domainGoLive(target.id);
+    },
+    onSuccess: (result) => {
+      void client.invalidateQueries({ queryKey: ["institute", "domains"] });
+      void client.invalidateQueries({ queryKey: ["institute", "profile"] });
+      const lines = (result.steps || []).map((s) => `${s.ok ? "OK" : "WAIT"} ${s.step}: ${s.detail || s.code || ""}`);
+      setGoLiveLog(lines.join("\n"));
+      const ch = result.challenge || result.steps?.find((s) => s.challenge)?.challenge;
+      if (ch && typeof ch.host === "string" && typeof ch.value === "string") {
+        setChallengeHint({ host: ch.host, value: ch.value });
+      }
+      if (result.live) toast.success("Domain is live.");
+      else toast.error("Not live yet — finish DNS using the values below, then Check DNS again.");
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  const alertsOn = form.notify_acceptances ? 1 : 0;
+  const edgeIpv4 = edgeQ.data?.edge_ipv4 || domainsQ.data?.edge.edge_ipv4 || "";
+  const cnameTarget = edgeQ.data?.cname_target || domainsQ.data?.edge.cname_target || "applyxai.com";
 
   return (
     <>
@@ -2363,19 +2446,13 @@ export function InstituteSettingsPage() {
           <div className="flex flex-wrap gap-2">
             <Badge tone="brand"><Palette className="mr-1 inline h-3.5 w-3.5" aria-hidden />{instituteTheme(form.frontend_theme).label}</Badge>
             <Badge tone="slate"><Globe className="mr-1 inline h-3.5 w-3.5" aria-hidden />{form.custom_domain.trim() || form.custom_subdomain.trim() || data.domains?.subdomain?.hostname || "Platform address"}</Badge>
-            <Badge tone={alertsOn === 2 ? "green" : "amber"}>{alertsOn} of 2 alerts</Badge>
+            <Badge tone={alertsOn ? "green" : "amber"}>{alertsOn ? "Student alerts on" : "Student alerts off"}</Badge>
             <Badge tone={form.white_label_enabled ? "green" : "slate"}>{form.white_label_enabled ? "White label on" : "White label off"}</Badge>
             <Badge tone={form.smtp_enabled && form.smtp_host.trim() ? "green" : "slate"}>
               <Mail className="mr-1 inline h-3.5 w-3.5" aria-hidden />
               {form.smtp_enabled && form.smtp_host.trim() ? "Campus mailbox" : "Platform mailbox"}
             </Badge>
           </div>
-
-          {lowSeats && form.notify_low_seats && (
-              <Alert kind="info">
-                {available} open seat{available === 1 ? "" : "s"} — at or below the warning of {form.low_seat_threshold}.
-              </Alert>
-          )}
 
           <div className="grid items-start gap-6 lg:grid-cols-[13.5rem_minmax(0,1fr)]">
             <AdminSettingsSideNav
@@ -2430,7 +2507,7 @@ export function InstituteSettingsPage() {
                           type="button"
                           role="radio"
                           aria-checked={selected}
-                          onClick={() => setForm((f) => ({ ...f, frontend_theme: theme.id }))}
+                          onClick={() => applyFrontendTheme(theme.id)}
                           className={
                             selected
                               ? "overflow-hidden rounded-xl bg-white text-left ring-2 ring-brand-600"
@@ -2447,9 +2524,35 @@ export function InstituteSettingsPage() {
                 </div>
               </div>
               <details className="mt-6 rounded-xl bg-slate-50 ring-1 ring-slate-200/80" open>
-                <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-slate-900">How to configure DNS</summary>
+                <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-slate-900">DNS setup guide</summary>
                 <div className="border-t border-slate-200 px-4 py-4">
-                  <DnsInstructions hostname={form.custom_domain || form.custom_subdomain} />
+                  <DnsInstructions
+                    hostname={form.custom_domain || form.custom_subdomain}
+                    edgeIpv4={edgeIpv4}
+                    cnameTarget={cnameTarget}
+                    challengeValue={challengeHint?.value}
+                    challengeHost={challengeHint?.host}
+                  />
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    <Button type="button" loading={goLive.isPending} onClick={() => goLive.mutate()}>
+                      Check DNS / Go live
+                    </Button>
+                  </div>
+                  {goLiveLog ? (
+                    <pre className="mt-3 overflow-x-auto rounded-lg bg-slate-900/90 p-3 text-xs text-slate-100 whitespace-pre-wrap">{goLiveLog}</pre>
+                  ) : null}
+                  {domainsQ.data?.items?.length ? (
+                    <ul className="mt-4 space-y-2 text-sm text-slate-700">
+                      {domainsQ.data.items.map((row) => (
+                        <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 ring-1 ring-slate-200/80">
+                          <span className="font-mono text-xs">{row.hostname}</span>
+                          <span className="text-xs text-slate-500">
+                            {row.is_active ? "live" : "pending"} · {row.verification_status} · {row.routing_status} · {row.ssl_status}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
                 </div>
               </details>
             </Card>
@@ -2457,7 +2560,7 @@ export function InstituteSettingsPage() {
               {section === "brand" && (
             <Card title="White label">
                 <p className="mb-4 text-sm text-slate-500">
-                Show this campus name and logo to institute staff and to students on a campus seat. ApplyXAI stays in the sidebar until you turn this on.
+                Show this campus name and logo to institute staff and to students on a campus assignment. ApplyXAI stays in the sidebar until you turn this on.
               </p>
               <div className="grid gap-6 lg:grid-cols-2">
                 <div className="space-y-4">
@@ -2630,13 +2733,14 @@ export function InstituteSettingsPage() {
               removeBannerPending={removeBanner.isPending}
               onUploadBanner={(file) => uploadBanner.mutate(file)}
               onRemoveBanner={() => removeBanner.mutate()}
+              onThemeChange={applyFrontendTheme}
             />
               )}
               {section === "site" && (
             <div className="grid gap-6 lg:grid-cols-2">
               <Card title="Student defaults">
                 <p className="mb-4 text-sm text-slate-500">
-                  Billing stays on the institute until you release a student.
+                  Pay per candidate with no seat inventory. Billing stays on the institute until you release a student.
                 </p>
                 <div className="space-y-4">
                   <TextInput
@@ -2644,15 +2748,6 @@ export function InstituteSettingsPage() {
                     value={form.timezone}
                     onChange={(timezone) => setForm((f) => ({ ...f, timezone }))}
                     hint="IANA name, for example Asia/Kolkata"
-                  />
-                  <TextInput
-                    label="Low-seat warning at"
-                    type="number"
-                    min={1}
-                    max={50}
-                    value={String(form.low_seat_threshold)}
-                    onChange={(v) => setForm((f) => ({ ...f, low_seat_threshold: Number(v) || 3 }))}
-                    hint="Warn when available seats drop to this number"
                   />
                 </div>
               </Card>
@@ -2666,21 +2761,12 @@ export function InstituteSettingsPage() {
                       label="Email when a student is added"
                       checked={form.notify_acceptances}
                       onChange={(notify_acceptances) => setForm((f) => ({ ...f, notify_acceptances }))}
-                      hint="When someone takes a seat"
-                    />
-                  </div>
-                  <div className="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200/80">
-                    <Toggle
-                      label="Email when seats run low"
-                      checked={form.notify_low_seats}
-                      onChange={(notify_low_seats) => setForm((f) => ({ ...f, notify_low_seats }))}
-                      hint={`Warns at ${form.low_seat_threshold} open seat${form.low_seat_threshold === 1 ? "" : "s"}`}
+                      hint="When a candidate joins the campus roster"
                     />
                   </div>
                 </div>
                 <div className="mt-6 flex flex-wrap gap-2">
                   <Badge tone={form.notify_acceptances ? "green" : "slate"}>New students {form.notify_acceptances ? "on" : "off"}</Badge>
-                  <Badge tone={form.notify_low_seats ? "green" : "slate"}>Low seats {form.notify_low_seats ? "on" : "off"}</Badge>
                 </div>
               </Card>
             </div>

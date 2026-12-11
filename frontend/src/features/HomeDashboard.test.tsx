@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
 import { HomeDashboard } from "./HomeDashboard";
 
@@ -10,12 +10,16 @@ function stubDashboard(stats: Record<string, unknown>, forYouItems: unknown[] = 
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo) => {
     const url = String(input);
     if (url.includes("/dashboard/stats")) return ok(stats);
+    if (url.includes("/pipeline/interviews")) return ok({ items: [] });
+    if (url.includes("/pipeline/offers")) return ok({ items: [] });
     if (url.includes("/jobs/for-you") || url.includes("for-you")) {
-      return ok({ items: forYouItems, total: forYouItems.length, page: 1, page_size: 3 });
+      return ok({ items: forYouItems, total: forYouItems.length, page: 1, page_size: 4 });
     }
     throw new Error(`unexpected fetch ${url}`);
   }));
 }
+
+afterEach(() => vi.unstubAllGlobals());
 
 const baseUsage = {
   plan: "free",
@@ -114,9 +118,9 @@ describe("HomeDashboard", () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    expect(await screen.findByText("Interviews")).toBeTruthy();
-    expect(screen.getByText("72%")).toBeTruthy();
+    expect(await screen.findByText("72%")).toBeTruthy();
     expect(screen.getByText("Profile Score")).toBeTruthy();
     expect(screen.getByText("Applied")).toBeTruthy();
+    expect(screen.getAllByText("Interviews").length).toBeGreaterThan(0);
   });
 });

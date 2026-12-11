@@ -47,7 +47,8 @@ def register(body: RegisterIn, request: Request, background: BackgroundTasks, db
         db, body.email, body.password, body.first_name, body.last_name,
         account_type=body.account_type, institute_name=body.institute_name, contact_name=body.contact_name,
         phone=body.phone, gstin=body.gstin, pan_number=body.pan_number, organization=body.organization,
-        referral_code=referral, candidate_referral_code=candidate_ref, agreed=body.agreed,
+        referral_code=referral, candidate_referral_code=candidate_ref,
+        preferred_subdomain=body.preferred_subdomain, agreed=body.agreed,
     )
     if user is None:
         background.add_task(mailer.send, account_exists_email(auth_service.normalize_email(body.email), db))
@@ -62,8 +63,12 @@ def register(body: RegisterIn, request: Request, background: BackgroundTasks, db
 @router.post("/login", summary="Log in; sets HttpOnly session cookies")
 def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db),
           limiter: RateLimiter = Depends(get_rate_limiter)):
-    limiter.hit("5/minute", "login-ip", client_ip(request))
-    limiter.hit("10/hour", "login-email", auth_service.normalize_email(body.email))
+    # Default stays strict (5/min IP, 10/hour email). Acceptance stacks may set
+    # AUTH_LOGIN_RATE_RELAXED=1 for serial multi-identity browser/perf suites.
+    import os as _os
+    relaxed = (_os.environ.get("AUTH_LOGIN_RATE_RELAXED", "").strip() in {"1", "true", "yes"})
+    limiter.hit("60/minute" if relaxed else "5/minute", "login-ip", client_ip(request))
+    limiter.hit("120/hour" if relaxed else "10/hour", "login-email", auth_service.normalize_email(body.email))
     result = auth_service.login(db, body.email, body.password)
     if isinstance(result, auth_service.TwoFactorChallenge):
         return ok({"requires_2fa": True, "challenge_token": result.challenge_token})

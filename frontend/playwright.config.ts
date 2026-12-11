@@ -21,7 +21,7 @@ if (!hasChromiumInDir(envCache) && hasChromiumInDir(dedicatedWindowsCache)) {
 const baseURL = process.env.E2E_BASE_URL || "http://127.0.0.1:5173";
 const evidenceBrowser = path.resolve(
   configDir,
-  "../docs/audit/production_remediation_20261207/evidence/browser",
+  "../docs/mp-s5/evidence/browser",
 );
 
 export default defineConfig({
@@ -37,5 +37,9 @@ export default defineConfig({
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
+  reporter: [
+    ["list"],
+    ["json", { outputFile: path.join(evidenceBrowser, "playwright-results.json") }],
+  ],
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
 });

@@ -171,7 +171,7 @@ export function InstituteStudentPage() {
             {canSuspend && (
               <Button size="sm" variant="ghost" onClick={() => setConfirm({
                 title: "Suspend this student?", confirm: "Suspend", danger: true,
-                message: `${assignment.candidate_email} loses this campus seat until you invite them again or they are reassigned.`,
+                message: `${assignment.candidate_email} loses this campus assignment until you invite them again or they are reassigned.`,
                 run: () => suspend.mutate(),
               })}>Suspend</Button>
             )}

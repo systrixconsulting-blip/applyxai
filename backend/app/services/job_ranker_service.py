@@ -213,8 +213,6 @@ def embedding_cosine_for(db: Session, user: User, job: Job) -> float:
         return 0.0
     try:
         cfg = get_effective_ai(db)
-        if cfg.provider == "gemini":
-            return 0.0
         model_name = (cfg.models or {}).get("embedding") or "text-embedding-3-small"
     except Exception:
         model_name = "text-embedding-3-small"

@@ -120,6 +120,9 @@ class EffectiveSmtp:
         return bool(self.host and self.password)
 
 
+_AI_PROVIDER_IDS = ("openai", "openai_compatible", "gemini")
+
+
 @dataclass(frozen=True)
 class EffectiveAi:
     enabled: bool
@@ -128,6 +131,14 @@ class EffectiveAi:
     api_key: str
     models: dict[str, str]
     features: dict[str, bool]
+    workforce_models: dict[str, str] = None  # type: ignore[assignment]
+    # True when this slot is enabled in multi-provider settings (may still lack a key).
+    slot_enabled: bool = True
+
+    def __post_init__(self) -> None:
+        # Frozen dataclass: normalize missing workforce_models for older call sites/tests.
+        if self.workforce_models is None:
+            object.__setattr__(self, "workforce_models", {})
 
     @property
     def configured(self) -> bool:
@@ -141,6 +152,70 @@ class EffectiveAi:
             if "outreach" not in self.features:
                 return bool(self.features.get("applications", True))
         return bool(self.features.get(name))
+
+
+@dataclass(frozen=True)
+class EffectiveAiRegistry:
+    """All provider slots + routing for multi-provider AI."""
+
+    enabled: bool
+    primary_provider: str
+    failover_order: tuple[str, ...]
+    features: dict[str, bool]
+    slots: dict[str, EffectiveAi]
+
+    @property
+    def configured(self) -> bool:
+        return any(s.slot_enabled and s.configured for s in self.slots.values())
+
+    def feature_on(self, name: str) -> bool:
+        if not (self.enabled and self.configured):
+            return False
+        if name == "outreach":
+            if "outreach" not in self.features:
+                return bool(self.features.get("applications", True))
+        return bool(self.features.get(name))
+
+    def primary(self) -> EffectiveAi:
+        preferred = self.slots.get(self.primary_provider)
+        if preferred and preferred.slot_enabled and preferred.configured:
+            return preferred
+        for pid in self.failover_order:
+            cand = self.slots.get(pid)
+            if cand and cand.slot_enabled and cand.configured:
+                return cand
+        # Prefer configured slot even if disabled flag mismatched; else empty primary shell.
+        for cand in self.slots.values():
+            if cand.configured:
+                return cand
+        return preferred or EffectiveAi(
+            enabled=self.enabled,
+            provider=self.primary_provider,
+            base_url="",
+            api_key="",
+            models={},
+            features=self.features,
+            workforce_models={},
+            slot_enabled=False,
+        )
+
+    def ordered_ready(self) -> list[EffectiveAi]:
+        """Enabled + keyed providers in failover order (primary first)."""
+        order = list(self.failover_order)
+        if self.primary_provider in order:
+            order = [self.primary_provider] + [p for p in order if p != self.primary_provider]
+        else:
+            order = [self.primary_provider] + order
+        out: list[EffectiveAi] = []
+        seen: set[str] = set()
+        for pid in order:
+            if pid in seen:
+                continue
+            seen.add(pid)
+            slot = self.slots.get(pid)
+            if slot and slot.slot_enabled and slot.configured:
+                out.append(slot)
+        return out
 
 
 @dataclass(frozen=True)
@@ -272,28 +347,147 @@ def get_public_site(db: Session) -> dict:
     }
 
 
-def get_effective_ai(db: Session | None) -> EffectiveAi:
-    db_ai: dict = {}
-    if db is not None:
-        db_ai = _deep_merge(dict(DEFAULT_AI), _row(db).ai or {})
-    enabled = bool(db_ai.get("enabled"))
-    encrypted = db_ai.get("api_key_encrypted") or ""
-    api_key = decrypt_secret(encrypted) if encrypted else ""
-    if encrypted and not api_key:
-        logger.warning("Platform AI API key is stored but could not be decrypted (check SECRET_KEY/JWT_SECRET)")
-    models = _deep_merge(dict(DEFAULT_AI["models"]), db_ai.get("models") or {})
-    raw_features = db_ai.get("features")
-    if not isinstance(raw_features, dict):
-        raw_features = {}
-    features = _deep_merge(dict(DEFAULT_AI["features"]), raw_features)
-    return EffectiveAi(
-        enabled=enabled,
-        provider=str(db_ai.get("provider") or DEFAULT_AI["provider"]),
-        base_url=str(db_ai.get("base_url") or DEFAULT_AI["base_url"]).rstrip("/"),
-        api_key=api_key,
-        models=models,
-        features=features,
+def _default_models_for(provider: str) -> dict[str, str]:
+    defaults = DEFAULT_AI.get("providers") or {}
+    slot = defaults.get(provider) if isinstance(defaults, dict) else None
+    if isinstance(slot, dict) and isinstance(slot.get("models"), dict):
+        return {str(k): str(v) for k, v in slot["models"].items()}
+    return {str(k): str(v) for k, v in (DEFAULT_AI.get("models") or {}).items()}
+
+
+def normalize_ai_settings(raw: dict | None) -> dict[str, Any]:
+    """Migrate legacy single-provider AI JSON into multi-provider shape (read path)."""
+    base = _deep_merge(dict(DEFAULT_AI), raw if isinstance(raw, dict) else {})
+    primary = str(base.get("primary_provider") or base.get("provider") or DEFAULT_AI["provider"])
+    if primary not in _AI_PROVIDER_IDS:
+        primary = "openai"
+    order_raw = base.get("failover_order")
+    order: list[str] = []
+    if isinstance(order_raw, list):
+        for item in order_raw:
+            pid = str(item)
+            if pid in _AI_PROVIDER_IDS and pid not in order:
+                order.append(pid)
+    for pid in _AI_PROVIDER_IDS:
+        if pid not in order:
+            order.append(pid)
+    if primary in order:
+        order = [primary] + [p for p in order if p != primary]
+    else:
+        order = [primary] + order
+
+    providers_in = base.get("providers") if isinstance(base.get("providers"), dict) else {}
+    legacy_key = base.get("api_key_encrypted") or ""
+    legacy_provider = str(base.get("provider") or primary)
+    if legacy_provider not in _AI_PROVIDER_IDS:
+        legacy_provider = primary
+
+    # If providers map is missing/empty but a legacy key exists, seed primary from legacy.
+    has_provider_keys = any(
+        isinstance(providers_in.get(pid), dict) and providers_in[pid].get("api_key_encrypted")
+        for pid in _AI_PROVIDER_IDS
     )
+    slots: dict[str, dict[str, Any]] = {}
+    default_slots = DEFAULT_AI.get("providers") if isinstance(DEFAULT_AI.get("providers"), dict) else {}
+    for pid in _AI_PROVIDER_IDS:
+        default_slot = dict(default_slots.get(pid) or {})
+        incoming = providers_in.get(pid) if isinstance(providers_in.get(pid), dict) else {}
+        merged_slot = _deep_merge(default_slot, incoming)
+        models = _deep_merge(_default_models_for(pid), merged_slot.get("models") or {})
+        wf = _deep_merge(
+            dict(DEFAULT_AI.get("workforce_models") or {}),
+            merged_slot.get("workforce_models") if isinstance(merged_slot.get("workforce_models"), dict) else {},
+        )
+        enabled_flag = bool(merged_slot.get("enabled"))
+        enc = merged_slot.get("api_key_encrypted") or ""
+        # Legacy: single key lived at top level — attach to that provider once.
+        if not enc and legacy_key and pid == legacy_provider and not has_provider_keys:
+            enc = legacy_key
+            enabled_flag = True
+        # Legacy rows with only top-level provider (no providers map): enable that provider.
+        if not providers_in and pid == legacy_provider:
+            enabled_flag = True
+            if base.get("models"):
+                models = _deep_merge(models, base.get("models") or {})
+            if isinstance(base.get("workforce_models"), dict):
+                wf = _deep_merge(wf, base["workforce_models"])
+            if base.get("base_url") and pid != "gemini":
+                merged_slot["base_url"] = base.get("base_url")
+        slots[pid] = {
+            "enabled": enabled_flag,
+            "base_url": str(merged_slot.get("base_url") or default_slot.get("base_url") or "").rstrip("/"),
+            "api_key_encrypted": enc,
+            "models": {str(k): str(v or "") for k, v in models.items()},
+            "workforce_models": {str(k): str(v or "") for k, v in wf.items()},
+        }
+
+    primary_slot = slots[primary]
+    features_raw = base.get("features")
+    if not isinstance(features_raw, dict):
+        features_raw = {}
+    features = _deep_merge(dict(DEFAULT_AI["features"]), features_raw)
+    return {
+        "enabled": bool(base.get("enabled")),
+        "primary_provider": primary,
+        "failover_order": order,
+        "provider": primary,
+        "base_url": primary_slot.get("base_url") or "",
+        "models": dict(primary_slot.get("models") or {}),
+        "workforce_models": dict(primary_slot.get("workforce_models") or {}),
+        "api_key_encrypted": primary_slot.get("api_key_encrypted") or "",
+        "providers": slots,
+        "features": features,
+        "elevenlabs_api_key_encrypted": base.get("elevenlabs_api_key_encrypted") or "",
+        "mock_interview_presenter": base.get("mock_interview_presenter"),
+        "mock_interview_voice": base.get("mock_interview_voice"),
+        "mock_interviews_unlimited_emails": base.get("mock_interviews_unlimited_emails"),
+    }
+
+
+def get_ai_registry(db: Session | None) -> EffectiveAiRegistry:
+    raw: dict = {}
+    if db is not None:
+        raw = _row(db).ai or {}
+    normalized = normalize_ai_settings(raw)
+    enabled = bool(normalized.get("enabled"))
+    features = normalized.get("features") or {}
+    slots: dict[str, EffectiveAi] = {}
+    for pid in _AI_PROVIDER_IDS:
+        slot = (normalized.get("providers") or {}).get(pid) or {}
+        enc = slot.get("api_key_encrypted") or ""
+        api_key = decrypt_secret(enc) if enc else ""
+        if enc and not api_key:
+            logger.warning(
+                "Platform AI API key for %s is stored but could not be decrypted (check SECRET_KEY/JWT_SECRET)",
+                pid,
+            )
+        slots[pid] = EffectiveAi(
+            enabled=enabled,
+            provider=pid,
+            base_url=str(slot.get("base_url") or "").rstrip("/"),
+            api_key=api_key,
+            models={str(k): str(v or "") for k, v in (slot.get("models") or {}).items()},
+            features=features,
+            workforce_models={str(k): str(v or "") for k, v in (slot.get("workforce_models") or {}).items()},
+            slot_enabled=bool(slot.get("enabled")),
+        )
+    return EffectiveAiRegistry(
+        enabled=enabled,
+        primary_provider=str(normalized.get("primary_provider") or "openai"),
+        failover_order=tuple(normalized.get("failover_order") or list(_AI_PROVIDER_IDS)),
+        features=features,
+        slots=slots,
+    )
+
+
+def resolve_providers_for_call(db: Session | None) -> list[EffectiveAi]:
+    """Ordered enabled+configured providers for an AI call (primary first)."""
+    return get_ai_registry(db).ordered_ready()
+
+
+def get_effective_ai(db: Session | None) -> EffectiveAi:
+    """Backward-compatible: returns the primary (or first ready) provider slot."""
+    return get_ai_registry(db).primary()
 
 
 def get_notification_prefs(db: Session) -> dict[str, dict]:
@@ -345,6 +539,7 @@ def build_admin_view(db: Session) -> dict:
         "live_interview": get_live_interview(db),
         "job_sources": get_job_sources(db),
         "outreach": get_outreach_admin(db),
+        "captcha": get_captcha_admin(db),
         "gst": get_gst_admin(db),
         "infrastructure": {
             "app_env": settings.APP_ENV,
@@ -437,44 +632,59 @@ def add_mock_interviews_unlimited_email(db: Session, email: str) -> list[str]:
 
 
 def _admin_ai_view(db: Session) -> dict:
-    eff = get_effective_ai(db)
+    registry = get_ai_registry(db)
+    eff = registry.primary()
     row = _row(db)
-    db_ai = row.ai or {}
+    db_ai = normalize_ai_settings(row.ai or {})
     from backend.app.core.config import settings
     from backend.app.core.platform_defaults import merge_mock_interview_presenter
 
     presenter = merge_mock_interview_presenter(db_ai.get("mock_interview_presenter"))
     elevenlabs_db = bool(db_ai.get("elevenlabs_api_key_encrypted"))
     env_eleven = (settings.ELEVENLABS_API_KEY or "").strip()
+    any_ready = registry.enabled and registry.configured
+    providers_view: dict[str, Any] = {}
+    for pid in _AI_PROVIDER_IDS:
+        slot = registry.slots[pid]
+        raw_slot = (db_ai.get("providers") or {}).get(pid) or {}
+        providers_view[pid] = {
+            "enabled": slot.slot_enabled,
+            "base_url": slot.base_url,
+            "api_key_configured": bool(raw_slot.get("api_key_encrypted")),
+            "models": slot.models,
+            "workforce_models": slot.workforce_models,
+            "ready": registry.enabled and slot.slot_enabled and slot.configured,
+        }
     return {
-        "enabled": eff.enabled,
+        "enabled": registry.enabled,
+        "primary_provider": registry.primary_provider,
+        "failover_order": list(registry.failover_order),
+        "providers": providers_view,
+        # Legacy mirrors (primary slot).
         "provider": eff.provider,
         "base_url": eff.base_url,
-        "api_key_configured": bool(db_ai.get("api_key_encrypted")),
+        "api_key_configured": bool((db_ai.get("providers") or {}).get(eff.provider, {}).get("api_key_encrypted"))
+        or bool(db_ai.get("api_key_encrypted")),
         "elevenlabs_api_key_configured": elevenlabs_db or bool(env_eleven),
         "elevenlabs_api_key_source": "database" if elevenlabs_db else ("environment" if env_eleven else "none"),
         "models": eff.models,
-        "features": eff.features,
-        "ready": eff.enabled and eff.configured,
-        "resume_ready": eff.feature_on("resume"),
-        "mock_interview_ready": eff.feature_on("mock_interview"),
-        "outreach_ready": eff.feature_on("outreach"),
-        "openai_compatible": eff.provider != "gemini",
-        "supports_stt": eff.provider != "gemini",
-        "supports_tts": eff.provider != "gemini",
-        "supports_vision": eff.provider != "gemini",
-        "supports_embeddings": eff.provider != "gemini",
-        "supports_streaming": eff.provider != "gemini",
-        "capability_notes": (
-            []
-            if eff.provider != "gemini"
-            else [
-                "Gemini cannot run Whisper STT, OpenAI TTS, camera vision, embeddings, or true live streaming.",
-                "Use OpenAI or OpenAI-compatible for mock/live interview audio and vision.",
-            ]
-        ),
+        "workforce_models": eff.workforce_models,
+        "features": registry.features,
+        "ready": any_ready,
+        "workforce_provider_compatible": any_ready,
+        "resume_ready": registry.feature_on("resume"),
+        "mock_interview_ready": registry.feature_on("mock_interview"),
+        "outreach_ready": registry.feature_on("outreach"),
+        # All wired providers support the full surface after multi-provider parity.
+        "openai_compatible": True,
+        "supports_stt": any_ready,
+        "supports_tts": any_ready,
+        "supports_vision": any_ready,
+        "supports_embeddings": any_ready,
+        "supports_streaming": any_ready,
+        "capability_notes": [],
         "mock_interview_presenter": presenter,
-        "mock_interview_voice": _merge_mock_interview_voice_admin(db_ai),
+        "mock_interview_voice": _merge_mock_interview_voice_admin(row.ai or {}),
         "mock_interviews_unlimited_emails": list_mock_interviews_unlimited_emails(db),
     }
 
@@ -665,6 +875,65 @@ def update_outreach(db: Session, payload: OutreachSettingsIn) -> dict:
     return get_outreach_admin(db)
 
 
+def get_captcha_admin(db: Session) -> dict:
+    from backend.app.core.config import settings
+    from backend.app.core.platform_defaults import DEFAULT_BROWSER
+
+    row = _row(db)
+    stored = row.browser if isinstance(getattr(row, "browser", None), dict) else {}
+    provider = str(stored.get("captcha_provider") or settings.CAPTCHA_PROVIDER or DEFAULT_BROWSER["captcha_provider"]).strip().lower()
+    if provider not in ("twocaptcha", "capsolver"):
+        provider = "twocaptcha"
+    db_configured = bool(stored.get("captcha_api_key_encrypted"))
+    env_key = (settings.CAPTCHA_API_KEY or "").strip()
+    enabled = stored.get("captcha_enabled")
+    if enabled is None:
+        enabled = bool(settings.CAPTCHA_SOLVER_ENABLED)
+    return {
+        "enabled": bool(enabled),
+        "provider": provider,
+        "api_key_configured": db_configured or bool(env_key),
+        "source": "database" if db_configured else ("environment" if env_key else "none"),
+    }
+
+
+def get_effective_captcha_api_key(db: Session | None) -> str:
+    from backend.app.core.config import settings
+
+    if db is not None:
+        row = _row(db)
+        stored = row.browser if isinstance(getattr(row, "browser", None), dict) else {}
+        enc = stored.get("captcha_api_key_encrypted") or ""
+        if enc:
+            key = decrypt_secret(enc)
+            if key:
+                return key
+    return (settings.CAPTCHA_API_KEY or "").strip()
+
+
+def update_captcha(db: Session, payload) -> dict:
+    from backend.app.schemas.platform_settings import CaptchaSettingsIn
+
+    if not isinstance(payload, CaptchaSettingsIn):
+        payload = CaptchaSettingsIn.model_validate(payload)
+    if payload.api_key and _fernet() is None:
+        raise AppError("CONFIG_ERROR", "Set SECRET_KEY or JWT_SECRET (32+ chars) before saving API keys.", 503)
+    row = _row(db)
+    existing = row.browser if isinstance(getattr(row, "browser", None), dict) else {}
+    stored = dict(existing)
+    if payload.enabled is not None:
+        stored["captcha_enabled"] = bool(payload.enabled)
+    if payload.provider:
+        stored["captcha_provider"] = payload.provider
+    if payload.api_key:
+        stored["captcha_api_key_encrypted"] = encrypt_secret(payload.api_key.strip())
+    elif existing.get("captcha_api_key_encrypted"):
+        stored["captcha_api_key_encrypted"] = existing["captcha_api_key_encrypted"]
+    row.browser = stored
+    invalidate_caches()
+    return get_captcha_admin(db)
+
+
 def get_gst_admin(db: Session) -> dict:
     from backend.app.services import gst_service
 
@@ -740,33 +1009,89 @@ def update_payments(db: Session, payload: PaymentsIn) -> dict:
 
 
 def update_ai(db: Session, payload: AiIn) -> dict:
-    if (payload.api_key or payload.elevenlabs_api_key) and _fernet() is None:
+    any_new_key = bool(payload.api_key or payload.elevenlabs_api_key)
+    if payload.providers:
+        any_new_key = any_new_key or any(bool(s.api_key) for s in payload.providers.values())
+    if any_new_key and _fernet() is None:
         raise AppError("CONFIG_ERROR", "Set SECRET_KEY or JWT_SECRET (32+ chars) before saving AI API keys.", 503)
-    from backend.app.services.ai_url_safety import assert_ai_base_url_safe
 
-    safe_base = (
-        payload.base_url.rstrip("/")
-        if payload.provider == "gemini"
-        else assert_ai_base_url_safe(payload.base_url, provider=payload.provider)
-    )
     row = _row(db)
-    existing = row.ai or {}
+    existing = normalize_ai_settings(row.ai or {})
+    existing_providers = existing.get("providers") if isinstance(existing.get("providers"), dict) else {}
+    primary = payload.primary_provider or payload.provider
+    failover_order = list(payload.failover_order or existing.get("failover_order") or list(_AI_PROVIDER_IDS))
+    if primary in failover_order:
+        failover_order = [primary] + [p for p in failover_order if p != primary]
+
+    slots_out: dict[str, Any] = {}
+    incoming = payload.providers or {}
+    for pid in _AI_PROVIDER_IDS:
+        prior = existing_providers.get(pid) if isinstance(existing_providers.get(pid), dict) else {}
+        slot_in = incoming.get(pid)
+        if slot_in is None and pid == primary and not incoming:
+            # Legacy single-provider save.
+            models = payload.models.model_dump()
+            wf = payload.workforce_models.model_dump()
+            enabled_flag = True
+            base_url = payload.base_url
+            new_key = payload.api_key
+        elif slot_in is None:
+            slots_out[pid] = {
+                "enabled": bool(prior.get("enabled")),
+                "base_url": str(prior.get("base_url") or "").rstrip("/"),
+                "models": dict(prior.get("models") or _default_models_for(pid)),
+                "workforce_models": dict(prior.get("workforce_models") or {}),
+                "api_key_encrypted": prior.get("api_key_encrypted") or "",
+            }
+            continue
+        else:
+            if slot_in.models is not None:
+                models = slot_in.models.model_dump()
+            else:
+                models = dict(prior.get("models") or _default_models_for(pid))
+            if slot_in.workforce_models is not None:
+                wf = slot_in.workforce_models.model_dump()
+            else:
+                wf = dict(prior.get("workforce_models") or {})
+            enabled_flag = bool(slot_in.enabled)
+            base_url = slot_in.base_url
+            new_key = slot_in.api_key or (payload.api_key if pid == primary else "")
+
+        enc = prior.get("api_key_encrypted") or ""
+        if new_key:
+            enc = encrypt_secret(new_key)
+        # Also absorb legacy top-level key into primary when providers map had none.
+        elif pid == primary and not enc and existing.get("api_key_encrypted"):
+            enc = existing["api_key_encrypted"]
+
+        slots_out[pid] = {
+            "enabled": enabled_flag,
+            "base_url": str(base_url or "").rstrip("/"),
+            "models": models,
+            "workforce_models": wf,
+            "api_key_encrypted": enc,
+        }
+
+    primary_slot = slots_out.get(primary) or next(iter(slots_out.values()))
     stored: dict[str, Any] = {
         "enabled": payload.enabled,
-        "provider": payload.provider,
-        "base_url": safe_base,
-        "models": payload.models.model_dump(),
+        "primary_provider": primary,
+        "failover_order": failover_order,
+        "providers": slots_out,
+        # Legacy mirrors for older readers.
+        "provider": primary,
+        "base_url": primary_slot.get("base_url") or "",
+        "models": dict(primary_slot.get("models") or {}),
+        "workforce_models": dict(primary_slot.get("workforce_models") or {}),
         "features": payload.features.model_dump(),
     }
-    if payload.api_key:
-        stored["api_key_encrypted"] = encrypt_secret(payload.api_key)
-    elif existing.get("api_key_encrypted"):
-        stored["api_key_encrypted"] = existing["api_key_encrypted"]
+    if primary_slot.get("api_key_encrypted"):
+        stored["api_key_encrypted"] = primary_slot["api_key_encrypted"]
+
     if payload.elevenlabs_api_key:
         stored["elevenlabs_api_key_encrypted"] = encrypt_secret(payload.elevenlabs_api_key.strip())
     elif existing.get("elevenlabs_api_key_encrypted"):
         stored["elevenlabs_api_key_encrypted"] = existing["elevenlabs_api_key_encrypted"]
-    from backend.app.core.platform_defaults import DEFAULT_AI
 
     if payload.mock_interview_presenter is not None:
         stored["mock_interview_presenter"] = payload.mock_interview_presenter.model_dump()
@@ -775,8 +1100,8 @@ def update_ai(db: Session, payload: AiIn) -> dict:
     else:
         stored["mock_interview_presenter"] = dict(DEFAULT_AI.get("mock_interview_presenter") or {})
     if payload.mock_interview_voice is not None:
-        prior = existing.get("mock_interview_voice") if isinstance(existing.get("mock_interview_voice"), dict) else {}
-        stored["mock_interview_voice"] = {**prior, **payload.mock_interview_voice.model_dump()}
+        prior_voice = existing.get("mock_interview_voice") if isinstance(existing.get("mock_interview_voice"), dict) else {}
+        stored["mock_interview_voice"] = {**prior_voice, **payload.mock_interview_voice.model_dump()}
     elif isinstance(existing.get("mock_interview_voice"), dict):
         stored["mock_interview_voice"] = existing["mock_interview_voice"]
     else:

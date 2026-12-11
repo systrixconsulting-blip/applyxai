@@ -146,6 +146,37 @@ def compute_exclusive_totals(
     }
 
 
+def apply_exclusive_gst(
+    db: Session,
+    base_cents: int,
+    buyer_state_code: str | None = None,
+) -> dict[str, int]:
+    """When GST is enabled with tax-exclusive pricing, add GST onto `base_cents`.
+
+    Otherwise returns zero tax and `total_cents == base`. Always includes `tax_cents`
+    (cgst+sgst+igst) for callers that persist a single tax column.
+    """
+    base = max(0, int(base_cents))
+    gst = get_effective_gst(db)
+    if not gst.get("enabled") or not gst.get("pricing_tax_exclusive"):
+        return {
+            "taxable_cents": base,
+            "cgst_cents": 0,
+            "sgst_cents": 0,
+            "igst_cents": 0,
+            "tax_cents": 0,
+            "total_cents": base,
+        }
+    totals = compute_exclusive_totals(
+        base,
+        float(gst.get("rate_percent") or 0),
+        str(gst.get("state_code") or ""),
+        buyer_state_code,
+    )
+    tax = int(totals["cgst_cents"]) + int(totals["sgst_cents"]) + int(totals["igst_cents"])
+    return {**totals, "tax_cents": tax}
+
+
 def _platform_row(db: Session) -> PlatformSettings:
     row = db.get(PlatformSettings, PLATFORM_SETTINGS_KEY)
     if row is None:
@@ -321,9 +352,10 @@ def issue_for_payment(db: Session, payment: Payment) -> TaxInvoice | None:
                 buyer_gstin = getattr(inst, "gstin", "") or ""
     amount = int(payment.amount_cents or 0)
     rate = max(0.0, float(gst.get("rate_percent") or 18))
-    # The gateway charged `amount` (pre-tax plan price). The issued invoice total must
-    # equal that captured amount, so split it into taxable + tax (inclusive math) even
-    # when prices are marked exclusive in settings.
+    # Captured `amount` is what the gateway charged. With tax-exclusive pricing that is
+    # base+GST (see billing_service.charge_cents / order checkout); with inclusive pricing
+    # the listed price already embeds tax. Invert to taxable, then re-split CGST/SGST/IGST.
+    # Force invoice total to the captured amount so rounding never drifts from the charge.
     taxable = int(round(amount * 100.0 / (100.0 + rate))) if rate else amount
     totals = compute_exclusive_totals(taxable, rate, gst.get("state_code") or "", buyer_state or None)
     totals["total_cents"] = amount

@@ -106,8 +106,36 @@ def edge_wildcard_plan():
 
 @router.post("/edge/install-check")
 def edge_install_check():
-    assert_installable(wildcard_certificate_ready=False)
-    return ok({"installable": True})
+    from pathlib import Path
+
+    ready = Path("/etc/letsencrypt/live/applyxai.com-wildcard/fullchain.pem").is_file()
+    assert_installable(wildcard_certificate_ready=ready)
+    return ok({"installable": True, "wildcard_certificate_ready": ready})
+
+
+@router.post("/edge/sync-allowlist")
+def edge_sync_allowlist(db: Session = Depends(get_db)):
+    """Rewrite nginx host allowlist (+ custom vhosts) from active domains and reload nginx."""
+    from backend.app.services import edge_allowlist_service
+
+    return ok(edge_allowlist_service.sync_edge(db, reload=True))
+
+
+@router.post("/institutes/subdomains/backfill")
+def backfill_platform_subdomains(db: Session = Depends(get_db)):
+    """Provision missing platform subdomains and activate them when the wildcard edge is ready."""
+    from backend.app.services import institute_subdomain_service as subdomains
+    from backend.app.services import edge_allowlist_service
+
+    created = subdomains.backfill(db)
+    activated = subdomains.activate_platform_when_edge_ready(db)
+    db.commit()
+    sync = edge_allowlist_service.sync_edge(db, reload=True)
+    return ok({
+        "created": [d.hostname for d in created],
+        "activated": [d.hostname for d in activated],
+        "edge_sync": sync,
+    })
 
 
 @router.post("/institutes/{institute_id}/domains/{domain_id}/dns-check")

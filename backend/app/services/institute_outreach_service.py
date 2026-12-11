@@ -110,8 +110,49 @@ def lead_out(lead: InstituteLead) -> dict:
         "confidence": lead.profile.confidence if lead.profile else 0,
         "messages": messages,
         "whatsapp_phone": lead.whatsapp_phone or "",
+        "hold_until": _iso(getattr(lead, "hold_until", None)),
+        "next_send_at": _iso(getattr(lead, "next_send_at", None)),
         "created_at": _iso(lead.created_at),
     }
+
+
+def lead_out_with_suppression(db: Session, lead: InstituteLead) -> dict:
+    from backend.app.services import outreach_suppression_service
+
+    data = lead_out(lead)
+    snap = outreach_suppression_service.lead_suppression_snapshot(db, lead)
+    data.update(snap)
+    return data
+
+
+def lead_is_on_hold(lead: InstituteLead, *, now: datetime | None = None) -> bool:
+    """True when outreach should not send yet (explicit hold or future next_send_at)."""
+    check_at = now or _now()
+    hold_until = getattr(lead, "hold_until", None)
+    if hold_until is not None and hold_until > check_at:
+        return True
+    next_send_at = getattr(lead, "next_send_at", None)
+    if next_send_at is not None and next_send_at > check_at:
+        return True
+    return False
+
+
+def update_lead_schedule(
+    db: Session,
+    lead: InstituteLead,
+    *,
+    hold_until: datetime | None = None,
+    next_send_at: datetime | None = None,
+    fields_set: set[str] | None = None,
+) -> InstituteLead:
+    """Update schedule fields. Only keys present in fields_set are written (null clears)."""
+    touched = fields_set or set()
+    if "hold_until" in touched:
+        lead.hold_until = hold_until
+    if "next_send_at" in touched:
+        lead.next_send_at = next_send_at
+    db.flush()
+    return lead
 
 
 def lead_dashboard_stats(db: Session) -> dict:
@@ -728,6 +769,18 @@ def send_outreach(db: Session, lead: InstituteLead, channels: list[str], *, mail
         raise AppError(
             "PROFILE_INCOMPLETE",
             "Lead profile must be 100% complete before sending outreach.",
+            422,
+        )
+    from backend.app.services import outreach_suppression_service
+
+    outreach_suppression_service.assert_not_suppressed(db, lead, "all")
+    if lead_is_on_hold(lead):
+        hold_until = getattr(lead, "hold_until", None)
+        next_send_at = getattr(lead, "next_send_at", None)
+        detail = _iso(hold_until) if hold_until and hold_until > _now() else _iso(next_send_at)
+        raise AppError(
+            "LEAD_ON_HOLD",
+            f"Lead outreach is on hold until {detail or 'later'}. Clear or update the schedule first.",
             422,
         )
     if not lead.messages:

@@ -61,7 +61,7 @@ export function PublicLayout() {
       <div className="home-chrome">
         <div className="home-topbar">
           <div className="home-topbar-inner">
-            <p className="home-topbar-note">LinkedIn Easy Apply automation — sign in locally, apply with AI</p>
+            <p className="home-topbar-note">ApplyXAI — AI-Powered Career Platform</p>
             <div className="home-topbar-links">
               <a href={`mailto:${contact}`}>Help</a>
               <a href="/#faq">FAQ</a>
@@ -81,7 +81,7 @@ export function PublicLayout() {
             <img src="/mascot.png" alt="" width={40} height={40} />
             <span>
               <strong>Apply X Ai</strong>
-              <small>AI Job Application Assistant</small>
+              <small>AI-Powered Career Platform</small>
             </span>
           </Link>
           <button
@@ -155,11 +155,11 @@ export function PublicLayout() {
                 <img src="/mascot.png" alt="" width={40} height={40} />
                 <span>
                   <strong>{appName}</strong>
-                  <small>AI Job Application Assistant</small>
+                  <small>AI-Powered Career Platform</small>
                 </span>
               </Link>
               <p>
-                LinkedIn Easy Apply, resume tailoring, mock interviews, and live coaching — one workspace.
+                Job discovery, resume tailoring, mock interviews, and live coaching — one AI-powered career workspace.
               </p>
             </div>
             <div className="ax-foot-cols">

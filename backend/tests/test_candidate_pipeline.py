@@ -93,6 +93,21 @@ def test_offers_can_be_added_edited_and_removed(alice, agent, db):
     assert _send(agent, "DELETE", f"{base}/{item['id']}").status_code == 200
 
 
+def test_candidate_can_read_own_interviews_and_offers(alice, agent, db):
+    base = f"/api/staff/candidates/{alice.user.id}"
+    made_i = _send(agent, "POST", f"{base}/interviews", {
+        "job_title": "SRE", "company": "Globex", "scheduled_at": "2026-12-10T10:00:00+05:30",
+    })
+    assert made_i.status_code == 200, made_i.text
+    made_o = _send(agent, "POST", f"{base}/offers", {"job_title": "SRE", "company": "Globex", "compensation": "20 LPA"})
+    assert made_o.status_code == 200, made_o.text
+
+    interviews = alice.get("/api/pipeline/interviews").json()["data"]["items"]
+    offers = alice.get("/api/pipeline/offers").json()["data"]["items"]
+    assert len(interviews) == 1 and interviews[0]["job_title"] == "SRE"
+    assert len(offers) == 1 and offers[0]["compensation"] == "20 LPA"
+
+
 def test_an_application_from_another_candidate_is_rejected_and_unassigned_staff_are_blocked(alice, agent, db, make_user):
     other = db.scalar(select(User).where(User.email == "agent@example.com"))
     job = _job(db, "Other job")

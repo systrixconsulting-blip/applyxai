@@ -1,6 +1,8 @@
 """
-Headless automation worker for ApplyXAI Desktop.
-Runs the local wake listener and the run supervisor when this computer is connected.
+Headless desktop worker for ApplyXAI Desktop.
+
+Keeps the wake listener + device pairing. Job apply and LinkedIn profile sync
+both run on the server central browser; the supervisor refuses desktop engine runs.
 """
 
 from __future__ import annotations

@@ -3,7 +3,8 @@
 **Status:** **ACCEPTED** (owner D1–D5 recorded 2026-12-08; D6 deferred).  
 **Date:** 2026-12-08  
 **Freeze parent:** `df855b2db4f288c1e7dc0bdbb07db499ec87b785` · Branch: `feature/mp-s5-workforce-1.3.0`  
-**Still deferred:** push, deploy, live portal/signup/submit/email, paid provider activation.
+**Still deferred:** push, deploy, live portal/signup/submit/email, paid provider activation.  
+**Dual-system addendum:** see `10_DUAL_SYSTEM_ADR.md` (STANDARD / HYBRID / WORKFORCE coexistence; Alembic `0077`).
 
 ## Context
 

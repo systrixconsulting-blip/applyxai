@@ -124,15 +124,14 @@ def availability(db: Session) -> dict:
             "message": "Mock interview is disabled. Turn on Mock interview under Admin → Settings → AI and save.",
             "voice": False,
         }
-    voice = eff.provider != "gemini"
+    voice = True  # All wired providers (OpenAI, compatible, Gemini) support STT/TTS.
     from backend.app.core.platform_defaults import merge_mock_interview_presenter
 
     presenter = merge_mock_interview_presenter(db_ai.get("mock_interview_presenter"))
     return {
         "available": True,
         "reason": "ready",
-        "message": "AI is configured for mock interviews."
-        + ("" if voice else " Voice/TTS needs an OpenAI-compatible provider."),
+        "message": "AI is configured for mock interviews.",
         "voice": voice,
         "provider": eff.provider,
         "presenter": presenter,

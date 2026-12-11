@@ -367,7 +367,7 @@ export function LandingPage() {
         <div className="home-wrap ax-final-band">
           <img src="/mascot.png" alt="" width={56} height={56} className="ax-final-mascot" />
           <div className="ax-final-band__copy">
-            <h2>Ready for LinkedIn Easy Apply?</h2>
+            <h2>Ready for an AI-powered career platform?</h2>
             <p>Create an account, upload a resume, connect the agent, and start your first run.</p>
           </div>
           <div className="ax-final-btns">

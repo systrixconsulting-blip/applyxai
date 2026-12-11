@@ -139,6 +139,8 @@ def _view(
     )
     # Board auto-signup is only offered for portals with a known signup page.
     auto_signup_supported = (not custom) and registration_required and site_key in SIGNUP_URLS and site_key not in ASSISTED_ONLY_SIGNUP
+    # No-registration sources skip account vault: apply path opens the job link, builds resume, answers questions, submits.
+    ready_to_apply = (not registration_required) or (test_status == "connected")
     data = {
         "site_key": site_key,
         "site_name": site_name,
@@ -153,7 +155,7 @@ def _view(
         "test_status": test_status,
         "test_error": (row.test_error or "") if row is not None else "",
         "tested_at": row.tested_at if row is not None else None,
-        "ready_to_apply": test_status == "connected",
+        "ready_to_apply": ready_to_apply,
         "apply_instructions": tip,
         "registration_required": registration_required,
         "registration_category": "required" if registration_required else "not_required",

@@ -36,11 +36,11 @@ function AsideBlock({
 export function DefaultAuthStory() {
   return (
     <AsideBlock
-      kicker="LinkedIn Easy Apply"
+      kicker="AI-Powered Career Platform"
       title="Apply smarter with AI — safely, from your browser."
-      lead="Search LinkedIn, tailor resumes when you want, and track every submission from one workspace."
+      lead="Discover roles, tailor resumes when you want, and track every submission from one workspace."
       bullets={[
-        "Desktop agent runs on your PC — you sign in to LinkedIn locally",
+        "Desktop agent runs on your PC — you sign in to job sites locally",
         "Optional AI resume tailoring without inventing experience",
         "Full application history and screening-answer memory",
       ]}
@@ -58,8 +58,8 @@ export function LoginAside() {
   return (
     <AsideBlock
       kicker="Your workspace"
-      title="Sign in and run LinkedIn Easy Apply from your PC."
-      lead="Track every application, connect the desktop agent, and tune filters — we never see your LinkedIn password."
+      title="Sign in to your AI-powered career workspace."
+      lead="Track every application, connect the desktop agent, and tune filters — we never see your job-site password."
       bullets={[
         "Application history with AI-tailored vs master resume",
         "Saved screening answers plus optional AI for new questions",
@@ -68,7 +68,7 @@ export function LoginAside() {
       footer={
         <div className="auth-aside-source">
           <img src="/sources/linkedin.svg" alt="" width={28} height={28} className="source-logo" />
-          <span>LinkedIn Easy Apply · Naukri when enabled</span>
+          <span>LinkedIn · Naukri when enabled</span>
         </div>
       }
     />

@@ -14,6 +14,49 @@ os.environ["PLATFORM_ZONE"] = "applyxai.com"
 os.environ["AUTO_INSTITUTE_SUBDOMAIN"] = "false"
 os.environ["ALLOW_DEV_LOCALHOST_DOMAINS"] = "false"
 
+# MP5-R06: isolate unit tests from inherited shell DATABASE_URL / Redis / paid-provider keys
+# and fail-open feature flags left by .env.dev or prior shell sessions.
+# Opt out with APPLYX_ALLOW_ENV_DATABASE=1 only for intentional integration runs.
+os.environ["APPLYX_PYTEST_ISOLATION"] = "1"
+if os.environ.get("APPLYX_ALLOW_ENV_DATABASE", "").strip() != "1":
+    for _contaminant in (
+        "DATABASE_URL",
+        "REDIS_URL",
+        "RATE_LIMIT_STORAGE_URL",
+        "APPLYX_PRO_DATABASE_URL",
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "AI_WORKFORCE_LIVE_PROVIDER_ENABLED",
+        "ALLOW_LIVE_EXTERNAL_ACTIONS",
+        # Fail-closed product defaults must not inherit .env.dev pilot flags.
+        "ENABLE_AI_WORKFORCE",
+        "AI_WORKFORCE_SCHEDULES_ENABLED",
+        "AI_WORKFORCE_PORTAL_ACCOUNT_CREATION_ENABLED",
+        "AI_WORKFORCE_EMAIL_ACCESS_ENABLED",
+        "AI_WORKFORCE_OUTBOUND_EMAIL_ENABLED",
+        "JOB_DISCOVERY_ENABLED",
+        "TELEGRAM_JOB_DISCOVERY_ENABLED",
+        "DESTINATION_INTEGRATIONS_ENABLED",
+        "PLAYWRIGHT_RUNTIME_ENABLED",
+        "JOB_SIGNUP_AUTOMATION_ENABLED",
+        "ENABLE_NAUKRI",
+        "ENABLE_MONETIZATION_CHECKOUT_V2",
+        "PAYMENT_DEV_INSTANT_CHECKOUT",
+    ):
+        os.environ.pop(_contaminant, None)
+    # Product defaults are ON for server career automation; unit tests stay fail-closed unless a
+    # test explicitly enables live flags (avoids accidental external side effects in CI).
+    os.environ["ALLOW_LIVE_EXTERNAL_ACTIONS"] = "false"
+    os.environ["DESTINATION_INTEGRATIONS_ENABLED"] = "false"
+    os.environ["PLAYWRIGHT_RUNTIME_ENABLED"] = "false"
+    os.environ["JOB_SIGNUP_AUTOMATION_ENABLED"] = "false"
+    os.environ["JOB_DISCOVERY_ENABLED"] = "false"
+    os.environ["BROWSER_WORKERS_ENABLED"] = "false"
+    os.environ["CAPTCHA_SOLVER_ENABLED"] = "false"
+    # Force non-billable mock provider mode for the unit suite.
+    os.environ.setdefault("AI_WORKFORCE_PROVIDER_MODE", "MOCK")
+    os.environ.setdefault("APP_ENV", "development")
+
 if importlib.util.find_spec("fastapi") is None or importlib.util.find_spec("sqlalchemy") is None:
     collect_ignore_glob = ["test_*.py"]
 else:

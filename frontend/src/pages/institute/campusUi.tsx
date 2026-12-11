@@ -27,7 +27,7 @@ export const RELEASE_CANDIDATE_TOAST = "Candidate released. They must buy a pers
 export function releaseCandidateMessage(who: string): string {
   return (
     `${who} will no longer be bound to this campus. Their campus package is cancelled and personal billing starts. `
-    + "They must buy a candidate plan to apply. Your seats stay with the institute."
+    + "They must buy a candidate plan to apply. Your campus roster and billing remain with the institute."
   );
 }
 
@@ -88,7 +88,7 @@ export function InstitutePending({ children }: { children?: ReactNode }) {
       <p className="text-sm font-medium text-amber-950">Waiting for ApplyXAI review</p>
       <p className="mt-1 text-sm text-amber-900/80">
         {children ??
-          "You can look around. Inviting students and buying seats unlock after approval."}
+          "You can look around. Adding students and campus billing unlock after approval."}
       </p>
     </div>
   );

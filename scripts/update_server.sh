@@ -25,7 +25,7 @@ if [[ -f backend/alembic.ini ]]; then
 fi
 
 if [[ "$BEFORE" != "$AFTER" ]] && git diff --name-only "$BEFORE" "$AFTER" | grep -q '^frontend/'; then
-  (cd frontend && npm ci && npm run build)
+  (cd frontend && npm ci && VITE_PLATFORM_ZONE="${VITE_PLATFORM_ZONE:-applyxai.com}" npm run build)
 fi
 
 NGINX_SNIPPET="$APP_DIR/scripts/nginx/applyxai-security-headers.conf"

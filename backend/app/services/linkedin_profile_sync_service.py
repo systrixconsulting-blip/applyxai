@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from backend.app.models import User
-from backend.app.services import agent_service, master_profile_service
+from backend.app.services import master_profile_service
 
 RUN_KIND_JOB_APPLY = "job_apply"
 RUN_KIND_PROFILE_SYNC = "linkedin_profile_sync"
@@ -85,11 +85,15 @@ def build_snapshot(db: Session, user: User) -> dict:
 
 
 def readiness_problems(db: Session, user: User) -> list[str]:
-    if not agent_service.list_devices(db, user.id):
-        return ["Connect the ApplyXAI desktop agent on your computer first."]
+    """Server Playwright sync readiness: Master Profile + LinkedIn vault login (no desktop device)."""
+    from backend.app.services import job_login_service
+
     profile = _profile(user)
     master = _master(user)
     problems: list[str] = []
+    creds = job_login_service.get_plain_credentials(db, user.id, "linkedin")
+    if not creds or not (creds.get("password") or "").strip():
+        problems.append("Add a LinkedIn login in Vault before syncing your profile.")
     if not (user.first_name and user.last_name):
         problems.append("Add your first and last name to your profile.")
     phone = (profile.phone if profile else "") or ""

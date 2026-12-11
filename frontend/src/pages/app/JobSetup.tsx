@@ -8,7 +8,7 @@ import { JobLoginsCard } from "../../features/JobLoginsCard";
 import { formatDateTime } from "../../lib/format";
 import { errorMessage } from "../../services/api";
 import { jobBrief } from "../../services/endpoints";
-import type { JobBrief, JobBriefInput, JobJourney, JobSearchRun, JobSourceChoice, JourneyStep } from "../../types";
+import type { JobBrief, JobBriefInput, JobJourney, JobSearchRun, JourneyStep } from "../../types";
 
 const WORK_SETTINGS = ["On-site", "Remote", "Hybrid"];
 const JOB_TYPES = ["Full-time", "Part-time", "Contract", "Temporary", "Volunteer", "Internship", "Other"];
@@ -104,51 +104,20 @@ function NumberField({ label, value, onChange }: { label: string; value: number 
   );
 }
 
-function SourcePicker({ value, onChange, sources }: { value: string[]; onChange: (v: string[]) => void; sources: JobSourceChoice[] }) {
-  const toggle = (key: string) => onChange(value.includes(key) ? value.filter((k) => k !== key) : [...value, key]);
-  return (
-    <fieldset>
-      <legend className="mb-1 text-sm font-medium text-slate-700">Where should your agent search?</legend>
-      <div className="grid gap-2 sm:grid-cols-2">
-        {sources.map((source) => (
-          <label
-            key={source.key}
-            className={cx(
-              "flex cursor-pointer items-start gap-3 rounded-lg p-3 ring-1 ring-inset",
-              source.available ? "bg-white ring-slate-300" : "bg-slate-50 ring-slate-200 opacity-70",
-            )}
-          >
-            <input
-              type="checkbox"
-              className="mt-1"
-              checked={value.includes(source.key)}
-              disabled={!source.available}
-              onChange={() => toggle(source.key)}
-              aria-label={source.name}
-            />
-            <span>
-              <span className="block text-sm font-medium text-slate-900">{source.name}</span>
-              <span className="block text-xs text-slate-500">{source.detail}</span>
-            </span>
-          </label>
-        ))}
-      </div>
-    </fieldset>
-  );
-}
-
-function BriefForm({ journey, sources, note }: {
-  journey: JobJourney; sources: JobSourceChoice[]; note: string;
+function BriefForm({ journey, note }: {
+  journey: JobJourney; note: string;
 }) {
   const qc = useQueryClient();
   const brief = journey.brief;
   const [form, setForm] = useState<JobBriefInput>(() => toInput(brief));
   const set = <K extends keyof JobBriefInput>(key: K, value: JobBriefInput[K]) => setForm((f) => ({ ...f, [key]: value }));
   const onDone = (data: JobJourney) => qc.setQueryData(["job-journey"], data);
-  const save = useMutation({ mutationFn: () => jobBrief.save(form), onSuccess: onDone });
+  // Search destinations are chosen by the Internal Agent / admin feeds — not by the candidate.
+  const payload = (): JobBriefInput => ({ ...form, sources: form.sources.length ? form.sources : ["catalogue"] });
+  const save = useMutation({ mutationFn: () => jobBrief.save(payload()), onSuccess: onDone });
   const send = useMutation({
     mutationFn: async () => {
-      await jobBrief.save(form);
+      await jobBrief.save(payload());
       return jobBrief.submit();
     },
     onSuccess: onDone,
@@ -200,7 +169,7 @@ function BriefForm({ journey, sources, note }: {
       <div className="flex flex-col gap-2 rounded-lg bg-brand-50 p-3 ring-1 ring-inset ring-brand-100 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-slate-700">
           An empty brief is filled in for you from your resume and master profile. Use this button to fill any empty field
-          again. You review everything before you save. Salary, companies and sources are always yours to choose.
+          again. You review everything before you save. Salary and companies are always yours to choose.
         </p>
         <Button type="button" variant="secondary" loading={suggest.isPending} disabled={busy} onClick={() => suggest.mutate()}>
           <Sparkles className="h-4 w-4" aria-hidden /> Refill from my resume
@@ -239,7 +208,6 @@ function BriefForm({ journey, sources, note }: {
       </div>
       <TextArea label="Describe the job you want, in your own words" value={form.description} maxLength={5000}
                 onChange={(v) => set("description", v)} hint="Your agent reads this when they cross-check your brief." />
-      <SourcePicker value={form.sources} onChange={(v) => set("sources", v)} sources={sources} />
       {brief && brief.missing.length > 0 && (
         <p className="text-sm text-slate-600">Still needed to send: {brief.missing.join("; ")}.</p>
       )}
@@ -367,7 +335,6 @@ function AutoApplyCard({ journey, locked }: { journey: JobJourney; locked: boole
 export function JobSetupPage() {
   const qc = useQueryClient();
   const journey = useQuery({ queryKey: ["job-journey"], queryFn: jobBrief.get });
-  const sources = useQuery({ queryKey: ["job-sources"], queryFn: jobBrief.sources });
   const confirm = useMutation({
     mutationFn: (leaveUnanswered: boolean) => jobBrief.confirmQuestions(leaveUnanswered),
     onSuccess: (data) => qc.setQueryData(["job-journey"], data),
@@ -452,7 +419,7 @@ export function JobSetupPage() {
       </Card>
 
       <Card title="3. Job requirement" actions={brief ? <Badge tone={status.tone}>{status.label}</Badge> : undefined}>
-        <BriefForm key={key} journey={data} sources={sources.data ?? []} note={unfinishedNote} />
+        <BriefForm key={key} journey={data} note={unfinishedNote} />
       </Card>
 
       <Card title="4. Agent cross-check" actions={brief ? <Badge tone={status.tone}>{status.label}</Badge> : undefined}>

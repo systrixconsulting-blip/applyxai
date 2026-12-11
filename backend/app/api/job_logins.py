@@ -41,3 +41,25 @@ def save_login(
 @router.delete("/{site_key}", summary="Remove a saved job-site login")
 def delete_login(site_key: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     return ok({"items": svc.remove(db, user, site_key)})
+
+
+@router.get("/profile-completions", summary="Per-site Master Profile → account completeness")
+def profile_completions(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    from backend.app.services import job_site_profile_fill_service
+
+    return ok(job_site_profile_fill_service.report_for_candidate(db, user.id))
+
+
+@router.post("/{site_key}/profile-fill", summary="Fill this job-site account from your Master Profile")
+def profile_fill(
+    site_key: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    limiter: RateLimiter = Depends(get_rate_limiter),
+):
+    from backend.app.services import job_site_profile_fill_service
+
+    limiter.hit("20/hour", "job-login-profile-fill", str(user.id))
+    result = job_site_profile_fill_service.enqueue_fill(db, user.id, site_key, started_by=user.id)
+    db.commit()
+    return ok(result)

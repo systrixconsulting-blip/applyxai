@@ -1,0 +1,205 @@
+{
+  "started_at": "2026-12-08T07:35:53.700211+00:00",
+  "hardware_note": "Local Windows developer workstation \u2014 not hosted production capacity.",
+  "thresholds": {
+    "max_error_rate": 0.05,
+    "p95_api_ms": 5000,
+    "p99_api_ms": 12000,
+    "max_duplicate_ledger": 0
+  },
+  "stages": [
+    {
+      "stage": 10,
+      "mode": "STANDARD",
+      "wall_sec": 0.275,
+      "p50_ms": 255.0,
+      "p95_ms": 272.96,
+      "p99_ms": 272.96,
+      "error_rate": 0.0,
+      "errors": 0,
+      "ledger_rows": 10,
+      "duplicate_events": 0,
+      "passed": true
+    },
+    {
+      "stage": 25,
+      "mode": "STANDARD",
+      "wall_sec": 0.448,
+      "p50_ms": 326.39,
+      "p95_ms": 363.67,
+      "p99_ms": 378.76,
+      "error_rate": 0.12,
+      "errors": 3,
+      "ledger_rows": 20,
+      "duplicate_events": 0,
+      "passed": false
+    },
+    {
+      "stage": 50,
+      "mode": "STANDARD",
+      "wall_sec": 1.13,
+      "p50_ms": 896.65,
+      "p95_ms": 967.78,
+      "p99_ms": 976.91,
+      "error_rate": 0.28,
+      "errors": 14,
+      "ledger_rows": 31,
+      "duplicate_events": 0,
+      "passed": false
+    },
+    {
+      "stage": 100,
+      "mode": "STANDARD",
+      "wall_sec": 1.336,
+      "p50_ms": 494.76,
+      "p95_ms": 597.83,
+      "p99_ms": 607.92,
+      "error_rate": 0.3,
+      "errors": 30,
+      "ledger_rows": 58,
+      "duplicate_events": 0,
+      "passed": false
+    },
+    {
+      "stage": 10,
+      "mode": "HYBRID",
+      "wall_sec": 0.131,
+      "p50_ms": 112.81,
+      "p95_ms": 121.95,
+      "p99_ms": 121.95,
+      "error_rate": 0.1,
+      "errors": 1,
+      "ledger_rows": 8,
+      "duplicate_events": 0,
+      "passed": false
+    },
+    {
+      "stage": 25,
+      "mode": "HYBRID",
+      "wall_sec": 0.338,
+      "p50_ms": 283.26,
+      "p95_ms": 312.46,
+      "p99_ms": 324.37,
+      "error_rate": 0.24,
+      "errors": 6,
+      "ledger_rows": 19,
+      "duplicate_events": 0,
+      "passed": false
+    },
+    {
+      "stage": 50,
+      "mode": "HYBRID",
+      "wall_sec": 0.82,
+      "p50_ms": 548.49,
+      "p95_ms": 622.19,
+      "p99_ms": 628.35,
+      "error_rate": 0.48,
+      "errors": 24,
+      "ledger_rows": 19,
+      "duplicate_events": 0,
+      "passed": false
+    },
+    {
+      "stage": 100,
+      "mode": "HYBRID",
+      "wall_sec": 1.435,
+      "p50_ms": 483.44,
+      "p95_ms": 710.21,
+      "p99_ms": 743.47,
+      "error_rate": 0.4,
+      "errors": 40,
+      "ledger_rows": 52,
+      "duplicate_events": 0,
+      "passed": false
+    },
+    {
+      "stage": 10,
+      "mode": "WORKFORCE",
+      "wall_sec": 0.144,
+      "p50_ms": 111.43,
+      "p95_ms": 132.35,
+      "p99_ms": 132.35,
+      "error_rate": 0.1,
+      "errors": 1,
+      "ledger_rows": 9,
+      "duplicate_events": 0,
+      "passed": false
+    },
+    {
+      "stage": 25,
+      "mode": "WORKFORCE",
+      "wall_sec": 0.292,
+      "p50_ms": 224.77,
+      "p95_ms": 248.39,
+      "p99_ms": 262.67,
+      "error_rate": 0.36,
+      "errors": 9,
+      "ledger_rows": 12,
+      "duplicate_events": 0,
+      "passed": false
+    },
+    {
+      "stage": 50,
+      "mode": "WORKFORCE",
+      "wall_sec": 0.59,
+      "p50_ms": 341.81,
+      "p95_ms": 410.08,
+      "p99_ms": 412.42,
+      "error_rate": 0.48,
+      "errors": 24,
+      "ledger_rows": 21,
+      "duplicate_events": 0,
+      "passed": false
+    },
+    {
+      "stage": 100,
+      "mode": "WORKFORCE",
+      "wall_sec": 1.426,
+      "p50_ms": 506.42,
+      "p95_ms": 725.36,
+      "p99_ms": 860.91,
+      "error_rate": 0.53,
+      "errors": 53,
+      "ledger_rows": 30,
+      "duplicate_events": 0,
+      "passed": false
+    }
+  ],
+  "deferred": [
+    {
+      "stage": 50,
+      "mode": "STANDARD",
+      "reason": "failed_local_thresholds"
+    },
+    {
+      "stage": 100,
+      "mode": "STANDARD",
+      "reason": "failed_local_thresholds"
+    },
+    {
+      "stage": 50,
+      "mode": "HYBRID",
+      "reason": "failed_local_thresholds"
+    },
+    {
+      "stage": 100,
+      "mode": "HYBRID",
+      "reason": "failed_local_thresholds"
+    },
+    {
+      "stage": 50,
+      "mode": "WORKFORCE",
+      "reason": "failed_local_thresholds"
+    },
+    {
+      "stage": 100,
+      "mode": "WORKFORCE",
+      "reason": "failed_local_thresholds"
+    }
+  ],
+  "cpu_count": 8,
+  "memory_total_gb": null,
+  "finished_at": "2026-12-08T07:37:05.913817+00:00",
+  "passed_stages": 1,
+  "local_certification": "PARTIAL"
+}

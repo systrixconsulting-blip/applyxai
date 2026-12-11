@@ -6,7 +6,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "../../components/Toast";
 import type { Partner } from "../../types";
-import { PartnerKycPage, PartnerProfilePage, PartnerReferralsPage, PartnerTaxPage } from "./Pages";
+import { PartnerKycPage, PartnerMarketingPage, PartnerProfilePage, PartnerReferralsPage, PartnerTaxPage } from "./Pages";
 
 const partner: Partner = {
   id: "p1", user_id: "u3", organization: "West Coast Referral", contact_name: "Alex West",
@@ -115,6 +115,22 @@ describe("partner portal wiring", () => {
     renderPage(<PartnerReferralsPage />);
     expect(await screen.findByText("Harbor College")).toBeInTheDocument();
     expect(screen.getByText("Code WCR1")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
+  });
+
+  it("shows marketing referral link and per-student billing copy", async () => {
+    mockApi({
+      "GET /api/partner/marketing": {
+        referral_path: "/r/WCR1",
+        assets: [
+          { title: "Institute signup", text: "Share your referral link with training institutes." },
+          { title: "Per-student campus billing", text: "Refer institutes and earn commission on verified per-student campus payments (not seat packs)." },
+        ],
+      },
+    });
+    renderPage(<PartnerMarketingPage />);
+    expect(await screen.findByText("Your referral link")).toBeInTheDocument();
+    expect(screen.getByText(/Per-student campus billing/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
   });
 });

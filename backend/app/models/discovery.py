@@ -41,6 +41,26 @@ class JobSource(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     last_fetch_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     run_lease_owner: Mapped[str] = mapped_column(String(80), default="", server_default="")
     run_lease_expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    # 1.3.0 tiered interval discovery
+    crawl_tier: Mapped[str] = mapped_column(String(16), default="normal", server_default="normal", index=True)
+    next_crawl_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), index=True)
+    last_yield_score: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+
+class TelegramChannelPost(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Bot API channel_post staging before discovery ingest."""
+
+    __tablename__ = "telegram_channel_posts"
+    __table_args__ = (UniqueConstraint("chat_id", "telegram_message_id", name="uq_telegram_channel_posts_chat_msg"),)
+
+    job_source_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("job_sources.id", ondelete="CASCADE"), index=True)
+    telegram_message_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    chat_id: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    posted_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    text: Mapped[str] = mapped_column(Text, default="", server_default="")
+    raw_json: Mapped[dict] = mapped_column(JSONType, default=dict)
+    processed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    ingest_status: Mapped[str] = mapped_column(String(32), default="pending", server_default="pending", index=True)
 
 
 class JobDiscoveryRun(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -56,6 +76,7 @@ class JobDiscoveryRun(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     jobs_rejected: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     duplicates: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     expired: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    companies_created: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     failure_category: Mapped[str] = mapped_column(String(64), default="", server_default="")
     error_message: Mapped[str] = mapped_column(String(255), default="", server_default="")
 

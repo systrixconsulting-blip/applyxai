@@ -80,7 +80,7 @@ export function AuthPageLayout({
   highlights,
   showLinkedInTrust = true,
   trustLabel = "Local sign-in",
-  trustSub = "LinkedIn Easy Apply, Naukri when enabled",
+  trustSub = "AI-powered apply · Naukri when enabled",
   cardHeadingId,
   cardTitle,
   cardSubtitle,

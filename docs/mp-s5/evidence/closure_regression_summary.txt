@@ -1,0 +1,10 @@
+Backend full regression (isolated env): 1154 passed / 0 failed
+exit_code: 0
+Frontend vitest: 244 passed
+TypeScript: PASS (tsc -b via production build)
+Production build: PASS
+Workforce closure pack: 51 passed
+Migration head: 0079
+applyxainew_dev: upgraded 0078 -> 0079 (additive)
+applyxainew_test: 0079; backup/restore PASS
+Baseline comparison: prior 1141 / 244 / 0078

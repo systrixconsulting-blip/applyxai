@@ -62,3 +62,28 @@ def test_hiring_email_and_board_login_helpers(db):
     )
     assert job_brief_service._hiring_email(job) == "jobs@mailco.example"
     assert job_brief_service._board_login_required(db, job) is False
+
+
+def test_no_registration_source_is_ready_to_apply_without_login(db, make_user):
+    """When registration is not required, vault login is not a gate — apply uses job URL path."""
+    from backend.app.services import job_login_service, job_source_instructions
+
+    tip = {
+        **job_source_instructions.DEFAULT_CAREER_PAGE,
+        "login_required_to_search": False,
+        "login_required_to_apply": False,
+    }
+    view = job_login_service._view(
+        "co-open-careers",
+        "Open Careers",
+        None,
+        include_username=False,
+        include_site_urls=False,
+        custom=False,
+        instructions=tip,
+    )
+    assert view["registration_required"] is False
+    assert view["registration_category"] == "not_required"
+    assert view["ready_to_apply"] is True
+    assert view["auto_signup_supported"] is False
+    assert view["added"] is False

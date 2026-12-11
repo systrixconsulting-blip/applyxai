@@ -1,7 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Download } from "lucide-react";
 import { DesktopAgentPanel } from "./DesktopAgentPanel";
+import { useToast } from "./Toast";
 import { hasDesktopAgent, isDesktopHost } from "../lib/desktop";
+import { errorMessage } from "../services/api";
 import { automation } from "../services/endpoints";
 import { buttonClass, Spinner } from "./ui";
 
@@ -11,12 +13,17 @@ function formatBytes(n: number): string {
 }
 
 function AgentDownloadPanelWeb({ className }: { className?: string }) {
+  const toast = useToast();
   const info = useQuery({
     queryKey: ["desktop-agent-info"],
     queryFn: automation.desktopAgentInfo,
     staleTime: 60_000,
   });
   const useApi = !import.meta.env.VITE_AGENT_DOWNLOAD_URL;
+  const download = useMutation({
+    mutationFn: (format: "exe" | "zip") => automation.downloadDesktopAgent(format),
+    onError: (e) => toast.error(errorMessage(e)),
+  });
 
   if (useApi && info.isLoading) return <Spinner label="Checking agent download\u2026" />;
 
@@ -31,26 +38,33 @@ function AgentDownloadPanelWeb({ className }: { className?: string }) {
   const exeName = info.data?.filename ?? "ApplyXAI-Desktop-Setup.exe";
   const exeSize = info.data?.size_bytes ? formatBytes(info.data.size_bytes) : null;
   const zip = info.data?.zip;
-  const zipHref = automation.desktopAgentDownloadUrl("zip");
-  const exeHref = automation.desktopAgentDownloadUrl("exe");
+  const busy = download.isPending;
 
   return (
     <div className={className}>
       <div className="flex flex-wrap items-center gap-2">
         {zip ? (
-          <a href={zipHref} className={buttonClass("primary", "sm")}>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => download.mutate("zip")}
+            className={buttonClass("primary", "sm")}
+          >
             <Download className="h-4 w-4" aria-hidden />
-            Download ZIP ({formatBytes(zip.size_bytes)})
-          </a>
+            {busy ? "Downloading…" : `Download ZIP (${formatBytes(zip.size_bytes)})`}
+          </button>
         ) : null}
-        <a
-          href={exeHref}
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => download.mutate("exe")}
           className={buttonClass(zip ? "secondary" : "primary", "sm")}
         >
           <Download className="h-4 w-4" aria-hidden />
-          {zip ? "Direct .exe" : `Download ${exeName.replace(".exe", "")}`}
-          {!zip && exeSize ? ` (${exeSize})` : ""}
-        </a>
+          {busy
+            ? "Downloading…"
+            : `${zip ? "Direct .exe" : `Download ${exeName.replace(".exe", "")}`}${!zip && exeSize ? ` (${exeSize})` : ""}`}
+        </button>
       </div>
       <p className="mt-2 text-xs text-slate-500">
         Windows 10 or later. One installer includes the app and automation — sign in, connect this computer, then start runs from the web UI inside Desktop.

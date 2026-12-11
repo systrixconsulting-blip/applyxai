@@ -20,6 +20,9 @@
 | Live board/ATS submit (LinkedIn, Naukri, Facebook, Greenhouse, …) | `DESTINATION_INTEGRATIONS_ENABLED` / `PLAYWRIGHT_RUNTIME_ENABLED` off + `ALLOW_LIVE_EXTERNAL_ACTIONS=false` |
 | Job-site signup automation | `JOB_SIGNUP_AUTOMATION_ENABLED=false` |
 | Null payment provider while selling | Forbidden: `PAYMENT_PROVIDER=null` only while both monetization flags are false |
+| Employer Contract Management (MP-MON-12) | **CLOSED — OUT OF SCOPE** (2026-12-08 owner decision). Not a release blocker. No employer placement-fee / talent-contract / RPO billing. Job discovery + employer info preserved. |
+| Discounts / Promotions (MP-MON-03) | **CLOSED — OUT OF SCOPE** (2026-12-08 owner decision). Not a release blocker. No coupons, promo campaigns, or discount engines. Fixed catalogue pricing preserved. |
+| Final pending inventory | [`FINAL_PENDING_INVENTORY_1_2_27.md`](./FINAL_PENDING_INVENTORY_1_2_27.md) — classified remaining work after 2026-12-08 scope correction |
 
 ## Payment vs career-automation authorization
 

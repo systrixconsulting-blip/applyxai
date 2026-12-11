@@ -1,6 +1,7 @@
 """Human internal employee APIs — /api/staff/* (not /api/internal/*)."""
 
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query
 from pydantic import BaseModel, Field
@@ -316,6 +317,64 @@ def retry_auto_signup(
     return ok({"job": job, "items": items})
 
 
+@router.post(
+    "/candidates/{candidate_id}/profile-sync/start",
+    status_code=201,
+    summary="Start server LinkedIn profile sync for an assigned candidate",
+)
+def start_candidate_profile_sync(
+    candidate_id: uuid.UUID,
+    body: dict | None = None,
+    ctx: tuple[User, StaffMember] = Depends(_FULFIL),
+    db: Session = Depends(get_db),
+    limiter: RateLimiter = Depends(get_rate_limiter),
+):
+    from backend.app.services import automation_service
+
+    user, _member = ctx
+    limiter.hit("20/hour", "agent-profile-sync-start", str(user.id))
+    run = automation_service.start_profile_sync_for_candidate(db, user, candidate_id, options=body or {})
+    db.commit()
+    return ok(automation_service.run_out(run))
+
+
+@router.post(
+    "/candidates/{candidate_id}/logins/{site_key}/profile-fill",
+    summary="Fill job-site account from Master Profile (server Playwright)",
+)
+def fill_candidate_site_profile(
+    candidate_id: uuid.UUID,
+    site_key: str,
+    ctx: tuple[User, StaffMember] = Depends(_FULFIL),
+    db: Session = Depends(get_db),
+    limiter: RateLimiter = Depends(get_rate_limiter),
+):
+    from backend.app.services import job_site_profile_fill_service
+
+    user, _member = ctx
+    limiter.hit("30/hour", "agent-profile-fill", str(user.id))
+    staff_service.assert_candidate_assignment(db, user.id, candidate_id)
+    result = job_site_profile_fill_service.enqueue_fill(db, candidate_id, site_key, started_by=user.id)
+    db.commit()
+    return ok(result)
+
+
+@router.get(
+    "/candidates/{candidate_id}/profile-completions",
+    summary="Per-site Master Profile → account completeness for a candidate",
+)
+def candidate_profile_completions(
+    candidate_id: uuid.UUID,
+    ctx: tuple[User, StaffMember] = Depends(_READ),
+    db: Session = Depends(get_db),
+):
+    from backend.app.services import job_site_profile_fill_service
+
+    user, _member = ctx
+    staff_service.assert_candidate_assignment(db, user.id, candidate_id)
+    return ok(job_site_profile_fill_service.report_for_candidate(db, candidate_id))
+
+
 @router.get("/candidates/{candidate_id}/jobs", summary="Every job the searches found, with this candidate's score and outcome")
 def candidate_jobs(
     candidate_id: uuid.UUID,
@@ -602,3 +661,135 @@ def send_candidate_chat(
     result = support_service.post_agent_message(db, user, candidate_id, body.body)
     db.commit()
     return ok(result)
+
+
+# --- MP-S5 dual-system: Candidate Service Management (Internal Agent) ---
+
+_SERVICE_READ = require_staff_permission("candidates.service_mode.read")
+_SERVICE_WRITE = require_staff_permission("candidates.service_mode.write")
+
+
+class ServiceModeAssignIn(BaseModel):
+    operating_mode: Literal["STANDARD", "HYBRID", "WORKFORCE"]
+    reason: str = Field(min_length=3, max_length=2000)
+    enabled_workers: list[str] | None = None
+    candidate_budget_usd_monthly: float | None = Field(default=None, ge=0)
+    autonomy_level: str | None = None
+    workforce_eligible: bool | None = None
+
+
+class ServicePauseIn(BaseModel):
+    paused: bool = True
+
+
+@router.get("/candidates/{candidate_id}/service-mode", summary="View candidate operating mode configuration")
+def get_service_mode(
+    candidate_id: uuid.UUID,
+    ctx: tuple[User, StaffMember] = Depends(_SERVICE_READ),
+    db: Session = Depends(get_db),
+):
+    from backend.app.services import ai_workforce_mode as mode_svc
+    from backend.app.services import ai_workforce_provider as provider
+    from backend.app.models.ai_workforce import AiQualityReview, AiApproval, AiPortalRegistrationAttempt, AiTask
+    from backend.app.core.config import settings as app_settings
+
+    user, _member = ctx
+    staff_service.assert_candidate_assignment(db, user.id, candidate_id)
+    cfg = mode_svc.ensure_config(db, candidate_id)
+    history = mode_svc.list_assignment_history(db, candidate_id, limit=20)
+    pending_approvals = db.scalars(
+        select(AiApproval).where(AiApproval.candidate_user_id == candidate_id, AiApproval.status == "pending")
+    ).all()
+    qc = db.scalars(
+        select(AiQualityReview).where(AiQualityReview.candidate_user_id == candidate_id).order_by(AiQualityReview.created_at.desc()).limit(20)
+    ).all()
+    portals = db.scalars(
+        select(AiPortalRegistrationAttempt).where(AiPortalRegistrationAttempt.candidate_user_id == candidate_id).order_by(AiPortalRegistrationAttempt.created_at.desc()).limit(20)
+    ).all()
+    tasks = db.scalars(
+        select(AiTask).where(AiTask.candidate_user_id == candidate_id).order_by(AiTask.created_at.desc()).limit(40)
+    ).all()
+    snap = provider.provider_runtime_snapshot(db)
+    usage = provider.month_usage_summary(db, candidate_user_id=candidate_id)
+    return ok(
+        {
+            "config": mode_svc.config_snapshot(cfg),
+            "history": [
+                {
+                    "id": str(h.id),
+                    "previous_mode": h.previous_mode,
+                    "new_mode": h.new_mode,
+                    "reason": h.reason,
+                    "config_revision": h.config_revision,
+                    "created_at": h.created_at.isoformat() if h.created_at else None,
+                }
+                for h in history
+            ],
+            "pending_approvals": [{"id": str(a.id), "action_type": a.action_type, "status": a.status} for a in pending_approvals],
+            "quality_findings": [
+                {"id": str(r.id), "decision": r.decision, "stage": r.stage, "warnings": r.warnings} for r in qc
+            ],
+            "portal_readiness": [
+                {"id": str(p.id), "portal_key": p.portal_key, "account_state": p.account_state, "mock": p.mock} for p in portals
+            ],
+            "worker_activity": [
+                {"id": str(t.id), "task_type": t.task_type, "status": t.status, "workflow_id": str(t.workflow_id)} for t in tasks
+            ],
+            "provider": {
+                "execution_mode": snap.get("execution_mode"),
+                "live_flag": snap.get("live_flag"),
+                "workforce_compatible": snap.get("workforce_compatible"),
+                "global_budget_usd_monthly": snap.get("global_budget_usd_monthly"),
+            },
+            "usage": usage,
+            "budget_policy": {
+                "candidate_budget_usd_monthly": float(cfg.candidate_budget_usd_monthly or 0),
+                "global_budget_usd_monthly": float(app_settings.AI_WORKFORCE_BUDGET_USD_MONTHLY or 0),
+                "note": "IA may allocate candidate budget only within the administrator global ceiling.",
+            },
+        }
+    )
+
+
+@router.post("/candidates/{candidate_id}/service-mode", summary="Assign candidate operating mode")
+def assign_service_mode(
+    candidate_id: uuid.UUID,
+    body: ServiceModeAssignIn,
+    ctx: tuple[User, StaffMember] = Depends(_SERVICE_WRITE),
+    db: Session = Depends(get_db),
+):
+    from backend.app.services import ai_workforce_mode as mode_svc
+
+    user, member = ctx
+    staff_service.require_permission(member, "candidates.service_mode.write")
+    staff_service.assert_candidate_assignment(db, user.id, candidate_id)
+    cfg = mode_svc.assign_operating_mode(
+        db,
+        candidate_user_id=candidate_id,
+        operating_mode=body.operating_mode,
+        assigned_by_user_id=user.id,
+        reason=body.reason,
+        enabled_workers=body.enabled_workers,
+        candidate_budget_usd_monthly=body.candidate_budget_usd_monthly,
+        autonomy_level=body.autonomy_level,
+        workforce_eligible=body.workforce_eligible,
+        responsible_internal_agent_id=user.id,
+    )
+    db.commit()
+    return ok(mode_svc.config_snapshot(cfg))
+
+
+@router.post("/candidates/{candidate_id}/service-mode/pause", summary="Pause or resume workforce execution")
+def pause_service_mode(
+    candidate_id: uuid.UUID,
+    body: ServicePauseIn,
+    ctx: tuple[User, StaffMember] = Depends(_SERVICE_WRITE),
+    db: Session = Depends(get_db),
+):
+    from backend.app.services import ai_workforce_mode as mode_svc
+
+    user, _member = ctx
+    staff_service.assert_candidate_assignment(db, user.id, candidate_id)
+    cfg = mode_svc.pause_execution(db, candidate_user_id=candidate_id, paused=body.paused, actor_user_id=user.id)
+    db.commit()
+    return ok(mode_svc.config_snapshot(cfg))

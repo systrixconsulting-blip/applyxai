@@ -1,0 +1,63 @@
+{
+  "authorized_by": "owner_chat_2026-12-08",
+  "proposed_budget_usd": 5.0,
+  "flags": {
+    "ENABLE_AI_WORKFORCE": true,
+    "AI_WORKFORCE_LIVE_PROVIDER_ENABLED": true,
+    "AI_WORKFORCE_BUDGET_USD_MONTHLY": 5.0,
+    "AI_WORKFORCE_SCHEDULES_ENABLED": false,
+    "AI_WORKFORCE_PORTAL_ACCOUNT_CREATION_ENABLED": false,
+    "AI_WORKFORCE_OUTBOUND_EMAIL_ENABLED": false,
+    "ALLOW_LIVE_EXTERNAL_ACTIONS": false,
+    "ENABLE_MONETIZATION_CHECKOUT_V2": false
+  },
+  "platform_ai": {
+    "enabled": true,
+    "configured": true,
+    "provider": "openai",
+    "base_url": "https://api.openai.com/v1",
+    "models": {
+      "fast": "gpt-4o-mini",
+      "strong": "gpt-4o",
+      "embedding": "text-embedding-3-small"
+    },
+    "api_key_len": 164
+  },
+  "pilot": {
+    "email": "mp5.live.pilot@example.test",
+    "candidate_user_id": "509c0c0c-10a2-40bf-8b63-4a4159c087f2",
+    "operating_mode": "WORKFORCE",
+    "candidate_budget_usd_monthly": 5.0,
+    "consent_state": "granted",
+    "workers": [
+      "career_manager",
+      "career_analyst",
+      "profile_analyst",
+      "job_discovery",
+      "job_matching",
+      "account_creation",
+      "resume_specialist",
+      "cover_letter_specialist",
+      "application_manager",
+      "mail_manager",
+      "quality_control"
+    ]
+  },
+  "provider_snapshot": {
+    "execution_mode": "LIVE",
+    "live_flag": true,
+    "global_budget_usd_monthly": 5.0,
+    "remaining_budget_usd": 5.0,
+    "workforce_compatible": true,
+    "platform_provider": "openai"
+  },
+  "ping": null,
+  "status": "LIVE_PILOT_ENABLED",
+  "connectivity_check": {
+    "attempted": true,
+    "result": "PROVIDER_QUOTA_EXHAUSTED",
+    "openai_message": "You have no credits remaining. Add credits to continue using the API.",
+    "openai_code": "credit_balance_exhausted",
+    "note": "Pilot flags and USD5 ceiling are active locally. Platform key decrypts, but OpenAI rejected the call for empty credit balance on this key/organization. Confirm the recharged account matches the Admin → Settings → AI key."
+  }
+}
