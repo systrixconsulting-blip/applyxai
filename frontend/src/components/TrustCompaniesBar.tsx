@@ -2,32 +2,21 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { site } from "../services/endpoints";
 
-function monogram(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  const letters = (parts[0]?.[0] ?? "C") + (parts[1]?.[0] ?? "");
-  return letters.toUpperCase();
-}
-
 function TrustLogo({ name, logoUrl }: { name: string; logoUrl: string }) {
   const [failed, setFailed] = useState(false);
-  const showImg = Boolean(logoUrl.trim()) && !failed;
+  if (!logoUrl.trim() || failed) return null;
   return (
     <span className="ax-trust-logo" title={name}>
-      {showImg ? (
-        <img
-          className="ax-trust-logo-img"
-          src={logoUrl}
-          alt={name}
-          width={40}
-          height={40}
-          loading="lazy"
-          onError={() => setFailed(true)}
-        />
-      ) : (
-        <span className="ax-trust-logo-fallback" aria-hidden>
-          {monogram(name)}
-        </span>
-      )}
+      <img
+        className="ax-trust-logo-img"
+        src={logoUrl}
+        alt={name}
+        width={36}
+        height={36}
+        loading="lazy"
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+      />
     </span>
   );
 }
@@ -44,8 +33,8 @@ export function TrustCompaniesBar({
     retry: 1,
   });
 
-  const items = (companies || []).filter((c) => Boolean(c.name?.trim()));
-  if (!items.length) return null;
+  const withLogos = (companies || []).filter((c) => Boolean(c.logo_url?.trim() && c.name?.trim()));
+  if (!withLogos.length) return null;
 
   return (
     <section className="ax-trust" aria-label={label}>
@@ -53,8 +42,8 @@ export function TrustCompaniesBar({
         <p className="ax-trust-label">{label}</p>
         <div className="ax-trust-track">
           <div className="ax-trust-track-inner">
-            {[...items, ...items].map((c, i) => (
-              <TrustLogo key={`${c.name}-${i}`} name={c.name} logoUrl={c.logo_url || ""} />
+            {[...withLogos, ...withLogos].map((c, i) => (
+              <TrustLogo key={`${c.name}-${i}`} name={c.name} logoUrl={c.logo_url} />
             ))}
           </div>
         </div>

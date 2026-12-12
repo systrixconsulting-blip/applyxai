@@ -74,27 +74,26 @@ def sitemap_public(db: Session = Depends(get_db)):
     return sitemap_xml(db)
 
 
-@router.get("/top-companies", summary="Public list of admin-approved employer logos for the trust bar")
+@router.get("/top-companies", summary="Public list of employer logos for the trust bar")
 def top_companies(db: Session = Depends(get_db)):
-    """Prefer Companies that admins marked approved (verified career sources).
+    """Real stored logos from the company directory (admin Companies list).
 
-    Falls back to curated directory rows with a logo/website when few approved
-    employers exist, so the public trust bar still has marks to show.
+    Prefer admin-approved career employers that already have a profile logo.
+    Never invent favicon placeholders — those fail in the marquee and look empty.
     """
     from sqlalchemy import func, or_, select as sel
 
     from backend.app.models import CompanyDirectoryProfile, JobSource
-    from backend.app.services import company_logo_service
+    from backend.app.services.company_logo_service import is_placeholder_logo
     from backend.app.services.job_discovery import company_key, company_source_verified, source_kind
 
-    def _logo_for(name: str, website: str, logo_url: str) -> str:
-        logo = (logo_url or "").strip()
-        if logo.lower().startswith(("http://", "https://")):
-            return logo[:512]
-        site = (website or "").strip()
-        if site:
-            return company_logo_service.logo_url_for_website(site)[:512]
-        return ""
+    def _real_logo(url: str) -> str:
+        logo = (url or "").strip()
+        if not logo.lower().startswith(("http://", "https://")):
+            return ""
+        if is_placeholder_logo(logo):
+            return ""
+        return logo[:512]
 
     def _name_from_source(raw: str) -> str:
         text = " ".join(str(raw or "").split())
@@ -102,9 +101,7 @@ def top_companies(db: Session = Depends(get_db)):
             return text[: -len(" careers")].strip()
         return text
 
-    by_key: dict[str, dict] = {}
-
-    # 1) Admin-approved company career sources (Companies → Approved).
+    approved_keys: set[str] = set()
     for row in db.scalars(
         sel(JobSource).where(
             or_(JobSource.key.like("co-%"), func.lower(JobSource.name).like("% careers")),
@@ -117,82 +114,35 @@ def top_companies(db: Session = Depends(get_db)):
             str(settings.get("company_name") or "").strip()
             or _name_from_source(row.name or "")
         )
-        if not name:
-            continue
         key = (company_key(name) or name.lower()).strip()
-        if not key or key in by_key:
+        if key:
+            approved_keys.add(key)
+
+    approved_rows: list[dict] = []
+    other_rows: list[dict] = []
+    seen: set[str] = set()
+    for profile in db.scalars(
+        sel(CompanyDirectoryProfile).order_by(CompanyDirectoryProfile.company_name)
+    ):
+        key = (profile.company_key or "").strip()
+        name = (profile.company_name or "").strip()
+        logo = _real_logo(profile.logo_url or "")
+        if not key or not name or not logo or key in seen:
             continue
-        website = (
-            str(settings.get("website_url") or settings.get("career_page_url") or settings.get("search_url") or "").strip()
-            or str(row.authorized_url or "").strip()
-        )
-        by_key[key] = {
+        seen.add(key)
+        item = {
             "name": name,
-            "website": website,
-            "logo_url": "",
-            "approved": True,
-        }
-
-    # Attach directory logo/website when we have a matching profile.
-    if by_key:
-        profiles = {
-            p.company_key: p
-            for p in db.scalars(sel(CompanyDirectoryProfile)).all()
-            if p.company_key
-        }
-        for key, item in by_key.items():
-            profile = profiles.get(key)
-            if profile is None:
-                alt = (company_key(item["name"]) or "").strip()
-                profile = profiles.get(alt) if alt else None
-            if profile is None:
-                continue
-            if not item["website"] and profile.website:
-                item["website"] = profile.website
-            if profile.logo_url:
-                item["logo_url"] = profile.logo_url
-
-    # 2) If approved set is thin, add other directory employers with a mark.
-    if len(by_key) < 12:
-        for profile in db.scalars(
-            sel(CompanyDirectoryProfile).order_by(CompanyDirectoryProfile.company_name)
-        ):
-            if len(by_key) >= 30:
-                break
-            key = (profile.company_key or "").strip()
-            if not key or key in by_key:
-                continue
-            name = (profile.company_name or "").strip()
-            if not name:
-                continue
-            logo = _logo_for(name, profile.website or "", profile.logo_url or "")
-            if not logo:
-                continue
-            by_key[key] = {
-                "name": name,
-                "website": profile.website or "",
-                "logo_url": logo,
-                "approved": False,
-            }
-
-    approved = [item for item in by_key.values() if item["approved"]]
-    extras = [item for item in by_key.values() if not item["approved"]]
-    approved.sort(key=lambda r: r["name"].lower())
-    extras.sort(key=lambda r: r["name"].lower())
-    ordered = (approved + extras)[:30]
-
-    out = []
-    for item in ordered:
-        logo = _logo_for(item["name"], item["website"], item["logo_url"])
-        # Always keep admin-approved employers; fill-ins need a logo mark.
-        if not logo and not item["approved"]:
-            continue
-        out.append({
-            "name": item["name"],
             "logo_url": logo,
-            "website": item["website"] or "",
-        })
-    return ok(out)
+            "website": (profile.website or "").strip(),
+        }
+        if key in approved_keys:
+            approved_rows.append(item)
+        else:
+            other_rows.append(item)
+
+    # Approved-with-logo first; fill from the rest of the admin directory so the bar matches applyxai.com.
+    ordered = (approved_rows + other_rows)[:30]
+    return ok(ordered)
 
 
 @router.get("/agent-release", summary="Latest desktop agent version and download URL for auto-update checks")
