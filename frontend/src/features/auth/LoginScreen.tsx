@@ -301,9 +301,11 @@ export function LoginScreen(props: LoginScreenProps) {
             <AuthLegalLinks />
           </form>
 
-          <p className="ax-career-login__powered">
-            Powered by <strong>ApplyXAI</strong>
-          </p>
+          {!campus ? (
+            <p className="ax-career-login__powered">
+              Powered by <strong>ApplyXAI</strong>
+            </p>
+          ) : null}
         </div>
       </section>
     </div>

@@ -29,7 +29,7 @@ export function InvitePage() {
       brandTagline="Campus invitation"
       kicker="Institute invite"
       title="You're invited"
-      subtitle={data?.institute_name ? <>Join <strong>{data.institute_name}</strong> on ApplyXAI</> : undefined}
+      subtitle={data?.institute_name ? <>Join <strong>{data.institute_name}</strong></> : undefined}
       aside={<InviteAside instituteName={data?.institute_name} />}
     >
       {isLoading ? (
@@ -37,7 +37,9 @@ export function InvitePage() {
       ) : error ? (
         <Alert kind="error">{errorMessage(error)}</Alert>
       ) : accept.isSuccess ? (
-        <Alert kind="success">Seat accepted. You can use ApplyXAI with your campus plan.</Alert>
+        <Alert kind="success">
+          Seat accepted. You can use {data?.institute_name || "your campus"} with your plan.
+        </Alert>
       ) : (
         <div className="auth-flow">
           <p className="auth-flow-lead">

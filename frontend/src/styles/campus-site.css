@@ -12,6 +12,15 @@
   height: auto;
 }
 
+/* Trust bar logos keep a fixed height (do not inherit height:auto above) */
+[data-layout] .ax-trust-logo-img,
+[data-layout] .ax-trust-logo img {
+  width: auto;
+  height: 2.25rem;
+  max-height: 2.25rem;
+  object-fit: contain;
+}
+
 /* Header / brand mark — keep a fixed bar height; do not let height:auto inflate logos */
 .campus-brand-logo {
   display: block;

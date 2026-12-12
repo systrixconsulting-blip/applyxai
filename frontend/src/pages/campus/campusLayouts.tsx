@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { Briefcase, Building2, CheckCircle2, Heart, Package, Search, TrendingUp } from "lucide-react";
+import { Briefcase, Building2, CheckCircle2, Package, Search, TrendingUp } from "lucide-react";
 import { useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { homeFor, useSession } from "../../auth/session";
@@ -379,15 +379,8 @@ function Footer({ campus, copy, light = false }: { campus: CampusPublic; copy: C
         </div>
       </div>
       <div className={cx("border-t", rule)}>
-        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-5 text-sm sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-6">
+        <div className="mx-auto max-w-6xl px-4 py-5 text-sm sm:px-6">
           <p className={cx("break-words", muted)}>{copy.copyright}</p>
-          <a
-            href="https://applyxai.com"
-            className={cx("inline-flex items-center gap-1.5 font-medium", light ? "text-slate-800 hover:text-slate-950" : "text-white/90 hover:text-white")}
-          >
-            <Heart className="h-3.5 w-3.5 fill-rose-500 text-rose-500" aria-hidden />
-            Powered by applyxai.com
-          </a>
         </div>
       </div>
     </footer>

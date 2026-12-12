@@ -157,11 +157,12 @@ export function CheckEmailAside() {
 }
 
 export function InviteAside({ instituteName }: { instituteName?: string }) {
+  const campus = instituteName?.trim() || "your campus";
   return (
     <AsideBlock
       kicker="Campus invitation"
       title={instituteName ? `Join ${instituteName}` : "Accept your campus seat"}
-      lead="Your institute invited you to ApplyXAI. Create an account or log in with the invited email to activate your seat."
+      lead={`Your institute invited you to ${campus}. Create an account or log in with the invited email to activate your seat.`}
       bullets={[
         "Same LinkedIn automation as individual candidates",
         "Billing handled through your campus plan",

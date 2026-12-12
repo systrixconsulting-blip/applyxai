@@ -168,14 +168,6 @@ export function AuthPageLayout({
             </div>
             {children}
             {footer}
-            {campusBrand ? (
-              <p className="ax-login__powered">
-                Powered by{" "}
-                <a href="https://applyxai.com" target="_blank" rel="noopener noreferrer">
-                  ApplyXAI
-                </a>
-              </p>
-            ) : null}
           </div>
         </section>
       </div>

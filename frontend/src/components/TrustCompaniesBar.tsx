@@ -1,5 +1,24 @@
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { site } from "../services/endpoints";
+
+function TrustLogo({ name, logoUrl }: { name: string; logoUrl: string }) {
+  const [failed, setFailed] = useState(false);
+  if (!logoUrl.trim() || failed) return null;
+  return (
+    <span className="ax-trust-logo" title={name}>
+      <img
+        className="ax-trust-logo-img"
+        src={logoUrl}
+        alt={name}
+        width={40}
+        height={40}
+        loading="lazy"
+        onError={() => setFailed(true)}
+      />
+    </span>
+  );
+}
 
 export function TrustCompaniesBar({
   label = "Companies in our job directory",
@@ -13,7 +32,8 @@ export function TrustCompaniesBar({
     retry: 1,
   });
 
-  if (!companies?.length) return null;
+  const withLogos = (companies || []).filter((c) => Boolean(c.logo_url?.trim()));
+  if (!withLogos.length) return null;
 
   return (
     <section className="ax-trust" aria-label={label}>
@@ -21,18 +41,8 @@ export function TrustCompaniesBar({
         <p className="ax-trust-label">{label}</p>
         <div className="ax-trust-track">
           <div className="ax-trust-track-inner">
-            {[...companies, ...companies].map((c, i) => (
-              <span key={`${c.name}-${i}`} className="ax-trust-logo" title={c.name}>
-                <img
-                  src={c.logo_url}
-                  alt={c.name}
-                  width={28}
-                  height={28}
-                  loading="lazy"
-                  onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
-                />
-                <span>{c.name}</span>
-              </span>
+            {[...withLogos, ...withLogos].map((c, i) => (
+              <TrustLogo key={`${c.name}-${i}`} name={c.name} logoUrl={c.logo_url} />
             ))}
           </div>
         </div>

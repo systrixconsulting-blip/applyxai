@@ -47,7 +47,7 @@ function PrimaryCtaRow({
       <div className="home-wrap ax-final-band">
         <img src="/mascot.png" alt="" width={56} height={56} className="ax-final-mascot" />
         <div className="ax-final-band__copy">
-          <h2>Ready for an AI-powered career platform?</h2>
+          <h2>Ready to get started with {campusName}?</h2>
           <p>
             Join {campusName}, upload a resume, connect the agent, and start your first run.
           </p>
@@ -117,7 +117,7 @@ export function CampusPlatformSections({
       <section className="ax-sec ax-sec--white ax-sec--tight" data-reveal id="how">
         <div className="home-wrap ax-sec-head ax-sec-head--compact">
           <p className="ax-pill"><IconPath className="ax-pill-ico" /> Process</p>
-          <h2>How ApplyXAI works</h2>
+          <h2>How {campusName} works</h2>
           <p className="ax-lead">Four steps from profile setup to tracked applications across your job sources.</p>
         </div>
         <div className="home-wrap">
@@ -160,7 +160,7 @@ export function CampusPlatformSections({
               <img
                 className="ax-iv__shot"
                 src="/interview-prep.jpg"
-                alt="ApplyXAI interview prep with mock questions and live coaching tips"
+                alt={`${campusName} interview prep with mock questions and live coaching tips`}
                 width={960}
                 height={600}
                 loading="lazy"
