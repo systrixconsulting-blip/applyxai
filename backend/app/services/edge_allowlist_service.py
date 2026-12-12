@@ -93,6 +93,45 @@ def write_allowlist(hostnames: list[str], path: str | None = None) -> str:
     return str(target)
 
 
+def acme_http_vhost_block(hostname: str) -> str:
+    """HTTP-only server so certbot webroot can answer ACME before the domain is active."""
+    return f"""# Managed by ApplyXAI ACME bootstrap for {hostname}
+server {{
+    listen 80;
+    listen [::]:80;
+    server_name {hostname};
+
+    location /.well-known/acme-challenge/ {{
+        root /var/www/certbot;
+    }}
+
+    location / {{
+        return 301 https://$host$request_uri;
+    }}
+}}
+"""
+
+
+def ensure_acme_http_vhost(hostname: str) -> dict:
+    """Install a temporary HTTP vhost for HTTP-01 and reload nginx."""
+    host = (hostname or "").strip().lower().rstrip(".")
+    if not host:
+        return {"ok": False, "message": "empty hostname"}
+    root = Path(settings.EDGE_CUSTOM_VHOST_DIR)
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        path = root / f"{host}.conf"
+        # Prefer full HTTPS block when LE files already exist; otherwise HTTP ACME only.
+        live = Path("/etc/letsencrypt/live") / host / "fullchain.pem"
+        text = custom_vhost_block(host) if live.is_file() else acme_http_vhost_block(host)
+        path.write_text(text, encoding="utf-8")
+    except OSError as exc:
+        log.warning("acme_vhost_write_failed", extra={"hostname": host, "error": str(exc)})
+        return {"ok": False, "message": str(exc)}
+    reload = reload_nginx()
+    return {"ok": bool(reload.get("reloaded")), "path": str(path), "reload": reload}
+
+
 def write_custom_vhosts(db: Session, directory: str | None = None) -> list[str]:
     """Write one nginx file per active custom domain. Platform hosts use the wildcard server."""
     root = Path(directory or settings.EDGE_CUSTOM_VHOST_DIR)

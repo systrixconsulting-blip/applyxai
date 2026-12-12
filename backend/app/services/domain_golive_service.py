@@ -205,6 +205,15 @@ def _run_certbot_http01(hostname: str) -> dict:
     email = (getattr(settings, "CERTBOT_EMAIL", None) or settings.SMTP_FROM or "ops@applyxai.com")
     if isinstance(email, str) is False:
         email = "ops@applyxai.com"
+    # Custom vhosts are normally written only after activate. Bootstrap an HTTP
+    # ACME server first so webroot HTTP-01 can succeed during go-live.
+    try:
+        boot = edge_allowlist_service.ensure_acme_http_vhost(hostname)
+        if not boot.get("ok"):
+            log.warning("acme_http_bootstrap_failed", extra={"hostname": hostname, "detail": boot})
+    except Exception:
+        log.exception("acme_http_bootstrap_exception", extra={"hostname": hostname})
+    Path("/var/www/certbot").mkdir(parents=True, exist_ok=True)
     cmd = [
         bin_path, "certonly", "--non-interactive", "--agree-tos",
         "--webroot", "-w", "/var/www/certbot",

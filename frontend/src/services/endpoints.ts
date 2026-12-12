@@ -1330,7 +1330,7 @@ export const institute = {
       steps: { step: string; ok: boolean; detail?: string; code?: string; challenge?: Record<string, string> }[];
       challenge?: { host: string; value: string; record_type: string };
       checked_at: string;
-    }>(`/institute/domains/${domainId}/go-live`, { method: "POST", timeoutMs: 120_000 }),
+    }>(`/institute/domains/${domainId}/go-live`, { method: "POST", timeoutMs: 240_000 }),
   testEmail: (to: string) => request<TestEmailResult>("/institute/email/test", { method: "POST", body: { to: to || null } }),
   uploadLogo: (file: File) => {
     const form = new FormData();
