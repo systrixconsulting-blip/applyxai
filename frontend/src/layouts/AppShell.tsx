@@ -161,30 +161,86 @@ function InstituteSidebarFooter({ supportEmail }: { supportEmail?: string }) {
   );
 }
 
-function Brand({ variant, whiteLabel }: { variant: Variant; whiteLabel?: InstituteWhiteLabel | null }) {
+function safeInstituteLogo(raw: string | undefined | null): string | null {
+  const value = (raw || "").trim();
+  if (!value) return null;
+  if (value.startsWith("/api/institute/logo/") || value.startsWith("/api/institute/banner/")) return value;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
+function InstituteSidebarBrand({
+  whiteLabel,
+  campusName,
+}: {
+  whiteLabel?: InstituteWhiteLabel | null;
+  campusName?: string;
+}) {
+  const logo = safeInstituteLogo(whiteLabel?.logo_url);
+  const [logoFailed, setLogoFailed] = useState(false);
+  useEffect(() => setLogoFailed(false), [logo]);
+  const showLogo = Boolean(logo) && !logoFailed;
+  const name =
+    (whiteLabel?.brand_name || "").trim()
+    || (campusName || "").trim()
+    || "Campus";
+  return (
+    <div className="flex min-w-0 flex-col">
+      <Link to="/institute" className="ax-inst-sidebar-brand-link min-w-0">
+        {showLogo ? (
+          <img
+            src={logo!}
+            alt={name}
+            className="ax-inst-sidebar-logo"
+            onError={() => setLogoFailed(true)}
+          />
+        ) : (
+          <span className="ax-inst-sidebar-name truncate">{name}</span>
+        )}
+      </Link>
+      {!showLogo ? <p className="ax-inst-sidebar-sub">Campus Placement Platform</p> : null}
+    </div>
+  );
+}
+
+function Brand({
+  variant,
+  whiteLabel,
+  campusName,
+}: {
+  variant: Variant;
+  whiteLabel?: InstituteWhiteLabel | null;
+  campusName?: string;
+}) {
   const branded = Boolean(whiteLabel?.enabled);
-  const institute = variant === "institute";
+  if (variant === "institute") {
+    return <InstituteSidebarBrand whiteLabel={whiteLabel} campusName={campusName} />;
+  }
+  const home =
+    variant === "admin" ? "/admin"
+    : variant === "internal" ? "/internal"
+    : variant === "partner" ? "/partner"
+    : "/app";
+
   return (
     <div className="flex min-w-0 flex-col">
       <div className="flex min-w-0 items-center gap-2">
         <Logo
-          to={
-            variant === "admin" ? "/admin"
-            : variant === "internal" ? "/internal"
-            : variant === "institute" ? "/institute"
-            : variant === "partner" ? "/partner"
-            : "/app"
-          }
+          to={home}
           brandName={branded ? whiteLabel?.brand_name : undefined}
           logoUrl={branded ? whiteLabel?.logo_url : undefined}
         />
-        {variant !== "app" && !institute && !(branded && whiteLabel?.hide_platform_name) && (
+        {variant !== "app" && !(branded && whiteLabel?.hide_platform_name) && (
           <span className="rounded bg-slate-900 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
             {variant === "admin" ? "Admin" : variant === "internal" ? "Internal" : "Partner"}
           </span>
         )}
       </div>
-      {institute ? <p className="ax-inst-sidebar-sub">Campus Placement Platform</p> : null}
     </div>
   );
 }
@@ -249,7 +305,7 @@ function StaffAppShell({ variant }: { variant: Exclude<Variant, "app"> }) {
           "flex min-h-16 shrink-0 items-center px-5 py-3",
           instituteShell ? "ax-inst-sidebar-brand" : "border-b border-slate-100 px-6",
         )}>
-          <Brand variant={variant} whiteLabel={campusBrand} />
+          <Brand variant={variant} whiteLabel={campusBrand} campusName={campusName} />
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain [-webkit-overflow-scrolling:touch]">
           <SidebarNav variant={variant} />
@@ -272,7 +328,7 @@ function StaffAppShell({ variant }: { variant: Exclude<Variant, "app"> }) {
               "flex min-h-16 shrink-0 items-center justify-between px-5 py-3",
               instituteShell ? "ax-inst-sidebar-brand" : "",
             )}>
-              <Brand variant={variant} whiteLabel={campusBrand} />
+              <Brand variant={variant} whiteLabel={campusBrand} campusName={campusName} />
               <button
                 type="button"
                 aria-label="Close menu"

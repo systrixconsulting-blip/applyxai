@@ -67,6 +67,7 @@ import { PaymentHistoryPage } from "./pages/app/PaymentHistory";
 import { LiveInterviewCoachOverlayPage } from "./pages/app/LiveInterviewCoachOverlay";
 import { LiveInterviewReportPage, LiveInterviewsPage } from "./pages/app/LiveInterviews";
 import { SupportPage } from "./pages/app/Support";
+import { CandidateMessagesPage } from "./pages/app/Messages";
 import { JobSetupPage } from "./pages/app/JobSetup";
 import { VaultPage } from "./pages/app/Vault";
 import { AdminSupportPage } from "./pages/admin/Support";
@@ -323,6 +324,7 @@ export function App() {
         <Route path="catalogue" element={<CandidateCataloguePage />} />
         <Route path="payment-history" element={<PaymentHistoryPage />} />
         <Route path="support" element={<SupportPage />} />
+        <Route path="messages" element={<CandidateMessagesPage />} />
         <Route path="live-interviews" element={<LiveInterviewsPage />} />
         <Route path="live-interviews/:id/report" element={<LiveInterviewReportPage />} />
         <Route path="settings" element={<SettingsPage />} />

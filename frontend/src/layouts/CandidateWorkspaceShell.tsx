@@ -1,7 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import {
   Briefcase, CalendarCheck, FileText, Gift, GraduationCap, Headphones, HelpCircle,
-  LayoutDashboard, ListChecks, LogOut, Menu, Mic, Search, Settings, Shield,
+  LayoutDashboard, ListChecks, LogOut, Menu, MessageCircle, Mic, Search, Settings, Shield,
   Sparkles, Wallet, X,
   type LucideIcon,
 } from "lucide-react";
@@ -26,6 +26,7 @@ const PRIMARY_NAV: { to: string; label: string; icon: LucideIcon; end?: boolean 
   { to: "/app/resumes", label: "Resume Studio", icon: FileText },
   { to: "/app/mock-interview", label: "Interview Prep", icon: Mic },
   { to: "/app/live-interviews", label: "Live Interviews", icon: Headphones },
+  { to: "/app/messages", label: "Messages", icon: MessageCircle },
 ];
 
 const FOOTER_NAV: { to: string; label: string; icon: LucideIcon }[] = [

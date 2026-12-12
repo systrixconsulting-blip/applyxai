@@ -1370,12 +1370,13 @@ export interface TaxInvoiceRecord {
 export interface SupportMessage {
   id: string;
   sender: "user" | "admin" | "agent" | "system" | "institute";
-  kind: "text" | "payment_link" | "token";
+  kind: "text" | "payment_link" | "token" | "attachment" | string;
   body: string;
   meta: {
     url?: string; token?: string; amount_cents?: number; token_status?: "unused" | "reserved" | "used";
     staff_user_id?: string; staff_name?: string;
     answer_request?: AnswerRequest;
+    filename?: string; mime?: string; path?: string;
   };
   created_at: string | null;
 }
