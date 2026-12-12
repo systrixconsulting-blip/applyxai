@@ -24,6 +24,8 @@ export interface User {
   institute_name?: string | null;
   /** Campus colour theme. Present for institute admins and students on a campus seat. */
   frontend_theme?: string | null;
+  /** Optional custom brand hex. Empty/null means use the named theme palette. */
+  frontend_accent?: string | null;
   /** Campus brand shown in place of ApplyXAI when white label is on. */
   white_label?: InstituteWhiteLabel | null;
   referral_code?: string | null;
@@ -34,6 +36,7 @@ export interface CampusLoginBrand {
   display_name: string;
   logo_url: string;
   theme: string;
+  theme_accent?: string;
   support_email?: string;
   hide_platform_name: boolean;
   institute_type?: string;
@@ -51,6 +54,10 @@ export interface CampusPublic {
   /** Public home page arrangement. One of classic, split, editorial, spotlight, studio. */
   layout?: string;
   logo_url: string;
+  /** Browser tab icon for this campus host. Empty means platform default. */
+  favicon_url?: string;
+  /** Optional custom brand hex (#rrggbb). Empty means use the named theme palette. */
+  theme_accent?: string;
   /** Browser / search title. Empty means use display_name. */
   seo_title?: string;
   /** Campus-written home page content. Empty strings mean "use the default". */
@@ -1773,10 +1780,12 @@ export interface InstituteSettings {
   custom_domain: string;
   custom_subdomain: string;
   frontend_theme: string;
+  frontend_accent: string;
   site_layout: string;
   white_label_enabled: boolean;
   brand_name: string;
   logo_url: string;
+  favicon_url: string;
   hide_platform_name: boolean;
   support_email: string;
   site_seo_title: string;
@@ -2200,6 +2209,28 @@ export interface InstituteReports {
   seats: SeatCounts;
   assignments_by_status: Record<string, number>;
   placement: InstitutePlacementReport;
+}
+
+/** Message submitted on a campus public contact page. */
+export interface InstituteContactRequest {
+  id: string;
+  institute_id: string;
+  name: string;
+  email: string;
+  phone: string;
+  subject: string;
+  message: string;
+  status: "new" | "read" | "archived" | string;
+  hostname: string;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface InstituteContactRequestSummary {
+  new: number;
+  read: number;
+  archived: number;
+  total: number;
 }
 
 /** Enquiry market view built from past campus student job searches/applications. */

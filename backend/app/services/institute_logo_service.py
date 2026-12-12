@@ -1,8 +1,9 @@
-"""Campus images for white label: the logo and the campus page banner.
+"""Campus images for white label: logo, favicon, and campus page banner.
 
 Files live under STORAGE_DIR and are served from public, same-origin URLs, because students, staff, the
 sign-in page and the campus home page all show them. The URL is stored in the institute's settings
-(``logo_url`` / ``site_banner_url``), so everything that already renders those settings keeps working.
+(``logo_url`` / ``favicon_url`` / ``site_banner_url``), so everything that already renders those
+settings keeps working.
 """
 
 from __future__ import annotations
@@ -18,12 +19,19 @@ from backend.app.core.config import get_settings
 from backend.app.core.errors import AppError
 from backend.app.models import Institute
 
-MIME_BY_EXT = {"png": "image/png", "jpg": "image/jpeg", "webp": "image/webp", "gif": "image/gif"}
+MIME_BY_EXT = {
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "webp": "image/webp",
+    "gif": "image/gif",
+    "ico": "image/x-icon",
+}
 
 # kind -> (storage folder, public path segment, max bytes, label for messages)
 KINDS: dict[str, tuple[str, str, int, str]] = {
     "logo": ("institute_logos", "logo", 2 * 1024 * 1024, "Logo"),
     "banner": ("institute_banners", "banner", 4 * 1024 * 1024, "Banner"),
+    "favicon": ("institute_favicons", "favicon", 512 * 1024, "Favicon"),
 }
 MAX_BYTES = KINDS["logo"][2]
 
@@ -46,6 +54,9 @@ def _sniff_ext(data: bytes) -> str | None:
         return "gif"
     if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return "webp"
+    # ICO / CUR — common for browser tab icons.
+    if len(data) >= 4 and data[0:2] == b"\x00\x00" and data[2:4] in (b"\x01\x00", b"\x02\x00"):
+        return "ico"
     return None
 
 
@@ -101,10 +112,12 @@ async def save_image(institute: Institute, upload: UploadFile, kind: str) -> str
     if not data:
         raise AppError(f"{kind.upper()}_FILE_INVALID", "That file is empty.", 422)
     if len(data) > limit:
-        raise AppError(f"{kind.upper()}_FILE_TOO_LARGE", f"{label} must be {limit // (1024 * 1024)} MB or smaller.", 413)
+        size_label = f"{limit // (1024 * 1024)} MB" if limit >= 1024 * 1024 else f"{limit // 1024} KB"
+        raise AppError(f"{kind.upper()}_FILE_TOO_LARGE", f"{label} must be {size_label} or smaller.", 413)
     ext = _sniff_ext(data)
     if ext is None:
-        raise AppError(f"{kind.upper()}_FILE_INVALID", f"{label} must be a PNG, JPG, WebP or GIF image.", 422)
+        formats = "PNG, JPG, WebP, GIF or ICO" if kind == "favicon" else "PNG, JPG, WebP or GIF"
+        raise AppError(f"{kind.upper()}_FILE_INVALID", f"{label} must be a {formats} image.", 422)
     _remove_files(institute.id, kind)  # a different extension from the previous upload must not linger
     folder = _root() / folder_name
     folder.mkdir(parents=True, exist_ok=True)

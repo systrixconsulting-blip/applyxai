@@ -4,6 +4,7 @@ import { Spinner } from "./components/ui";
 import { GuestOnly, RequireAdmin, RequireAuth, RequireInstitute, RequireInternalAgent, RequireOnboarded, RequirePartner } from "./auth/session";
 import { AppShell } from "./layouts/AppShell";
 import { DesktopPublicIndex, DesktopPublicLayout } from "./layouts/DesktopPublicLayout";
+import { CampusContactPage } from "./pages/campus/CampusContact";
 import { PublicChrome, PublicIndex } from "./pages/campus/CampusSite";
 import { isDesktopApp } from "./lib/desktop";
 import { AdminCompanyPage } from "./pages/admin/Company";
@@ -45,6 +46,7 @@ import {
   InstituteInterviewsPage,
   InstituteOffersPage,
 } from "./pages/institute/Pipeline";
+import { InstituteContactRequestsPage } from "./pages/institute/ContactRequests";
 import { InstituteMessagesPage } from "./pages/institute/Messages";
 import { InstituteStudentPage } from "./pages/institute/Student";
 import {
@@ -186,6 +188,7 @@ export function App() {
           <Route path="verify-email" element={<VerifyEmailPage />} />
           <Route path="forgot-password" element={<ForgotPasswordPage />} />
           <Route path="reset-password" element={<ResetPasswordPage />} />
+          <Route path="contact" element={<CampusContactPage />} />
           <Route path="privacy" element={<PrivacyPage />} />
           <Route path="terms" element={<TermsPage />} />
           <Route path="refund-policy" element={<RefundPage />} />
@@ -376,6 +379,7 @@ export function App() {
         <Route path="students" element={<InstituteStudentsPage />} />
         <Route path="students/:id" element={<InstituteStudentPage />} />
         <Route path="messages" element={<InstituteMessagesPage />} />
+        <Route path="contact-requests" element={<InstituteContactRequestsPage />} />
         <Route
           path="invitations"
           element={

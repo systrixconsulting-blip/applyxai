@@ -2,6 +2,7 @@ import { useEffect, type ReactNode } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { ButtonLink, Spinner } from "../../components/ui";
 import { instituteThemeStyle } from "../../lib/instituteThemes";
+// theme + optional custom accent drive CSS variables for the whole campus shell
 import { useCampusSite } from "../../lib/useCampusSite";
 import { PublicLayout } from "../../layouts/PublicLayout";
 import { LandingPage } from "../Landing";
@@ -30,8 +31,38 @@ function CampusFrame({ campus, children }: { campus: CampusPublic; children: Rea
     const title = (campus.seo_title || "").trim() || campus.display_name;
     document.title = title;
   }, [campus.seo_title, campus.display_name]);
+  useEffect(() => {
+    const href = (campus.favicon_url || "").trim();
+    if (!href) return;
+    const platform = Array.from(document.head.querySelectorAll<HTMLLinkElement>('link[rel="icon"]'));
+    platform.forEach((el) => {
+      el.setAttribute("data-rel", el.rel);
+      el.removeAttribute("rel");
+    });
+    const link = document.createElement("link");
+    link.rel = "icon";
+    link.setAttribute("data-campus-favicon", "1");
+    const lower = href.toLowerCase();
+    link.type = lower.includes(".ico") || lower.includes("image/x-icon")
+      ? "image/x-icon"
+      : "image/png";
+    link.href = href;
+    document.head.appendChild(link);
+    return () => {
+      link.remove();
+      platform.forEach((el) => {
+        const prev = el.getAttribute("data-rel");
+        if (prev) el.rel = prev;
+        el.removeAttribute("data-rel");
+      });
+    };
+  }, [campus.favicon_url]);
   return (
-    <div style={instituteThemeStyle(campus.theme)} className="min-h-screen bg-app-page text-slate-900">
+    <div
+      style={instituteThemeStyle(campus.theme, campus.theme_accent)}
+      className="campus-themed min-h-screen bg-app-page text-slate-900"
+      data-campus-theme={campus.theme || "ocean"}
+    >
       {showBar ? <CampusBar campus={campus} /> : null}
       {children}
     </div>

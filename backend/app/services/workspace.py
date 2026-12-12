@@ -98,6 +98,7 @@ def user_payload(db: Session, user: User) -> dict:
         if ws["workspace"] == "institute" and institute_uuid is not None:
             theme_institute = db.get(Institute, institute_uuid)
     base["frontend_theme"] = institute_service.frontend_theme_of(theme_institute)
+    base["frontend_accent"] = institute_service.frontend_accent_of(theme_institute) or None
     managed = bool(base.get("institute_managed"))
     base["white_label"] = institute_service.white_label_of(
         theme_institute, for_managed_student=managed and ws["workspace"] == "app",

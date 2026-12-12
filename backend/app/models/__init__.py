@@ -48,6 +48,7 @@ from backend.app.models.partner import Partner, PartnerAttribution, PartnerCampa
 from backend.app.models.institute import (
     Institute, InstituteAssignment, InstituteInvite, InstituteMember, InstituteSeat, InstituteStudentOrder,
 )
+from backend.app.models.institute_contact import InstituteContactRequest
 from backend.app.models.domain import (
     InstituteDomain, InstituteDomainCertificate, InstituteDomainChallenge, InstituteDomainEvent,
 )
@@ -138,6 +139,7 @@ __all__ = [
     "Notification", "AdminAction", "PlatformSettings",
     "Partner", "PartnerAttribution", "PartnerCampaign", "PartnerCommission", "PartnerPayout",
     "Institute", "InstituteAssignment", "InstituteInvite", "InstituteMember", "InstituteSeat", "InstituteStudentOrder",
+    "InstituteContactRequest",
     "InstituteDomain", "InstituteDomainCertificate", "InstituteDomainChallenge", "InstituteDomainEvent",
     "MockInterviewSession", "MockInterviewMessage", "MockInterviewFeedbackJob",
     "InstituteScrapeJob", "InstituteLead", "InstituteLeadProfile", "InstituteOutreachMessage",

@@ -147,7 +147,9 @@ export function CandidateWorkspaceShell() {
   const instituteName = whiteLabel?.brand_name?.trim() || user?.institute_name?.trim() || "Your Institute";
   const hidePlatform = Boolean(whiteLabel?.hide_platform_name);
   const name = user ? [user.first_name, user.last_name].filter(Boolean).join(" ") || user.email : "";
-  const themeStyle = user?.frontend_theme ? instituteThemeStyle(user.frontend_theme) : undefined;
+  const themeStyle = user?.frontend_theme
+    ? instituteThemeStyle(user.frontend_theme, user.frontend_accent)
+    : undefined;
 
   useEffect(() => {
     if (!(branded && instituteName)) return;

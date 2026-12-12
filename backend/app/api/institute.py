@@ -14,7 +14,14 @@ from backend.app.core.pagination import PageParams, page_params
 from backend.app.core.plans import PLAN_LIMITS
 from backend.app.models import AssignmentStatus, Plan, PlanKind, User
 from backend.app.core.security import create_institute_context_token
-from backend.app.schemas.institute import InstituteContextIn, InstituteProfileIn, InstituteSettingsIn, InviteIn, TestEmailIn
+from backend.app.schemas.institute import (
+    ContactRequestStatusIn,
+    InstituteContextIn,
+    InstituteProfileIn,
+    InstituteSettingsIn,
+    InviteIn,
+    TestEmailIn,
+)
 from backend.app.services import billing_service, institute_logo_service, institute_service
 from backend.app.services.tenant_context import select_membership
 from backend.app.services.email_service import (
@@ -339,6 +346,35 @@ def enquiry_market(q: str = "", ctx=Depends(require_institute_member), db: Sessi
     return ok(institute_service.enquiry_market_search(db, institute, q))
 
 
+@router.get("/contact-requests")
+def contact_requests(
+    status: str | None = Query(None),
+    params: PageParams = Depends(page_params),
+    ctx=Depends(require_institute_member),
+    db: Session = Depends(get_db),
+):
+    """Messages submitted on this campus public contact page."""
+    _user, institute, _member = ctx
+    return ok(institute_service.list_contact_requests(db, institute, params, status=status))
+
+
+@router.get("/contact-requests/summary")
+def contact_requests_summary(ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
+    _user, institute, _member = ctx
+    return ok(institute_service.contact_request_counts(db, institute))
+
+
+@router.patch("/contact-requests/{request_id}")
+def update_contact_request(
+    request_id: uuid.UUID,
+    body: ContactRequestStatusIn,
+    ctx=Depends(require_institute_member),
+    db: Session = Depends(get_db),
+):
+    _user, institute, _member = ctx
+    return ok(institute_service.update_contact_request_status(db, institute, request_id, body.status))
+
+
 @router.get("/students/{assignment_id}/mail-status")
 def student_mail_status(assignment_id: uuid.UUID, ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
     _user, institute, _member = ctx
@@ -445,6 +481,40 @@ def delete_banner(ctx=Depends(require_institute_member), db: Session = Depends(g
     institute_service.require_admin_member(member)
     institute_logo_service.delete_image(institute, "banner")
     institute_service.save_settings(db, institute, {"site_banner_url": ""}, actor=user)
+    db.commit()
+    return ok(institute_service.institute_out(db, institute))
+
+
+@router.get("/favicon/{institute_id}", include_in_schema=False)
+def get_favicon(institute_id: uuid.UUID):
+    """Public on purpose: browser tab icon for the campus site."""
+    path = institute_logo_service.image_path(institute_id, "favicon")
+    if path is None:
+        raise AppError("NOT_FOUND", "No favicon", 404)
+    return FileResponse(
+        path,
+        media_type=institute_logo_service.media_type_of(path),
+        headers={"Cache-Control": "public, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.post("/favicon")
+async def upload_favicon(file: UploadFile = File(...), ctx=Depends(require_institute_member),
+                         db: Session = Depends(get_db)):
+    user, institute, member = ctx
+    institute_service.require_admin_member(member)
+    url = await institute_logo_service.save_image(institute, file, "favicon")
+    institute_service.save_settings(db, institute, {"favicon_url": url}, actor=user)
+    db.commit()
+    return ok(institute_service.institute_out(db, institute))
+
+
+@router.delete("/favicon")
+def delete_favicon(ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
+    user, institute, member = ctx
+    institute_service.require_admin_member(member)
+    institute_logo_service.delete_image(institute, "favicon")
+    institute_service.save_settings(db, institute, {"favicon_url": ""}, actor=user)
     db.commit()
     return ok(institute_service.institute_out(db, institute))
 

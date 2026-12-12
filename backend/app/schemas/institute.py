@@ -66,10 +66,12 @@ class InstituteSettingsIn(BaseModel):
     custom_domain: str | None = Field(default=None, max_length=253)
     custom_subdomain: str | None = Field(default=None, max_length=253)
     frontend_theme: FrontendTheme | None = None
+    frontend_accent: str | None = Field(default=None, max_length=7)
     site_layout: SiteLayout | None = None
     white_label_enabled: bool | None = None
     brand_name: str | None = Field(default=None, max_length=80)
     logo_url: str | None = Field(default=None, max_length=512)
+    favicon_url: str | None = Field(default=None, max_length=512)
     hide_platform_name: bool | None = None
     support_email: str | None = Field(default=None, max_length=320)
     site_seo_title: str | None = Field(default=None, max_length=200)
@@ -148,3 +150,15 @@ class StatusIn(BaseModel):
 
 class PasswordIn(BaseModel):
     password: str = Field(min_length=10, max_length=128)
+
+
+class CampusContactIn(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    email: EmailStr
+    phone: str = Field(default="", max_length=40)
+    subject: str = Field(default="", max_length=160)
+    message: str = Field(min_length=10, max_length=4000)
+
+
+class ContactRequestStatusIn(BaseModel):
+    status: Literal["new", "read", "archived"]

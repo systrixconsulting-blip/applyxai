@@ -35,17 +35,37 @@ export type LoginScreenProps = {
   campusBrand?: CampusLoginBrand | null;
 };
 
+function shortBrandName(name: string): string {
+  const cleaned = name.replace(/\s*\|\s*.+$/, "").trim();
+  return cleaned || name.trim();
+}
+
 function BrandMark({
   name,
   logoUrl,
   fallback,
+  onLogoState,
 }: {
   name: string;
   logoUrl?: string;
   fallback: "institute" | "applyxai";
+  onLogoState?: (showing: boolean) => void;
 }) {
-  if (logoUrl) {
-    return <img src={logoUrl} alt="" className="ax-career-login__mark-img" />;
+  const [logoFailed, setLogoFailed] = useState(false);
+  const src = (logoUrl || "").trim();
+  const showLogo = Boolean(src) && !logoFailed;
+  useEffect(() => {
+    onLogoState?.(showLogo);
+  }, [showLogo, onLogoState]);
+  if (showLogo) {
+    return (
+      <img
+        src={src}
+        alt={name}
+        className="ax-career-login__mark-img"
+        onError={() => setLogoFailed(true)}
+      />
+    );
   }
   if (fallback === "applyxai") {
     return (
@@ -90,12 +110,13 @@ export function LoginScreen(props: LoginScreenProps) {
   } = props;
   const [showPassword, setShowPassword] = useState(false);
   const [remember, setRemember] = useState(false);
+  const [instituteLogoShowing, setInstituteLogoShowing] = useState(false);
   const canSubmit = twoFactorStep ? totpCode.trim().length >= 6 : Boolean(email.trim() && password);
   const campus = Boolean(campusBrand?.display_name);
   const instituteName = campusBrand?.display_name?.trim() || "Your Institute";
   const support = campusBrand?.support_email?.trim() || "";
   const hidePlatform = Boolean(campusBrand?.hide_platform_name);
-  const themeStyle = campus ? instituteThemeStyle(campusBrand?.theme) : undefined;
+  const themeStyle = campus ? instituteThemeStyle(campusBrand?.theme, campusBrand?.theme_accent) : undefined;
 
   useEffect(() => {
     try {
@@ -145,9 +166,20 @@ export function LoginScreen(props: LoginScreenProps) {
       <section className="ax-career-login__panel" aria-labelledby="ax-login-heading">
         <div className="ax-career-login__panel-inner">
           <div className="ax-career-login__brands">
-            <div className="ax-career-login__brand">
-              <BrandMark name={instituteName} logoUrl={campusBrand?.logo_url} fallback="institute" />
-              <span className="ax-career-login__brand-name">{campus ? instituteName : "Your Institute"}</span>
+            <div className={`ax-career-login__brand${instituteLogoShowing ? " ax-career-login__brand--logo" : ""}`}>
+              <BrandMark
+                name={instituteName}
+                logoUrl={campusBrand?.logo_url}
+                fallback="institute"
+                onLogoState={setInstituteLogoShowing}
+              />
+              {instituteLogoShowing ? (
+                <span className="sr-only">{instituteName}</span>
+              ) : (
+                <span className="ax-career-login__brand-name">
+                  {campus ? shortBrandName(instituteName) : "Your Institute"}
+                </span>
+              )}
             </div>
             {!hidePlatform ? (
               <>

@@ -4,7 +4,7 @@ import type {
   DomainChallenge, EdgeInstallCheck, EdgeWildcardPlan, InstituteDomain, InstituteDomainCertificateIssue,
   InstituteDomainCertificateReview, InstituteDomainDnsCheck, InstituteDomainType,
   InterviewType, MockInterviewCompleteResult, MockInterviewFeedback, MockInterviewFeedbackJob, MockInterviewJob, MockInterviewPresenterSettings, MockInterviewSessionDetail, MockInterviewSessionSummary, MockInterviewTurnResult,
-  CandidateDetails, Institute, InstituteAssignment, InstituteDashboard, InstituteEnquiryMarket, InstituteReports, InstituteSeat, InstituteStudentDetail, Partner, PartnerCampaign, PartnerCommission,
+  CandidateDetails, Institute, InstituteAssignment, InstituteContactRequest, InstituteContactRequestSummary, InstituteDashboard, InstituteEnquiryMarket, InstituteReports, InstituteSeat, InstituteStudentDetail, Partner, PartnerCampaign, PartnerCommission,
   PartnerDashboard, PartnerPayout, SeatCounts,
   CampusLoginBrand, CampusPublic, PlatformCms, PublicSite,
   AutomationOverview, AutomationRun, BillingOverview, CheckoutResult, DashboardStats, DesktopAgentInfo, JobWithApplication, LogLevel, PaymentRecord,
@@ -605,6 +605,17 @@ export const site = {
   campus: () => request<CampusPublic>("/site/campus"),
   campusEnquiryMarket: (q: string) =>
     request<import("../types").InstituteEnquiryMarket>("/site/campus/enquiry-market", { query: { q } }),
+  campusContact: (body: {
+    name: string;
+    email: string;
+    phone?: string;
+    subject?: string;
+    message: string;
+  }) =>
+    request<import("../types").InstituteContactRequest>("/site/campus/contact", {
+      method: "POST",
+      body,
+    }),
   campusLoginBrand: (email: string) =>
     request<{ brand: CampusLoginBrand | null }>("/site/campus-login-brand", {
       query: { email },
@@ -1322,6 +1333,15 @@ export const institute = {
   reports: () => request<InstituteReports>("/institute/reports"),
   enquiryMarket: (q: string) =>
     request<InstituteEnquiryMarket>("/institute/enquiry-market", { query: { q } }),
+  contactRequests: (query: Paged & { status?: string } = {}) =>
+    request<Page<InstituteContactRequest>>("/institute/contact-requests", { query }),
+  contactRequestSummary: () =>
+    request<InstituteContactRequestSummary>("/institute/contact-requests/summary"),
+  updateContactRequest: (id: string, status: "new" | "read" | "archived") =>
+    request<InstituteContactRequest>(`/institute/contact-requests/${id}`, {
+      method: "PATCH",
+      body: { status },
+    }),
   profile: () => request<Institute>("/institute/profile"),
   saveProfile: (body: Partial<Institute>) => request<Institute>("/institute/profile", { method: "PUT", body }),
   saveSettings: (body: Record<string, unknown>) => request<Institute>("/institute/settings", { method: "PUT", body }),
@@ -1374,6 +1394,12 @@ export const institute = {
     return request<Institute>("/institute/banner", { method: "POST", form });
   },
   deleteBanner: () => request<Institute>("/institute/banner", { method: "DELETE" }),
+  uploadFavicon: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<Institute>("/institute/favicon", { method: "POST", form });
+  },
+  deleteFavicon: () => request<Institute>("/institute/favicon", { method: "DELETE" }),
 };
 
 export const partner = {

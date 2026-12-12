@@ -161,12 +161,22 @@
 }
 
 .ax-career-login__mark-img {
-  width: 40px;
+  display: block;
+  width: auto;
   height: 40px;
-  border-radius: 12px;
-  object-fit: cover;
-  box-shadow: 0 8px 18px rgba(15, 39, 68, 0.1);
-  background: #fff;
+  max-width: 12rem;
+  max-height: 40px;
+  object-fit: contain;
+  object-position: left center;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.ax-career-login__brand--logo .ax-career-login__mark-img {
+  height: 44px;
+  max-height: 44px;
+  max-width: 14rem;
 }
 
 .ax-career-login__mark-crest {

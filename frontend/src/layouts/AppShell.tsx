@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import {
-  Bot, Briefcase, Building, Building2, CalendarCheck, ClipboardCheck, CreditCard, Database, FileText, Handshake, KeyRound, LayoutDashboard, LayoutGrid, Link2, ListChecks, LogOut, MessageCircle, MessageSquare,
+  Bot, Briefcase, Building, Building2, CalendarCheck, ClipboardCheck, CreditCard, Database, FileText, Handshake, Inbox, KeyRound, LayoutDashboard, LayoutGrid, Link2, ListChecks, LogOut, MessageCircle, MessageSquare,
   Megaphone, Menu, Package, Play, QrCode, Receipt, Search, Send, ServerCog, Settings, Share2, Shield,
   Trophy, UserRound, Users, Wallet, X,
   type LucideIcon,
@@ -54,6 +54,7 @@ const INSTITUTE_NAV = [
   { to: "/institute", label: "Dashboard", icon: LayoutDashboard, end: true, group: "Overview" },
   { to: "/institute/students", label: "Students", icon: Users, group: "Overview" },
   { to: "/institute/messages", label: "Messages", icon: MessageCircle, group: "Overview" },
+  { to: "/institute/contact-requests", label: "Contact requests", icon: Inbox, group: "Overview" },
   { to: "/institute/placements", label: "Placements", icon: Briefcase, group: "Overview" },
   { to: "/institute/reports", label: "Placement Report", icon: ListChecks, group: "Overview" },
   { to: "/institute/applications", label: "Applications", icon: Send, group: "Pipeline" },
@@ -229,7 +230,9 @@ function StaffAppShell({ variant }: { variant: Exclude<Variant, "app"> }) {
       : user?.institute_name?.trim()
   ) || "Campus";
   const themeId = user?.frontend_theme || "ocean";
-  const instituteTheme = instituteShell ? instituteThemeStyle(themeId) : undefined;
+  const instituteTheme = instituteShell
+    ? instituteThemeStyle(themeId, user?.frontend_accent)
+    : undefined;
   const switchLink = "hidden items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 sm:inline-flex";
 
   return (

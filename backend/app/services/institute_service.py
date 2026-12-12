@@ -24,6 +24,7 @@ from backend.app.models import (
     CompanyDirectoryProfile,
     DomainType,
     Institute,
+    InstituteContactRequest,
     InstituteDomain,
     InstituteAssignment,
     InstituteInvite,
@@ -71,10 +72,12 @@ DEFAULT_SETTINGS = {
     "custom_domain": "",
     "custom_subdomain": "",
     "frontend_theme": "ocean",
+    "frontend_accent": "",
     "site_layout": "classic",
     "white_label_enabled": False,
     "brand_name": "",
     "logo_url": "",
+    "favicon_url": "",
     "hide_platform_name": False,
     "support_email": "",
     # Campus home page, shown at the campus address.
@@ -1647,6 +1650,18 @@ def _normalize_logo_url(raw: object, institute_id: uuid.UUID | None = None) -> s
     return text
 
 
+def _normalize_favicon_url(raw: object, institute_id: uuid.UUID) -> str:
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    if institute_logo_service.is_own_upload_url(institute_id, text, "favicon"):
+        return text
+    parsed = urlparse(text)
+    if len(text) > 512 or parsed.scheme != "https" or not parsed.netloc or any(ch.isspace() for ch in text):
+        raise AppError("FAVICON_URL_INVALID", "Favicon URL must be an https address.", 422)
+    return text
+
+
 def _normalize_site_text(raw: object, limit: int) -> str:
     return " ".join(str(raw or "").split())[:limit]
 
@@ -1850,6 +1865,29 @@ def frontend_theme_of(institute: Institute | None) -> str | None:
     return theme if theme in FRONTEND_THEMES else "ocean"
 
 
+_ACCENT_HEX = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
+
+
+def _normalize_frontend_accent(raw: object) -> str:
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    if not _ACCENT_HEX.match(text):
+        raise AppError("ACCENT_INVALID", "Custom colour must be a hex value like #2563eb.", 422)
+    if len(text) == 4:
+        text = f"#{text[1]*2}{text[2]*2}{text[3]*2}"
+    return text.lower()
+
+
+def frontend_accent_of(institute: Institute | None) -> str:
+    if institute is None:
+        return ""
+    try:
+        return _normalize_frontend_accent((institute.settings or {}).get("frontend_accent") or "")
+    except AppError:
+        return ""
+
+
 def _normalize_custom_domain(raw: object) -> str:
     text = str(raw or "").strip()
     if not text:
@@ -1925,6 +1963,8 @@ def save_settings(db: Session, institute: Institute, body: dict, actor: User | N
         if theme not in FRONTEND_THEMES:
             raise AppError("THEME_UNKNOWN", "Choose one of the campus themes.", 422)
         current["frontend_theme"] = theme
+    if "frontend_accent" in body:
+        current["frontend_accent"] = _normalize_frontend_accent(body.get("frontend_accent"))
     if "site_layout" in body and body["site_layout"]:
         layout = str(body["site_layout"])
         if layout not in SITE_LAYOUTS:
@@ -1944,7 +1984,14 @@ def save_settings(db: Session, institute: Institute, body: dict, actor: User | N
         if previous_logo and previous_logo != current["logo_url"] \
                 and institute_logo_service.is_own_upload_url(institute.id, previous_logo) \
                 and not institute_logo_service.is_own_upload_url(institute.id, current["logo_url"]):
-            institute_logo_service.delete_logo(institute)  # the uploaded file is no longer used
+            institute_logo_service.delete_logo(institute)
+    if "favicon_url" in body:
+        previous_favicon = str(current.get("favicon_url") or "")
+        current["favicon_url"] = _normalize_favicon_url(body.get("favicon_url"), institute.id)
+        if previous_favicon and previous_favicon != current["favicon_url"] \
+                and institute_logo_service.is_own_upload_url(institute.id, previous_favicon, "favicon") \
+                and not institute_logo_service.is_own_upload_url(institute.id, current["favicon_url"], "favicon"):
+            institute_logo_service.delete_image(institute, "favicon")  # the uploaded file is no longer used
     if "site_seo_title" in body:
         current["site_seo_title"] = _normalize_site_text(body.get("site_seo_title"), SITE_SEO_TITLE_MAX)
     if "site_headline" in body:
@@ -2459,6 +2506,7 @@ def campus_login_brand(institute: Institute | None) -> dict | None:
         "display_name": name,
         "logo_url": logo,
         "theme": frontend_theme_of(institute) or "ocean",
+        "theme_accent": frontend_accent_of(institute),
         "support_email": str(brand.get("support_email") or "").strip(),
         "hide_platform_name": True,
         "institute_type": institute.institute_type or "",
@@ -2530,6 +2578,9 @@ def public_campus(db: Session, raw_host: str) -> dict:
     login = campus_login_brand(institute) or {}
     logo = _safe_public_logo(brand.get("logo_url")) or str(login.get("logo_url") or "")
     stored = {**DEFAULT_SETTINGS, **(institute.settings or {})}
+    favicon = str(stored.get("favicon_url") or "").strip()
+    if not (favicon.startswith("/api/institute/favicon/") or favicon.startswith("https://")):
+        favicon = ""
     banner = str(stored.get("site_banner_url") or "").strip()
     if not (banner.startswith("/api/institute/banner/") or banner.startswith("https://")):
         banner = ""
@@ -2584,8 +2635,10 @@ def public_campus(db: Session, raw_host: str) -> dict:
         "status": institute.status.value,
         "hostname": resolution.hostname or "",
         "theme": frontend_theme_of(institute) or "ocean",
+        "theme_accent": frontend_accent_of(institute),
         "layout": site_layout_of(institute),
         "logo_url": logo,
+        "favicon_url": favicon,
         "support_email": str(brand.get("support_email") or login.get("support_email") or "").strip(),
         "phone": (institute.phone or "").strip(),
         "hide_platform_name": True if login else bool(brand.get("hide_platform_name")),
@@ -2695,3 +2748,129 @@ def get_invoice(db: Session, institute: Institute, invoice_id: uuid.UUID):
     if row is None:
         raise AppError("NOT_FOUND", "Invoice not found.", 404)
     return row
+
+
+_CONTACT_STATUSES = ("new", "read", "archived")
+_PHONE_RE = re.compile(r"^[\d\s+\-().]{7,40}$")
+
+
+def contact_request_out(row: InstituteContactRequest) -> dict:
+    return {
+        "id": str(row.id),
+        "institute_id": str(row.institute_id),
+        "name": row.name,
+        "email": row.email,
+        "phone": row.phone,
+        "subject": row.subject,
+        "message": row.message,
+        "status": row.status,
+        "hostname": row.hostname,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+def create_public_contact_request(
+    db: Session,
+    institute: Institute,
+    *,
+    name: str,
+    email: str,
+    phone: str = "",
+    subject: str = "",
+    message: str = "",
+    hostname: str = "",
+    source_ip: str = "",
+) -> dict:
+    """Store a public campus contact form submission for this institute only."""
+    if institute.status == InstituteStatus.CLOSED:
+        raise AppError("NOT_FOUND", "This campus is not accepting messages.", 404)
+    from backend.app.services.auth_service import normalize_email
+
+    clean_name = " ".join(str(name or "").split()).strip()
+    if len(clean_name) < 2:
+        raise AppError("VALIDATION", "Enter your name.", 422)
+    clean_email = normalize_email(str(email or ""))
+    if not clean_email or SUPPORT_EMAIL_RE.match(clean_email) is None:
+        raise AppError("VALIDATION", "Enter a valid email address.", 422)
+    clean_phone = str(phone or "").strip()
+    if clean_phone and _PHONE_RE.match(clean_phone) is None:
+        raise AppError("VALIDATION", "Enter a valid phone number, or leave it blank.", 422)
+    clean_subject = " ".join(str(subject or "").split()).strip()
+    clean_message = str(message or "").strip()
+    if len(clean_message) < 10:
+        raise AppError("VALIDATION", "Write a short message (at least 10 characters).", 422)
+    if len(clean_message) > 4000:
+        raise AppError("VALIDATION", "Keep the message under 4000 characters.", 422)
+
+    row = InstituteContactRequest(
+        institute_id=institute.id,
+        name=clean_name[:120],
+        email=clean_email[:320],
+        phone=clean_phone[:40],
+        subject=(clean_subject or "Campus enquiry")[:160],
+        message=clean_message[:4000],
+        status="new",
+        hostname=str(hostname or "")[:253],
+        source_ip=str(source_ip or "")[:64],
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return contact_request_out(row)
+
+
+def list_contact_requests(
+    db: Session,
+    institute: Institute,
+    params: PageParams,
+    *,
+    status: str | None = None,
+) -> dict:
+    stmt = (
+        select(InstituteContactRequest)
+        .where(InstituteContactRequest.institute_id == institute.id)
+        .order_by(InstituteContactRequest.created_at.desc(), InstituteContactRequest.id.desc())
+    )
+    if status:
+        if status not in _CONTACT_STATUSES:
+            raise AppError("VALIDATION", "Unknown status filter.", 422)
+        stmt = stmt.where(InstituteContactRequest.status == status)
+    rows, total = paginate(db, stmt, params)
+    return page_response([contact_request_out(row) for row in rows], total, params)
+
+
+def update_contact_request_status(
+    db: Session,
+    institute: Institute,
+    request_id: uuid.UUID,
+    status: str,
+) -> dict:
+    if status not in _CONTACT_STATUSES:
+        raise AppError("VALIDATION", "Status must be new, read, or archived.", 422)
+    row = db.scalar(
+        select(InstituteContactRequest).where(
+            InstituteContactRequest.id == request_id,
+            InstituteContactRequest.institute_id == institute.id,
+        )
+    )
+    if row is None:
+        raise AppError("NOT_FOUND", "Contact request not found.", 404)
+    row.status = status
+    db.commit()
+    db.refresh(row)
+    return contact_request_out(row)
+
+
+def contact_request_counts(db: Session, institute: Institute) -> dict:
+    rows = db.execute(
+        select(InstituteContactRequest.status, func.count())
+        .where(InstituteContactRequest.institute_id == institute.id)
+        .group_by(InstituteContactRequest.status)
+    ).all()
+    counts = {status: 0 for status in _CONTACT_STATUSES}
+    for status, count in rows:
+        if status in counts:
+            counts[status] = int(count)
+    counts["total"] = sum(counts.values())
+    return counts

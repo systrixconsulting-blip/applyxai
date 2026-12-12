@@ -29,7 +29,13 @@ import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { ME_KEY, useSession } from "../../auth/session";
 import { Logo } from "../../components/Logo";
 import { campusPageCopy, sitePageFields } from "../../lib/campusPage";
-import { INSTITUTE_THEMES, instituteTheme, instituteThemeStyle } from "../../lib/instituteThemes";
+import {
+  INSTITUTE_THEMES,
+  instituteTheme,
+  instituteThemeStyle,
+  normalizeAccentHex,
+  themeAccentOrSwatch,
+} from "../../lib/instituteThemes";
 import { SITE_LAYOUTS, siteLayout } from "../../lib/siteLayouts";
 import { Select, TextArea, TextInput, Toggle } from "../../components/form";
 import { DailyChart } from "../../components/BarChart";
@@ -375,10 +381,12 @@ function settingsOf(row: Institute): InstituteSettings {
     custom_domain: String(s.custom_domain || ""),
     custom_subdomain: String(s.custom_subdomain || ""),
     frontend_theme: instituteTheme(typeof s.frontend_theme === "string" ? s.frontend_theme : undefined).id,
+    frontend_accent: normalizeAccentHex(typeof s.frontend_accent === "string" ? s.frontend_accent : ""),
     site_layout: siteLayout(typeof s.site_layout === "string" ? s.site_layout : undefined).id,
     white_label_enabled: Boolean(s.white_label_enabled),
     brand_name: String(s.brand_name || ""),
     logo_url: String(s.logo_url || ""),
+    favicon_url: String(s.favicon_url || ""),
     hide_platform_name: Boolean(s.hide_platform_name),
     support_email: String(s.support_email || ""),
     site_seo_title: String(s.site_seo_title || ""),
@@ -2109,7 +2117,7 @@ function HomePageSettings({
   removeBannerPending: boolean;
   onUploadBanner: (file: File) => void;
   onRemoveBanner: () => void;
-  onThemeChange: (themeId: string) => void;
+  onThemeChange: (themeId: string, accent?: string) => void;
 }) {
   const [part, setPart] = useState<"look" | "hero" | "programs" | "advantage" | "placements" | "reviews" | "join" | "contact" | "footer">("hero");
   const set = (key: keyof InstituteSettings) => (value: string) => setForm((current) => ({ ...current, [key]: value }));
@@ -2200,17 +2208,19 @@ function HomePageSettings({
           </fieldset>
           <fieldset>
             <legend className="text-sm font-semibold text-slate-900" id="site-colour-label">Site colour</legend>
-            <p className="mb-3 mt-1 text-xs text-slate-500">Used on this public site and in the signed-in campus portal.</p>
+            <p className="mb-3 mt-1 text-xs text-slate-500">
+              Used on the public campus site and in the signed-in portal. Pick a palette, then optionally fine-tune with a custom colour.
+            </p>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="radiogroup" aria-labelledby="site-colour-label">
               {INSTITUTE_THEMES.map((theme) => {
-                const selected = form.frontend_theme === theme.id;
+                const selected = form.frontend_theme === theme.id && !form.frontend_accent;
                 return (
                   <button
                     key={theme.id}
                     type="button"
                     role="radio"
                     aria-checked={selected}
-                    onClick={() => onThemeChange(theme.id)}
+                    onClick={() => onThemeChange(theme.id, "")}
                     className={selected ? "overflow-hidden rounded-xl bg-white text-left ring-2 ring-brand-600" : "overflow-hidden rounded-xl bg-white text-left ring-1 ring-slate-200 hover:ring-slate-300"}
                   >
                     <span className="block h-8" style={{ backgroundColor: theme.swatch }} aria-hidden />
@@ -2218,6 +2228,54 @@ function HomePageSettings({
                   </button>
                 );
               })}
+            </div>
+            <div className="mt-4 rounded-xl bg-white p-3 ring-1 ring-slate-200/80">
+              <label className="flex flex-wrap items-center gap-3 text-sm font-medium text-slate-900" htmlFor="campus-accent-picker">
+                <span>Custom colour</span>
+                <input
+                  id="campus-accent-picker"
+                  type="color"
+                  value={themeAccentOrSwatch(form.frontend_theme, form.frontend_accent)}
+                  onChange={(e) => onThemeChange(form.frontend_theme, e.target.value)}
+                  className="h-10 w-14 cursor-pointer rounded-lg border border-slate-200 bg-white p-1"
+                />
+                <input
+                  type="text"
+                  value={form.frontend_accent || themeAccentOrSwatch(form.frontend_theme, form.frontend_accent)}
+                  onChange={(e) => {
+                    const next = normalizeAccentHex(e.target.value);
+                    if (next || e.target.value.trim() === "") onThemeChange(form.frontend_theme, next);
+                  }}
+                  maxLength={7}
+                  spellCheck={false}
+                  className="w-28 rounded-lg border border-slate-200 px-2.5 py-2 font-mono text-sm text-slate-800"
+                  placeholder="#2563eb"
+                  aria-label="Custom colour hex"
+                />
+                {form.frontend_accent ? (
+                  <button
+                    type="button"
+                    className="text-xs font-medium text-brand-700 hover:underline"
+                    onClick={() => onThemeChange(form.frontend_theme, "")}
+                  >
+                    Use palette only
+                  </button>
+                ) : null}
+              </label>
+              <p className="mt-2 text-xs text-slate-500">
+                Custom colour overrides the palette accents on the public site. Save the home page to publish.
+              </p>
+              <div
+                className="mt-3 flex h-10 overflow-hidden rounded-lg ring-1 ring-slate-200"
+                style={instituteThemeStyle(form.frontend_theme, form.frontend_accent)}
+                aria-hidden
+              >
+                <span className="flex-1 bg-brand-50" />
+                <span className="flex-1 bg-brand-200" />
+                <span className="flex-1 bg-brand-500" />
+                <span className="flex-1 bg-brand-600" />
+                <span className="flex-1 bg-brand-700" />
+              </div>
             </div>
           </fieldset>
           <fieldset>
@@ -2431,8 +2489,8 @@ function emptyInstituteSettings(): InstituteSettings {
   return {
     timezone: "Asia/Kolkata", notify_invites: true, notify_acceptances: true, notify_low_seats: true,
     low_seat_threshold: 3, invite_expiry_days: 7, invite_note: "",
-    custom_domain: "", custom_subdomain: "", frontend_theme: "ocean", site_layout: "classic",
-    white_label_enabled: false, brand_name: "", logo_url: "", hide_platform_name: false, support_email: "",
+    custom_domain: "", custom_subdomain: "", frontend_theme: "ocean", frontend_accent: "", site_layout: "classic",
+    white_label_enabled: false, brand_name: "", logo_url: "", favicon_url: "", hide_platform_name: false, support_email: "",
     site_seo_title: "", site_headline: "", site_tagline: "", site_banner_url: "", site_cta_label: "", site_cta_url: "",
     ...sitePageFields(null),
     smtp_enabled: false, smtp_host: "", smtp_port: 587, smtp_username: "", smtp_from_address: "",
@@ -2456,10 +2514,11 @@ export function InstituteSettingsPage() {
   useEffect(() => { if (data) setForm(settingsOf(data)); }, [data]);
   const savedSnapshot = useMemo(() => (data ? settingsOf(data) : null), [data]);
   const dirty = savedSnapshot ? settingsDirty(form, savedSnapshot) : false;
-  const applyFrontendTheme = (themeId: string) => {
-    setForm((f) => ({ ...f, frontend_theme: themeId }));
+  const applyFrontendTheme = (themeId: string, accent = "") => {
+    const nextAccent = normalizeAccentHex(accent);
+    setForm((f) => ({ ...f, frontend_theme: themeId, frontend_accent: nextAccent }));
     client.setQueryData(ME_KEY, (current: User | null | undefined) => (
-      current ? { ...current, frontend_theme: themeId } : current
+      current ? { ...current, frontend_theme: themeId, frontend_accent: nextAccent || null } : current
     ));
   };
   const save = useMutation({
@@ -2471,6 +2530,7 @@ export function InstituteSettingsPage() {
         current ? {
           ...current,
           frontend_theme: saved.frontend_theme,
+          frontend_accent: saved.frontend_accent || null,
           white_label: {
             enabled: saved.white_label_enabled,
             brand_name: saved.brand_name.trim() || updated.name,
@@ -2485,12 +2545,16 @@ export function InstituteSettingsPage() {
     onError: (e) => toast.error(errorMessage(e)),
   });
   const logoInput = useRef<HTMLInputElement>(null);
+  const faviconInput = useRef<HTMLInputElement>(null);
   const applyLogo = (updated: Institute) => {
     const logo = settingsOf(updated).logo_url;
     setForm((f) => ({ ...f, logo_url: logo }));
     client.setQueryData(ME_KEY, (current: User | null | undefined) => (
       current?.white_label ? { ...current, white_label: { ...current.white_label, logo_url: logo } } : current
     ));
+  };
+  const applyFavicon = (updated: Institute) => {
+    setForm((f) => ({ ...f, favicon_url: settingsOf(updated).favicon_url }));
   };
   const uploadLogo = useMutation({
     mutationFn: (file: File) => institute.uploadLogo(file),
@@ -2500,6 +2564,16 @@ export function InstituteSettingsPage() {
   const removeLogo = useMutation({
     mutationFn: () => institute.deleteLogo(),
     onSuccess: (updated) => { applyLogo(updated); toast.success("Logo removed."); },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  const uploadFavicon = useMutation({
+    mutationFn: (file: File) => institute.uploadFavicon(file),
+    onSuccess: (updated) => { applyFavicon(updated); toast.success("Favicon uploaded."); },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  const removeFavicon = useMutation({
+    mutationFn: () => institute.deleteFavicon(),
+    onSuccess: (updated) => { applyFavicon(updated); toast.success("Favicon removed."); },
     onError: (e) => toast.error(errorMessage(e)),
   });
   const [testTo, setTestTo] = useState("");
@@ -2710,18 +2784,18 @@ export function InstituteSettingsPage() {
 
                   <Card title="Campus theme">
                     <p className="mb-3 text-sm text-slate-600">
-                      Applied to this campus portal and to students who hold a seat here.
+                      Applied to this campus portal, the public site, and students who hold a seat here.
                     </p>
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Frontend theme">
                       {INSTITUTE_THEMES.map((theme) => {
-                        const selected = form.frontend_theme === theme.id;
+                        const selected = form.frontend_theme === theme.id && !form.frontend_accent;
                         return (
                           <button
                             key={theme.id}
                             type="button"
                             role="radio"
                             aria-checked={selected}
-                            onClick={() => applyFrontendTheme(theme.id)}
+                            onClick={() => applyFrontendTheme(theme.id, "")}
                             className={
                               selected
                                 ? "overflow-hidden rounded-xl bg-white text-left ring-2 ring-brand-600"
@@ -2733,6 +2807,28 @@ export function InstituteSettingsPage() {
                           </button>
                         );
                       })}
+                    </div>
+                    <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200/80">
+                      <label className="text-sm font-medium text-slate-900" htmlFor="campus-brand-accent-picker">Custom colour</label>
+                      <input
+                        id="campus-brand-accent-picker"
+                        type="color"
+                        value={themeAccentOrSwatch(form.frontend_theme, form.frontend_accent)}
+                        onChange={(e) => applyFrontendTheme(form.frontend_theme, e.target.value)}
+                        className="h-10 w-14 cursor-pointer rounded-lg border border-slate-200 bg-white p-1"
+                      />
+                      <span className="font-mono text-sm text-slate-600">
+                        {themeAccentOrSwatch(form.frontend_theme, form.frontend_accent)}
+                      </span>
+                      {form.frontend_accent ? (
+                        <button
+                          type="button"
+                          className="text-xs font-medium text-brand-700 hover:underline"
+                          onClick={() => applyFrontendTheme(form.frontend_theme, "")}
+                        >
+                          Use palette only
+                        </button>
+                      ) : null}
                     </div>
                   </Card>
 
@@ -2885,6 +2981,58 @@ export function InstituteSettingsPage() {
                             />
                           </div>
                         </div>
+                        <div className="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200/80">
+                          <p className="text-sm font-medium text-slate-900">Favicon</p>
+                          <p className="mt-1 text-xs text-slate-500">
+                            Browser tab icon for your campus site. Square PNG or ICO works best (32×32 or 48×48).
+                          </p>
+                          <div className="mt-3 flex flex-wrap items-center gap-4">
+                            <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white ring-1 ring-slate-200">
+                              {form.favicon_url ? (
+                                <img src={form.favicon_url} alt="Campus favicon" className="max-h-full max-w-full object-contain" />
+                              ) : (
+                                <Building2 className="h-5 w-5 text-slate-400" aria-hidden />
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <input
+                                ref={faviconInput}
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp,image/gif,image/x-icon,image/vnd.microsoft.icon,.ico"
+                                className="sr-only"
+                                aria-label="Choose favicon file"
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0];
+                                  if (file) uploadFavicon.mutate(file);
+                                  e.target.value = "";
+                                }}
+                              />
+                              <Button type="button" variant="secondary" size="sm" loading={uploadFavicon.isPending}
+                                      onClick={() => faviconInput.current?.click()}>
+                                <Upload className="h-4 w-4" aria-hidden /> {form.favicon_url ? "Replace favicon" : "Upload favicon"}
+                              </Button>
+                              {form.favicon_url && (
+                                <Button type="button" variant="ghost" size="sm" loading={removeFavicon.isPending}
+                                        onClick={() => removeFavicon.mutate()}>
+                                  <Trash2 className="h-4 w-4" aria-hidden /> Remove
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                          <p className="mt-2 text-xs text-slate-500">
+                            PNG, JPG, WebP, GIF or ICO, up to 512 KB. Uploading saves the favicon right away.
+                          </p>
+                          <div className="mt-3">
+                            <TextInput
+                              label="Or use a favicon URL"
+                              value={form.favicon_url.startsWith("/api/institute/favicon/") ? "" : form.favicon_url}
+                              onChange={(favicon_url) => setForm((f) => ({ ...f, favicon_url }))}
+                              maxLength={512}
+                              placeholder="https://cdn.college.edu.in/favicon.png"
+                              hint="https address only. Save the settings to apply a typed address."
+                            />
+                          </div>
+                        </div>
                         <TextInput
                           label="Support email"
                           type="email"
@@ -2905,7 +3053,7 @@ export function InstituteSettingsPage() {
                       </div>
                       <div>
                         <p className="mb-2 text-sm font-medium text-slate-700">Preview</p>
-                        <div className="overflow-hidden rounded-xl ring-1 ring-slate-200" style={instituteThemeStyle(form.frontend_theme)}>
+                        <div className="overflow-hidden rounded-xl ring-1 ring-slate-200" style={instituteThemeStyle(form.frontend_theme, form.frontend_accent)}>
                           <div className="bg-brand-700 px-4 py-3 text-sm font-medium text-white">
                             {form.white_label_enabled ? (form.brand_name.trim() || data.name) : "ApplyXAI"}
                           </div>
@@ -3069,10 +3217,11 @@ export function InstituteHomePageEditorPage() {
   useEffect(() => { if (data) setForm(settingsOf(data)); }, [data]);
   const savedSnapshot = useMemo(() => (data ? settingsOf(data) : null), [data]);
   const dirty = savedSnapshot ? settingsDirty(form, savedSnapshot) : false;
-  const applyFrontendTheme = (themeId: string) => {
-    setForm((f) => ({ ...f, frontend_theme: themeId }));
+  const applyFrontendTheme = (themeId: string, accent = "") => {
+    const nextAccent = normalizeAccentHex(accent);
+    setForm((f) => ({ ...f, frontend_theme: themeId, frontend_accent: nextAccent }));
     client.setQueryData(ME_KEY, (current: User | null | undefined) => (
-      current ? { ...current, frontend_theme: themeId } : current
+      current ? { ...current, frontend_theme: themeId, frontend_accent: nextAccent || null } : current
     ));
   };
   const save = useMutation({
@@ -3084,6 +3233,7 @@ export function InstituteHomePageEditorPage() {
         current ? {
           ...current,
           frontend_theme: saved.frontend_theme,
+          frontend_accent: saved.frontend_accent || null,
           white_label: {
             enabled: saved.white_label_enabled,
             brand_name: saved.brand_name.trim() || updated.name,

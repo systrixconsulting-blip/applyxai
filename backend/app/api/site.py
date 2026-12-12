@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from backend.app.core.database import get_db
 from backend.app.core.errors import ok
 from backend.app.core.rate_limit import RateLimiter, get_rate_limiter
+from backend.app.schemas.institute import CampusContactIn
 from backend.app.services import platform_settings_service as ps
 from backend.app.core.config import settings
 from backend.app.services import site_seo_service
@@ -41,6 +42,34 @@ def campus_enquiry_market(
     limiter.hit("40/hour", "campus-enquiry", client)
     institute, _resolution = institute_service.institute_for_public_host(db, request.url.hostname or "")
     return ok(institute_service.enquiry_market_search(db, institute, q))
+
+
+@router.post("/campus/contact", summary="Submit a contact request on this campus public site")
+def campus_contact(
+    request: Request,
+    body: CampusContactIn,
+    db: Session = Depends(get_db),
+    limiter: RateLimiter = Depends(get_rate_limiter),
+):
+    """Each campus hostname stores messages for that institute only."""
+    from backend.app.services import institute_service
+
+    client = (request.client.host if request.client else "") or "anon"
+    limiter.hit("20/hour", "campus-contact", client)
+    institute, resolution = institute_service.institute_for_public_host(db, request.url.hostname or "")
+    return ok(
+        institute_service.create_public_contact_request(
+            db,
+            institute,
+            name=body.name,
+            email=str(body.email),
+            phone=body.phone,
+            subject=body.subject,
+            message=body.message,
+            hostname=resolution.hostname or (request.url.hostname or ""),
+            source_ip=client,
+        )
+    )
 
 
 @router.get("/campus-login-brand", summary="Training-center login brand for a campus candidate email")

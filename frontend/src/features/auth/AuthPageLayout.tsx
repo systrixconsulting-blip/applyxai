@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { cx } from "../../components/ui";
 import { publicWebsiteUrl } from "../../lib/config";
@@ -37,8 +37,17 @@ export function AuthRegisterTabs({ active }: { active: AuthRegisterTab }) {
 
 function CampusBrandMark({ brand }: { brand: CampusLoginBrand }) {
   const name = brand.display_name.trim() || "Campus";
-  if (brand.logo_url) {
-    return <img src={brand.logo_url} alt="" className="ax-login__campus-logo" />;
+  const [logoFailed, setLogoFailed] = useState(false);
+  const src = (brand.logo_url || "").trim();
+  if (src && !logoFailed) {
+    return (
+      <img
+        src={src}
+        alt={name}
+        className="ax-login__campus-logo"
+        onError={() => setLogoFailed(true)}
+      />
+    );
   }
   const monogram = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "C";
   return (
@@ -92,7 +101,7 @@ export function AuthPageLayout({
 }: AuthPageLayoutProps) {
   const campus = Boolean(campusBrand?.display_name);
   const effectiveTone: AuthPageTone = campus ? "campus" : tone;
-  const themeStyle = campus ? instituteThemeStyle(campusBrand?.theme) : undefined;
+  const themeStyle = campus ? instituteThemeStyle(campusBrand?.theme, campusBrand?.theme_accent) : undefined;
 
   return (
     <div

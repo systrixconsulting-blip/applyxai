@@ -830,12 +830,16 @@
 }
 
 .ax-login__campus-logo {
-  width: 56px;
-  height: 56px;
-  border-radius: 16px;
-  object-fit: cover;
-  box-shadow: 0 10px 24px rgba(15, 39, 68, 0.12);
-  background: #fff;
+  display: block;
+  width: auto;
+  height: 48px;
+  max-width: 14rem;
+  max-height: 48px;
+  object-fit: contain;
+  object-position: left center;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .ax-login__campus-monogram {
@@ -861,7 +865,13 @@
   text-align: center;
 }
 
-.ax-login__campus-card-brand .ax-login__campus-logo,
+.ax-login__campus-card-brand .ax-login__campus-logo {
+  height: 44px;
+  max-height: 44px;
+  max-width: 12rem;
+  margin-inline: auto;
+}
+
 .ax-login__campus-card-brand .ax-login__campus-monogram {
   width: 48px;
   height: 48px;
@@ -896,7 +906,12 @@
   text-decoration: underline;
 }
 
-.ax-login--campus .ax-login__trust .ax-login__campus-logo,
+.ax-login--campus .ax-login__trust .ax-login__campus-logo {
+  height: 28px;
+  max-height: 28px;
+  max-width: 8rem;
+}
+
 .ax-login--campus .ax-login__trust .ax-login__campus-monogram {
   width: 32px;
   height: 32px;

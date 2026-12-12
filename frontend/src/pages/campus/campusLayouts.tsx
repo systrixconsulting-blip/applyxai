@@ -111,7 +111,7 @@ export function CampusMark({ campus, light = false }: { campus: CampusPublic; li
   );
 }
 
-function CampusBrandLink({ campus, light = false }: { campus: CampusPublic; light?: boolean }) {
+export function CampusBrandLink({ campus, light = false }: { campus: CampusPublic; light?: boolean }) {
   const hasLogo = Boolean(campus.logo_url?.trim());
   return (
     <Link
@@ -148,7 +148,7 @@ export function CampusBar({ campus, nav = false }: { campus: CampusPublic; nav?:
             <a href="#programs" className="hover:text-slate-900">Programs</a>
             <a href="#placements" className="hover:text-slate-900">Placements</a>
             <a href="#join" className="hover:text-slate-900">Join</a>
-            <a href="#contact" className="hover:text-slate-900">Contact</a>
+            <Link to="/contact" className="hover:text-slate-900">Contact</Link>
           </nav>
         )}
         <Link
@@ -375,13 +375,13 @@ function Footer({ campus, copy, light = false }: { campus: CampusPublic; copy: C
   const link = light ? "text-slate-600 hover:text-slate-900" : "text-slate-300 hover:text-white";
   const rule = light ? "border-slate-200" : "border-white/10";
   const explore = [
-    { href: "#features", label: "Features" },
-    { href: "#how", label: "How it works" },
-    { href: "#interview", label: "Interviews" },
-    { href: "#programs", label: "Programs" },
-    { href: "#placements", label: "Placements" },
-    { href: "#join", label: "Join" },
-    { href: "#contact", label: "Contact" },
+    { href: "#features", label: "Features", to: undefined as string | undefined },
+    { href: "#how", label: "How it works", to: undefined },
+    { href: "#interview", label: "Interviews", to: undefined },
+    { href: "#programs", label: "Programs", to: undefined },
+    { href: "#placements", label: "Placements", to: undefined },
+    { href: "#join", label: "Join", to: undefined },
+    { href: "/contact", label: "Contact", to: "/contact" },
   ];
   return (
     <footer className={light ? "mt-auto border-t border-slate-200 bg-gradient-to-b from-slate-50 to-white text-slate-600" : "mt-auto bg-slate-950 text-slate-300"}>
@@ -398,7 +398,11 @@ function Footer({ campus, copy, light = false }: { campus: CampusPublic; copy: C
           <ul className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2.5 text-sm">
             {explore.map((item) => (
               <li key={item.href}>
-                <a href={item.href} className={link}>{item.label}</a>
+                {item.to ? (
+                  <Link to={item.to} className={link}>{item.label}</Link>
+                ) : (
+                  <a href={item.href} className={link}>{item.label}</a>
+                )}
               </li>
             ))}
           </ul>
@@ -828,13 +832,19 @@ function ClassicLayout({ model }: { model: CampusHomeModel }) {
                 <div className="mt-2 text-white [&_a]:text-white [&_a]:underline [&_a]:underline-offset-2">
                   <ContactLines campus={campus} />
                 </div>
-                <div className="mt-auto pt-8">
-                  <Cta
-                    href={ctaHref}
+                <div className="mt-auto flex flex-wrap gap-3 pt-8">
+                  <Link
+                    to="/contact"
                     className="inline-flex items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-brand-700 hover:bg-brand-50"
                   >
-                    {copy.ctaLabel}
+                    Contact us
                     <ArrowRight className="h-4 w-4" aria-hidden />
+                  </Link>
+                  <Cta
+                    href={ctaHref}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white ring-1 ring-white/40 hover:bg-white/10"
+                  >
+                    {copy.ctaLabel}
                   </Cta>
                 </div>
               </div>
@@ -877,7 +887,7 @@ function SplitLayout({ model }: { model: CampusHomeModel }) {
             <a href="#placements" className="hover:text-white">Placements</a>
             <a href="#reviews" className="hover:text-white">Reviews</a>
             <a href="#join" className="hover:text-white">How to join</a>
-            <a href="#contact" className="hover:text-white">Contact</a>
+            <Link to="/contact" className="hover:text-white">Contact</Link>
           </nav>
         </div>
         <div className="hidden px-6 py-6 text-sm text-white/80 lg:block">
@@ -935,6 +945,9 @@ function SplitLayout({ model }: { model: CampusHomeModel }) {
           <section id="contact" className="scroll-mt-24 px-4 py-10 sm:px-6 sm:py-14 lg:px-10">
             <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">{copy.contactTitle}</h2>
             <p className="mt-3 max-w-xl text-sm leading-6 text-slate-600">{copy.contactNote}</p>
+            <Link to="/contact" className="mt-5 inline-flex rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700">
+              Send a message
+            </Link>
           </section>
         </main>
         <Footer campus={campus} copy={copy} light />
@@ -988,6 +1001,9 @@ function EditorialLayout({ model }: { model: CampusHomeModel }) {
           <h2 className="text-lg font-semibold">{copy.contactTitle}</h2>
           <p className="mt-2 text-sm leading-7 text-slate-600">{copy.contactNote}</p>
           <ContactLines campus={campus} />
+          <Link to="/contact" className="mt-4 inline-flex text-sm font-semibold text-brand-700 hover:underline">
+            Open contact page
+          </Link>
         </section>
       </main>
       <Footer campus={campus} copy={copy} light />
@@ -1009,7 +1025,7 @@ function SpotlightLayout({ model }: { model: CampusHomeModel }) {
               <a href="#placements" className="hover:text-white">Placements</a>
               <a href="#reviews" className="hover:text-white">Reviews</a>
               <a href="#join" className="hover:text-white">How to join</a>
-              <a href="#contact" className="hover:text-white">Contact</a>
+              <Link to="/contact" className="hover:text-white">Contact</Link>
             </nav>
             <Cta href={ctaHref} className="campus-spotlight-cta shrink-0 rounded-full bg-white px-3 py-2 text-sm font-medium text-brand-700 sm:px-4">{copy.ctaLabel}</Cta>
           </div>
@@ -1043,6 +1059,9 @@ function SpotlightLayout({ model }: { model: CampusHomeModel }) {
         <h2 className="text-2xl font-semibold tracking-tight">{copy.contactTitle}</h2>
         <p className="mt-3 text-sm leading-7 text-slate-600">{copy.contactNote}</p>
         <div className="text-slate-800"><ContactLines campus={campus} /></div>
+        <Link to="/contact" className="mt-6 inline-flex rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-brand-700">
+          Send a message
+        </Link>
       </section>
       <Footer campus={campus} copy={copy} />
     </div>
@@ -1068,6 +1087,9 @@ function StudioLayout({ model }: { model: CampusHomeModel }) {
             <h2 className="text-lg font-semibold">{copy.contactTitle}</h2>
             <p className="mt-3 text-sm leading-6 text-slate-600">{copy.contactNote}</p>
             <ContactLines campus={campus} />
+            <Link to="/contact" className="mt-4 inline-flex text-sm font-semibold text-brand-700 hover:underline">
+              Send a message
+            </Link>
           </section>
           <Notices campus={campus} className="md:col-span-3" />
           <section id="programs" className="scroll-mt-24 md:col-span-3">

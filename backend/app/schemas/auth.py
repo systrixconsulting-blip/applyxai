@@ -117,6 +117,7 @@ class UserOut(BaseModel):
     institute_managed: bool = False
     institute_name: str | None = None
     frontend_theme: str | None = None
+    frontend_accent: str | None = None
     white_label: WhiteLabelOut | None = None
     referral_code: str | None = None
     away_mode: bool = False
