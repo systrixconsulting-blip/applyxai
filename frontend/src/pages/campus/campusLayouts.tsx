@@ -470,14 +470,20 @@ function AdvantageBlock({ copy, variant }: { copy: Copy; variant: "band" | "page
   }
   return (
     <section id="advantage" className="scroll-mt-24 bg-slate-950 text-white">
-      <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16">
-        <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">{copy.advantagesTitle}</h2>
-        <div className="mt-8 grid gap-8 md:grid-cols-3">
+      <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
+        <div className="max-w-2xl">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-300">Why this campus</p>
+          <h2 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">{copy.advantagesTitle}</h2>
+        </div>
+        <div className="mt-10 grid gap-4 md:grid-cols-3">
           {copy.advantages.map((item, index) => (
-            <article key={item.title}>
-              <p className="text-sm font-semibold text-white/50">0{index + 1}</p>
-              <h3 className="mt-2 text-base font-semibold">{item.title}</h3>
-              <p className="mt-2 text-sm leading-6 text-white/75">{item.body}</p>
+            <article
+              key={item.title}
+              className="rounded-2xl bg-white/[0.04] p-6 ring-1 ring-white/10"
+            >
+              <p className="text-xs font-semibold uppercase tracking-wide text-brand-300">0{index + 1}</p>
+              <h3 className="mt-3 text-lg font-semibold tracking-tight">{item.title}</h3>
+              <p className="mt-3 text-sm leading-7 text-slate-300">{item.body}</p>
             </article>
           ))}
         </div>
@@ -488,13 +494,20 @@ function AdvantageBlock({ copy, variant }: { copy: Copy; variant: "band" | "page
 
 function PlacementCards({ copy, cardClass }: { copy: Copy; cardClass: string }) {
   return (
-    <div className="mt-6 grid gap-4 md:grid-cols-3">
+    <div className="mt-8 grid gap-4 md:grid-cols-3">
       {copy.placements.map((item, index) => (
         <article key={`${item.role}-${index}`} className={cardClass}>
-          <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">{item.year}</p>
-          <h3 className="mt-3 text-lg font-semibold tracking-tight text-slate-900">{item.role}</h3>
-          <p className="mt-1 text-sm font-medium text-slate-700">{item.company}</p>
-          <p className="mt-5 text-sm text-slate-500">{item.student}</p>
+          <div className="flex items-center justify-between gap-3">
+            <span className="inline-flex rounded-full bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-700 ring-1 ring-brand-100">
+              {item.year}
+            </span>
+            <span className="text-xs font-medium text-slate-400">0{index + 1}</span>
+          </div>
+          <h3 className="mt-4 text-lg font-semibold tracking-tight text-slate-900">{item.role}</h3>
+          <p className="mt-1 text-sm font-medium text-slate-600">{item.company}</p>
+          <div className="mt-auto border-t border-slate-100 pt-4">
+            <p className="text-sm text-slate-500">{item.student}</p>
+          </div>
         </article>
       ))}
     </div>
@@ -503,12 +516,15 @@ function PlacementCards({ copy, cardClass }: { copy: Copy; cardClass: string }) 
 
 function ReviewCards({ copy, cardClass }: { copy: Copy; cardClass: string }) {
   return (
-    <div className="mt-6 grid gap-4 md:grid-cols-3">
+    <div className="mt-8 grid gap-4 md:grid-cols-3">
       {copy.reviews.map((item, index) => (
         <article key={`${item.name}-${index}`} className={cardClass}>
-          <p className="text-sm leading-6 text-slate-700">“{item.quote}”</p>
-          <p className="mt-5 text-sm font-semibold text-slate-900">{item.name}</p>
-          <p className="text-xs text-slate-500">{item.detail}</p>
+          <p className="text-3xl font-semibold leading-none text-brand-600/25" aria-hidden>“</p>
+          <p className="mt-2 text-base leading-7 text-slate-700">{item.quote}</p>
+          <div className="mt-auto border-t border-slate-100 pt-4">
+            <p className="text-sm font-semibold text-slate-900">{item.name}</p>
+            <p className="mt-0.5 text-xs text-slate-500">{item.detail}</p>
+          </div>
         </article>
       ))}
     </div>
@@ -516,7 +532,7 @@ function ReviewCards({ copy, cardClass }: { copy: Copy; cardClass: string }) {
 }
 
 function StorySections({ copy, variant }: { copy: Copy; variant: "classic" | "page" | "editorial" | "tiles" }) {
-  const card = "flex h-full flex-col rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80";
+  const card = "flex h-full flex-col rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80";
   if (variant === "editorial") {
     return (
       <>
@@ -579,15 +595,21 @@ function StorySections({ copy, variant }: { copy: Copy; variant: "classic" | "pa
   }
   return (
     <>
-      <section id="placements" className="scroll-mt-24 bg-white">
-        <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16">
-          <h2 className="text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">{copy.placementsTitle}</h2>
+      <section id="placements" className="scroll-mt-24 bg-gradient-to-b from-white to-slate-50">
+        <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
+          <div className="max-w-2xl">
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-700">Outcomes</p>
+            <h2 className="mt-3 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">{copy.placementsTitle}</h2>
+          </div>
           <PlacementCards copy={copy} cardClass={card} />
         </div>
       </section>
       <section id="reviews" className="scroll-mt-24 bg-slate-50">
-        <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16">
-          <h2 className="text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">{copy.reviewsTitle}</h2>
+        <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
+          <div className="max-w-2xl">
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-700">Voices</p>
+            <h2 className="mt-3 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">{copy.reviewsTitle}</h2>
+          </div>
           <ReviewCards copy={copy} cardClass={card} />
         </div>
       </section>
@@ -636,37 +658,63 @@ function ClassicLayout({ model }: { model: CampusHomeModel }) {
           ctaLabel={copy.ctaLabel}
         />
         <Notices campus={campus} />
-        <section id="programs" className="scroll-mt-24 mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16">
-          <h2 className="text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">{copy.highlightsTitle}</h2>
-          <div className="mt-6 grid gap-4 md:grid-cols-3">
-            {copy.highlights.map((item, index) => (
-              <article key={item.title} className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80">
-                <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">0{index + 1}</p>
-                <h3 className="mt-2 text-base font-semibold text-slate-900">{item.title}</h3>
-                <p className="mt-2 text-sm leading-6 text-slate-600">{item.body}</p>
-              </article>
-            ))}
+        <section id="programs" className="scroll-mt-24 bg-gradient-to-b from-slate-50 to-white">
+          <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
+            <div className="max-w-2xl">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-700">Programs</p>
+              <h2 className="mt-3 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">{copy.highlightsTitle}</h2>
+            </div>
+            <div className="mt-10 grid gap-5 md:grid-cols-3">
+              {copy.highlights.map((item, index) => (
+                <article
+                  key={item.title}
+                  className="relative overflow-hidden rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80"
+                >
+                  <div className="absolute inset-x-0 top-0 h-1 bg-brand-600" aria-hidden />
+                  <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">0{index + 1}</p>
+                  <h3 className="mt-3 text-lg font-semibold tracking-tight text-slate-900">{item.title}</h3>
+                  <p className="mt-3 text-sm leading-7 text-slate-600">{item.body}</p>
+                </article>
+              ))}
+            </div>
           </div>
         </section>
         <AdvantageBlock copy={copy} variant="band" />
         <StorySections copy={copy} variant="classic" />
         <section id="join" className="scroll-mt-24 border-y border-slate-200/80 bg-white">
-          <div className="mx-auto grid max-w-6xl gap-8 px-4 py-12 sm:gap-10 sm:px-6 sm:py-16 lg:grid-cols-2">
+          <div className="mx-auto grid max-w-6xl gap-10 px-4 py-14 sm:gap-12 sm:px-6 sm:py-20 lg:grid-cols-[1.15fr_0.85fr] lg:items-start">
             <div className="min-w-0">
-              <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">{copy.stepsTitle}</h2>
-              <ol className="mt-6 space-y-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-700">Get started</p>
+              <h2 className="mt-3 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">{copy.stepsTitle}</h2>
+              <ol className="mt-8 space-y-0">
                 {copy.steps.map((step, index) => (
-                  <li key={step} className="flex gap-4">
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-600 text-sm font-semibold text-white">{index + 1}</span>
-                    <p className="pt-1 text-sm leading-6 text-slate-600">{step}</p>
+                  <li key={step} className="relative flex gap-4 pb-8 last:pb-0">
+                    {index < copy.steps.length - 1 ? (
+                      <span className="absolute left-4 top-9 h-[calc(100%-1.5rem)] w-px bg-brand-100" aria-hidden />
+                    ) : null}
+                    <span className="relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-600 text-sm font-semibold text-white shadow-sm">
+                      {index + 1}
+                    </span>
+                    <p className="pt-1 text-sm leading-7 text-slate-600 sm:text-base">{step}</p>
                   </li>
                 ))}
               </ol>
             </div>
-            <div id="contact" className="scroll-mt-24 rounded-3xl bg-brand-50 p-6 ring-1 ring-brand-100">
-              <h2 className="text-lg font-semibold text-brand-900">{copy.contactTitle}</h2>
-              <p className="mt-3 text-sm leading-6 text-brand-900/80">{copy.contactNote}</p>
-              <div className="text-brand-900"><ContactLines campus={campus} /></div>
+            <div id="contact" className="scroll-mt-24 rounded-3xl bg-gradient-to-br from-brand-600 to-brand-800 p-7 text-white sm:p-8">
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-white/70">Campus office</p>
+              <h2 className="mt-3 text-xl font-semibold tracking-tight sm:text-2xl">{copy.contactTitle}</h2>
+              <p className="mt-3 text-sm leading-7 text-white/85">{copy.contactNote}</p>
+              <div className="mt-2 text-white [&_a]:text-white [&_a]:underline [&_a]:underline-offset-2">
+                <ContactLines campus={campus} />
+              </div>
+              <div className="mt-6">
+                <Cta
+                  href={ctaHref}
+                  className="inline-flex items-center justify-center rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-brand-700 hover:bg-brand-50"
+                >
+                  {copy.ctaLabel}
+                </Cta>
+              </div>
             </div>
           </div>
         </section>
