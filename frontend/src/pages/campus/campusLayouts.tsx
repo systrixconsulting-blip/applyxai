@@ -58,7 +58,7 @@ export function CampusMark({ campus, light = false }: { campus: CampusPublic; li
       <img
         src={campus.logo_url}
         alt={name}
-        className="h-9 w-auto max-w-[10rem] object-contain object-left sm:h-10 sm:max-w-[12rem]"
+        className="campus-brand-logo"
       />
     );
   }
@@ -690,7 +690,7 @@ function SplitLayout({ model }: { model: CampusHomeModel }) {
         <header className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 sm:px-6 sm:py-4 lg:justify-end">
           <div className="min-w-0 lg:hidden">
             {campus.logo_url?.trim() ? (
-              <img src={campus.logo_url} alt={campus.display_name} className="h-8 w-auto max-w-[9rem] object-contain object-left" />
+              <img src={campus.logo_url} alt={campus.display_name} className="campus-brand-logo" />
             ) : (
               <span className="truncate font-semibold text-slate-900">{campus.display_name}</span>
             )}

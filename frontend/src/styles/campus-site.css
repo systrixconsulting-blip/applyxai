@@ -12,6 +12,25 @@
   height: auto;
 }
 
+/* Header / brand mark — keep a fixed bar height; do not let height:auto inflate logos */
+.campus-brand-logo {
+  display: block;
+  width: auto;
+  height: 2.25rem; /* 36px */
+  max-width: 9.5rem;
+  max-height: 2.25rem;
+  object-fit: contain;
+  object-position: left center;
+}
+
+@media (min-width: 640px) {
+  .campus-brand-logo {
+    height: 2.5rem; /* 40px */
+    max-width: 11rem;
+    max-height: 2.5rem;
+  }
+}
+
 [data-layout] section,
 [data-layout] article,
 [data-layout] aside {
