@@ -56,7 +56,12 @@ from backend.app.models.mock_interview_feedback_job import MockInterviewFeedback
 from backend.app.models.live_interview import (
     LiveInterviewOrder, LiveInterviewSession, LiveInterviewToken, SupportMessage, SupportThread,
 )
-from backend.app.models.institute_chat import InstituteSupportMessage, InstituteSupportThread
+from backend.app.models.institute_chat import (
+    InstituteOpsMessage,
+    InstituteOpsThread,
+    InstituteSupportMessage,
+    InstituteSupportThread,
+)
 from backend.app.models.mobile_device import MobileDevice
 from backend.app.models.outreach import (
     InstituteLead, InstituteLeadChatMessage, InstituteLeadProfile, InstituteOutreachMessage, InstituteScrapeJob,
@@ -156,5 +161,6 @@ __all__ = [
     "AiCoverLetterDocument",
     "CareerWorkflow", "CareerWorkflowStep",
     "SupportMessage", "SupportThread", "LiveInterviewOrder", "LiveInterviewSession", "LiveInterviewToken",
-    "InstituteSupportThread", "InstituteSupportMessage", "MobileDevice",
+    "InstituteSupportThread", "InstituteSupportMessage",
+    "InstituteOpsThread", "InstituteOpsMessage", "MobileDevice",
 ]

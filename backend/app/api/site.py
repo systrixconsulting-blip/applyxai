@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.core.database import get_db
 from backend.app.core.errors import ok
+from backend.app.core.rate_limit import RateLimiter, get_rate_limiter
 from backend.app.services import platform_settings_service as ps
 from backend.app.core.config import settings
 from backend.app.services import site_seo_service
@@ -24,6 +25,22 @@ def campus_site(request: Request, db: Session = Depends(get_db)):
     from backend.app.services.institute_service import public_campus
 
     return ok(public_campus(db, request.url.hostname or ""))
+
+
+@router.get("/campus/enquiry-market", summary="Public walk-in enquiry against this campus job history")
+def campus_enquiry_market(
+    request: Request,
+    q: str = Query("", max_length=160),
+    db: Session = Depends(get_db),
+    limiter: RateLimiter = Depends(get_rate_limiter),
+):
+    """Candidates on the campus site can match a profile against past campus searches."""
+    from backend.app.services import institute_service
+
+    client = (request.client.host if request.client else "") or "anon"
+    limiter.hit("40/hour", "campus-enquiry", client)
+    institute, _resolution = institute_service.institute_for_public_host(db, request.url.hostname or "")
+    return ok(institute_service.enquiry_market_search(db, institute, q))
 
 
 @router.get("/campus-login-brand", summary="Training-center login brand for a campus candidate email")

@@ -1,5 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
+import { TrustCompaniesBar } from "../components/TrustCompaniesBar";
 import { LandingHero } from "../features/marketing/LandingHero";
 import {
   FeatureGlyph,
@@ -19,7 +19,6 @@ import {
 import { useMarketingReveal } from "../hooks/useMarketingReveal";
 import { CONTACT_EMAIL } from "../lib/config";
 import { usePublicSite } from "../lib/usePublicSite";
-import { site } from "../services/endpoints";
 import type { PlatformCms } from "../types";
 
 const FEATURES = [
@@ -138,42 +137,6 @@ const MARKETING_FAQ = [
   },
 ] as const;
 
-function TrustBar() {
-  const { data: companies } = useQuery({
-    queryKey: ["top-companies"],
-    queryFn: site.topCompanies,
-    staleTime: 10 * 60 * 1000,
-    retry: 1,
-  });
-
-  if (!companies?.length) return null;
-
-  return (
-    <section className="ax-trust" aria-label="Employers in the company directory">
-      <div className="home-wrap">
-        <p className="ax-trust-label">Companies in our job directory</p>
-        <div className="ax-trust-track">
-          <div className="ax-trust-track-inner">
-            {[...companies, ...companies].map((c, i) => (
-              <span key={`${c.name}-${i}`} className="ax-trust-logo" title={c.name}>
-                <img
-                  src={c.logo_url}
-                  alt={c.name}
-                  width={28}
-                  height={28}
-                  loading="lazy"
-                  onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
-                />
-                <span>{c.name}</span>
-              </span>
-            ))}
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-}
-
 const PRICING_AUDIENCES = [
   {
     title: "Candidates",
@@ -250,7 +213,7 @@ export function LandingPage() {
   return (
     <main className="home-main fx-home ax-home">
       <LandingHero landing={landing} />
-      <TrustBar />
+      <TrustCompaniesBar />
 
       {/* ─── Features ─── */}
       <section className="ax-sec ax-sec--features" data-reveal id="features">

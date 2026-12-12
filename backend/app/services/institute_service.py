@@ -2496,8 +2496,8 @@ def campus_login_brand_for_email(db: Session, raw_email: str) -> dict | None:
     return brand
 
 
-def public_campus(db: Session, raw_host: str) -> dict:
-    """Brochure for the institute on this hostname. No seats, billing, or settings blob."""
+def institute_for_public_host(db: Session, raw_host: str) -> tuple[Institute, object]:
+    """Resolve the campus institute + hostname resolution for a public host."""
     from backend.app.core.config import settings as app_settings
     from backend.app.services.hostname_resolver import (
         DATABASE_FAILURE,
@@ -2517,6 +2517,12 @@ def public_campus(db: Session, raw_host: str) -> dict:
     institute = db.get(Institute, uuid.UUID(resolution.institute_id))
     if institute is None or institute.status == InstituteStatus.CLOSED:
         raise AppError("NOT_FOUND", "This address is not a campus.", 404)
+    return institute, resolution
+
+
+def public_campus(db: Session, raw_host: str) -> dict:
+    """Brochure for the institute on this hostname. No seats, billing, or settings blob."""
+    institute, resolution = institute_for_public_host(db, raw_host)
     brand = white_label_of(institute) or {}
     enabled = bool(brand.get("enabled"))
     brand_name = str(brand.get("brand_name") or "").strip()

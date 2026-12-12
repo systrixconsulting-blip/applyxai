@@ -127,7 +127,7 @@ def post_candidate_message(db: Session, user: User, body: str, *, secret: bool =
         notify(
             db, member.user_id, "support_message",
             f"{name} messaged the institute", text[:140],
-            f"/institute/students/{user.id}",
+            f"/institute/messages?channel=students&student={user.id}",
         )
     return {"thread": thread_out(db, thread, institute), "message": message_out(msg)}
 

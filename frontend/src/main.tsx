@@ -13,6 +13,7 @@ import "./styles/login-page.css";
 import "./styles/career-login.css";
 import "./styles/candidate-workspace.css";
 import "./styles/institute-workspace.css";
+import "./styles/campus-site.css";
 import "./styles/responsive.css";
 import { ApiError, onSessionExpired } from "./services/api";
 

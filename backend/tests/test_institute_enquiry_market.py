@@ -88,3 +88,34 @@ def test_enquiry_market_api(app, db):
     payload = response.json()["data"]
     assert payload["jobs_available"] >= 1
     assert payload["applications_submitted"] >= 1
+
+
+def test_public_campus_enquiry_market_api(app, db, monkeypatch):
+    _dean, institute = _campus(db)
+    asha = _student(db, institute, "public-enquiry@example.com")
+    job = Job(platform="linkedin", external_id="java-public-1", title="Java Developer", company="Infosys", salary_max=480000)
+    db.add(job)
+    db.flush()
+    db.add(Application(user_id=asha.id, job_id=job.id, status=ApplicationStatus.APPLIED))
+    db.commit()
+
+    class _Resolution:
+        outcome = "serving"
+        institute_id = str(institute.id)
+        hostname = "enquiry-campus.applyxai.test"
+
+    monkeypatch.setattr(
+        "backend.app.services.hostname_resolver.resolve_hostname",
+        lambda *_args, **_kwargs: _Resolution(),
+    )
+
+    client = TestClient(app, raise_server_exceptions=False)
+    response = client.get(
+        "/api/site/campus/enquiry-market",
+        params={"q": "java developer"},
+        headers={"Host": "enquiry-campus.applyxai.test"},
+    )
+    assert response.status_code == 200, response.text
+    payload = response.json()["data"]
+    assert payload["jobs_available"] >= 1
+    assert payload["applications_submitted"] >= 1

@@ -460,6 +460,19 @@ export const meApi = {
     request<{ away: boolean; away_changed_at?: string | null }>("/me/availability", { method: "PATCH", body: { away } }),
 };
 
+export type InstituteChatInboxItem = {
+  thread: SupportThread & { candidate_user_id?: string; institute_id?: string };
+  candidate: { id: string; email: string; name: string };
+  last_message: SupportMessage | null;
+};
+
+export type InstituteOpsInboxItem = {
+  thread: SupportThread & { channel?: string; institute_id?: string; institute_name?: string };
+  institute: { id: string; name: string; email: string };
+  last_message: SupportMessage | null;
+  awaiting_reply?: boolean;
+};
+
 export const instituteChat = {
   thread: () =>
     request<{
@@ -472,12 +485,21 @@ export const instituteChat = {
       method: "POST",
       body: { body, secret: Boolean(opts?.secret) },
     }),
+  inbox: () =>
+    request<{ items: InstituteChatInboxItem[] }>("/institute/chat/inbox").then((d) => d.items),
   staffThread: (candidateId: string) =>
     request<{ thread: SupportThread; messages: SupportMessage[] }>(`/institute/chat/students/${candidateId}`),
   staffSend: (candidateId: string, body: string, opts?: { secret?: boolean }) =>
     request<{ message: SupportMessage }>(`/institute/chat/students/${candidateId}`, {
       method: "POST",
       body: { body, secret: Boolean(opts?.secret) },
+    }),
+  opsThread: (channel: "admin" | "agent") =>
+    request<{ thread: SupportThread; messages: SupportMessage[] }>(`/institute/chat/ops/${channel}`),
+  opsSend: (channel: "admin" | "agent", body: string) =>
+    request<{ message: SupportMessage }>(`/institute/chat/ops/${channel}`, {
+      method: "POST",
+      body: { body },
     }),
 };
 
@@ -581,6 +603,8 @@ export const site = {
   topCompanies: () =>
     request<{ name: string; logo_url: string; website: string }[]>("/site/top-companies"),
   campus: () => request<CampusPublic>("/site/campus"),
+  campusEnquiryMarket: (q: string) =>
+    request<import("../types").InstituteEnquiryMarket>("/site/campus/enquiry-market", { query: { q } }),
   campusLoginBrand: (email: string) =>
     request<{ brand: CampusLoginBrand | null }>("/site/campus-login-brand", {
       query: { email },
@@ -985,6 +1009,12 @@ export const admin = {
   supportThread: (id: string) => request<{ thread: SupportThread; messages: SupportMessage[] }>(`/admin/support/threads/${id}`),
   supportReply: (id: string, body: string) =>
     request<{ message: SupportMessage }>(`/admin/support/threads/${id}/messages`, { method: "POST", body: { body } }),
+  instituteOpsInbox: () =>
+    request<{ items: InstituteOpsInboxItem[] }>("/admin/institute-ops/inbox").then((d) => d.items),
+  instituteOpsThread: (instituteId: string) =>
+    request<{ thread: SupportThread; messages: SupportMessage[] }>(`/admin/institute-ops/${instituteId}`),
+  instituteOpsReply: (instituteId: string, body: string) =>
+    request<{ message: SupportMessage }>(`/admin/institute-ops/${instituteId}`, { method: "POST", body: { body } }),
   email: () => request<AdminEmailStatus>("/admin/email"),
   testEmail: (to: string) => request<TestEmailResult>("/admin/email/test", { method: "POST", body: { to: to || null } }),
   emailPreview: (body: { subject: string; body: string; html: string }) =>
@@ -1980,6 +2010,12 @@ export const staff = {
   chat: (id: string) => request<{ thread: SupportThread; messages: SupportMessage[]; me: string }>(`/staff/candidates/${id}/chat`),
   sendChat: (id: string, body: string) =>
     request<{ message: SupportMessage }>(`/staff/candidates/${id}/chat`, { method: "POST", body: { body } }),
+  instituteOpsInbox: () =>
+    request<{ items: InstituteOpsInboxItem[] }>("/staff/institute-ops/inbox").then((d) => d.items),
+  instituteOpsThread: (instituteId: string) =>
+    request<{ thread: SupportThread; messages: SupportMessage[] }>(`/staff/institute-ops/${instituteId}`),
+  instituteOpsReply: (instituteId: string, body: string) =>
+    request<{ message: SupportMessage }>(`/staff/institute-ops/${instituteId}`, { method: "POST", body: { body } }),
   preparations: (query: { candidate_id?: string } = {}) =>
     request<{ items: PreparationDetail[] }>("/staff/application-preparations", { query }).then((d) => d.items),
   preparation: (id: string) => request<PreparationDetail>(`/staff/application-preparations/${id}`),

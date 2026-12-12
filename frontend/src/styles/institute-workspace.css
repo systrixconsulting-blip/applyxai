@@ -244,3 +244,152 @@
   text-transform: uppercase;
   color: #64748b;
 }
+
+.ax-institute .ax-inst-settings-summary {
+  overflow: hidden;
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--color-brand-50) 78%, #fff), #fff 52%);
+}
+
+.ax-institute .ax-inst-settings-summary-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.1rem 1.15rem 1rem;
+}
+
+@media (min-width: 640px) {
+  .ax-institute .ax-inst-settings-summary-top {
+    padding: 1.25rem 1.35rem 1.1rem;
+  }
+}
+
+.ax-institute .ax-inst-settings-summary-kicker {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+.ax-institute .ax-inst-settings-summary-host {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.35;
+  color: #0f172a;
+  text-decoration: none;
+}
+
+.ax-institute .ax-inst-settings-summary-host:not(.is-plain):hover {
+  color: var(--color-brand-700);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ax-institute .ax-inst-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: 999px;
+  padding: 0.2rem 0.55rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.ax-institute .ax-inst-status-pill.is-live {
+  background: #ecfdf5;
+  color: #047857;
+  box-shadow: inset 0 0 0 1px #a7f3d0;
+}
+
+.ax-institute .ax-inst-status-pill.is-pending {
+  background: #fffbeb;
+  color: #b45309;
+  box-shadow: inset 0 0 0 1px #fcd34d;
+}
+
+.ax-institute .ax-inst-status-dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.ax-institute .ax-inst-settings-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  background: rgba(226, 232, 240, 0.95);
+  border-top: 1px solid rgba(226, 232, 240, 0.95);
+}
+
+@media (max-width: 900px) {
+  .ax-institute .ax-inst-settings-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.ax-institute .ax-inst-settings-summary-cell {
+  background: rgba(255, 255, 255, 0.82);
+  padding: 0.85rem 1rem 1rem;
+}
+
+.ax-institute .ax-inst-settings-summary-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+.ax-institute .ax-inst-settings-summary-cell strong {
+  display: block;
+  margin-top: 0.35rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.ax-institute .ax-inst-settings-summary-cell strong.is-on {
+  color: #047857;
+}
+
+.ax-institute .ax-inst-settings-summary-cell strong.is-off {
+  color: #64748b;
+}
+
+.ax-institute .ax-inst-settings-summary-cell strong.is-warn {
+  color: #b45309;
+}
+
+.ax-institute .ax-inst-settings-save {
+  position: sticky;
+  bottom: 0.75rem;
+  z-index: 20;
+  pointer-events: none;
+}
+
+.ax-institute .ax-inst-settings-save-inner {
+  pointer-events: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  border-radius: 1rem;
+  border: 1px solid rgba(226, 232, 240, 0.95);
+  background: rgba(255, 255, 255, 0.94);
+  padding: 0.85rem 1rem;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.1);
+  backdrop-filter: blur(10px);
+}

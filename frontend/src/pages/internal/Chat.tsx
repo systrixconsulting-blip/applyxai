@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MessageCircle, Send } from "lucide-react";
 import { Alert, Badge, Button, Card, EmptyState, PageHeader, Spinner, cx } from "../../components/ui";
@@ -15,17 +15,18 @@ function senderLabel(message: SupportMessage, mine: boolean, candidateName: stri
   if (mine) return "You";
   if (message.sender === "agent") return message.meta.staff_name || "Internal agent";
   if (message.sender === "admin" || message.sender === "system") return "Team";
+  if (message.sender === "institute") return candidateName;
   return candidateName;
 }
 
 function Bubble({ message, mine, candidateName }: { message: SupportMessage; mine: boolean; candidateName: string }) {
-  const fromCandidate = message.sender === "user";
+  const fromOther = message.sender === "user" || message.sender === "institute";
   return (
     <div className={cx("flex", mine ? "justify-end" : "justify-start")}>
       <div
         className={cx(
           "max-w-[85%] rounded-2xl px-4 py-2.5 text-sm sm:max-w-[32rem]",
-          mine ? "rounded-br-md bg-brand-600 text-white" : fromCandidate ? "rounded-bl-md bg-slate-100 text-slate-800" : "rounded-bl-md bg-brand-50 text-slate-800 ring-1 ring-brand-100",
+          mine ? "rounded-br-md bg-brand-600 text-white" : fromOther ? "rounded-bl-md bg-slate-100 text-slate-800" : "rounded-bl-md bg-brand-50 text-slate-800 ring-1 ring-brand-100",
         )}
       >
         <p className={cx("text-xs font-semibold", mine ? "text-brand-100" : "text-slate-500")}>{senderLabel(message, mine, candidateName)}</p>
@@ -121,7 +122,7 @@ export function AgentChatPanel({ candidateId, candidateName }: { candidateId: st
   );
 }
 
-export function InternalMessagesPage() {
+function CandidateMessagesList() {
   const [query, setQuery] = useState("");
   const chats = useQuery({ queryKey: ["staff", "chats"], queryFn: staff.chats, refetchInterval: 8000 });
   const rows = (chats.data ?? []).filter((c) => matchesQuery([c.name, c.email, c.last_message], query));
@@ -129,12 +130,7 @@ export function InternalMessagesPage() {
 
   return (
     <>
-      <PageHeader
-        title="Messages"
-        description="Chats with the candidates assigned to you. Candidates waiting for a reply come first."
-        actions={waiting > 0 ? <Badge tone="amber">{waiting} waiting for you</Badge> : undefined}
-      />
-      <div className="mb-4">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <label className="sr-only" htmlFor="chat-search">Search messages</label>
         <input
           id="chat-search"
@@ -143,6 +139,7 @@ export function InternalMessagesPage() {
           placeholder="Search by candidate or message"
           className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm sm:max-w-sm"
         />
+        {waiting > 0 ? <Badge tone="amber">{waiting} waiting for you</Badge> : null}
       </div>
       {chats.isLoading ? <Spinner /> : chats.error ? <Alert kind="error">{errorMessage(chats.error)}</Alert> : rows.length === 0 ? (
         <Card>
@@ -184,6 +181,151 @@ export function InternalMessagesPage() {
             ))}
           </ul>
         </Card>
+      )}
+    </>
+  );
+}
+
+function InstituteMessagesPanel({ initialInstituteId }: { initialInstituteId: string | null }) {
+  const client = useQueryClient();
+  const [selected, setSelected] = useState<string | null>(initialInstituteId);
+  const [draft, setDraft] = useState("");
+  const scroller = useRef<HTMLDivElement>(null);
+  const inbox = useQuery({
+    queryKey: ["staff", "institute-ops"],
+    queryFn: staff.instituteOpsInbox,
+    refetchInterval: 8000,
+  });
+  const chat = useQuery({
+    queryKey: ["staff", "institute-ops", selected],
+    queryFn: () => staff.instituteOpsThread(selected as string),
+    enabled: Boolean(selected),
+    refetchInterval: 4000,
+  });
+  const send = useMutation({
+    mutationFn: (body: string) => staff.instituteOpsReply(selected as string, body),
+    onSuccess: async () => {
+      setDraft("");
+      await client.invalidateQueries({ queryKey: ["staff", "institute-ops", selected] });
+      await client.invalidateQueries({ queryKey: ["staff", "institute-ops"] });
+    },
+  });
+
+  useEffect(() => {
+    if (initialInstituteId) setSelected(initialInstituteId);
+  }, [initialInstituteId]);
+
+  const messages = chat.data?.messages ?? [];
+  useEffect(() => {
+    const node = scroller.current;
+    if (node) node.scrollTop = node.scrollHeight;
+  }, [messages.length]);
+
+  const selectedRow = (inbox.data ?? []).find((row) => row.institute.id === selected);
+  const name = selectedRow?.institute.name || chat.data?.thread.institute_name || "Institute";
+
+  function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    const text = draft.trim();
+    if (selected && text && !send.isPending) send.mutate(text);
+  }
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
+      <Card title="Institute inbox">
+        {inbox.isPending ? <Spinner /> : inbox.error ? <Alert kind="error">{errorMessage(inbox.error)}</Alert> : (
+          inbox.data?.length ? (
+            <ul className="divide-y divide-slate-100">
+              {inbox.data.map((row) => (
+                <li key={row.institute.id}>
+                  <button
+                    type="button"
+                    onClick={() => setSelected(row.institute.id)}
+                    className={cx("w-full rounded-lg px-2 py-2 text-left", selected === row.institute.id ? "bg-slate-100" : "hover:bg-slate-50")}
+                  >
+                    <p className="flex items-center gap-2 text-sm font-medium text-slate-900">
+                      {row.institute.name}
+                      {row.awaiting_reply ? <Badge tone="amber">Waiting</Badge> : null}
+                    </p>
+                    <p className="truncate text-xs text-slate-500">{row.last_message?.body || "No messages yet"}</p>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : <EmptyState title="No institute chats yet" />
+        )}
+      </Card>
+      <Card title={selected ? `Chat with ${name}` : "Conversation"}>
+        {!selected ? (
+          <p className="text-sm text-slate-500">Choose an institute.</p>
+        ) : chat.isPending ? <Spinner /> : chat.error ? <Alert kind="error">{errorMessage(chat.error)}</Alert> : (
+          <>
+            <div
+              ref={scroller}
+              className="flex max-h-[26rem] min-h-[14rem] flex-col gap-3 overflow-y-auto rounded-xl bg-slate-50/60 p-3 ring-1 ring-slate-100"
+            >
+              {messages.length === 0 ? (
+                <EmptyState icon={<MessageCircle className="h-8 w-8" aria-hidden />} title="No messages yet">
+                  <p>Start the conversation with {name}.</p>
+                </EmptyState>
+              ) : messages.map((m) => (
+                <Bubble key={m.id} message={m} mine={m.sender === "agent"} candidateName={name} />
+              ))}
+            </div>
+            {send.error && <div className="mt-3"><Alert kind="error">{errorMessage(send.error)}</Alert></div>}
+            <form onSubmit={onSubmit} className="mt-3 flex gap-2">
+              <input
+                value={draft}
+                onChange={(e) => setDraft(e.target.value.slice(0, MAX_LENGTH))}
+                placeholder="Reply to institute"
+                className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+              <Button type="submit" loading={send.isPending} disabled={!draft.trim()}>Send</Button>
+            </form>
+          </>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+export function InternalMessagesPage() {
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") === "institutes" ? "institutes" : "candidates";
+  const instituteId = params.get("institute");
+
+  return (
+    <>
+      <PageHeader
+        title="Messages"
+        description="Chats with assigned candidates and campus institutes."
+      />
+      <div className="mb-4 flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => setParams({}, { replace: true })}
+          className={cx(
+            "rounded-lg px-3 py-1.5 text-sm font-medium ring-1",
+            tab === "candidates" ? "bg-brand-600 text-white ring-brand-600" : "bg-white text-slate-700 ring-slate-200",
+          )}
+        >
+          Candidates
+        </button>
+        <button
+          type="button"
+          onClick={() => setParams({ tab: "institutes" }, { replace: true })}
+          className={cx(
+            "rounded-lg px-3 py-1.5 text-sm font-medium ring-1",
+            tab === "institutes" ? "bg-brand-600 text-white ring-brand-600" : "bg-white text-slate-700 ring-slate-200",
+          )}
+        >
+          Institutes
+        </button>
+      </div>
+      {tab === "institutes" ? (
+        <InstituteMessagesPanel initialInstituteId={instituteId} />
+      ) : (
+        <CandidateMessagesList />
       )}
     </>
   );

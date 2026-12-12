@@ -12,7 +12,7 @@ from backend.app.core.errors import AppError, ok
 from backend.app.core.rate_limit import RateLimiter, get_rate_limiter
 from backend.app.models import User
 from backend.app.schemas.live_interview import SupportMessageIn
-from backend.app.services import chat_attachment_service, institute_chat_service
+from backend.app.services import chat_attachment_service, institute_chat_service, institute_ops_chat_service
 
 router = APIRouter(prefix="/institute-chat", tags=["institute-chat"])
 institute_router = APIRouter(prefix="/institute/chat", tags=["institute-chat"])
@@ -114,6 +114,35 @@ def institute_send(
     result = institute_chat_service.post_institute_message(
         db, institute=institute, member_user=user, candidate_id=candidate_id,
         body=body.body, secret=body.secret,
+    )
+    db.commit()
+    return ok(result)
+
+
+@institute_router.get("/ops/{channel}", summary="Institute chat with ApplyXAI admin or internal agent")
+def institute_ops_thread(
+    channel: str,
+    ctx=Depends(require_institute_member),
+    db: Session = Depends(get_db),
+):
+    _user, institute, _member = ctx
+    data = institute_ops_chat_service.thread_payload(db, institute, channel)
+    db.commit()
+    return ok(data)
+
+
+@institute_router.post("/ops/{channel}", summary="Institute sends a message on an ops channel")
+def institute_ops_send(
+    channel: str,
+    body: SupportMessageIn,
+    ctx=Depends(require_institute_member),
+    db: Session = Depends(get_db),
+    limiter: RateLimiter = Depends(get_rate_limiter),
+):
+    user, institute, _member = ctx
+    limiter.hit("120/hour", "institute-ops-chat", str(user.id))
+    result = institute_ops_chat_service.post_institute_message(
+        db, institute=institute, member_user=user, channel=channel, body=body.body,
     )
     db.commit()
     return ok(result)

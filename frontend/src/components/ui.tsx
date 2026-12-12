@@ -199,27 +199,37 @@ export function AdminTabNav<T extends string>({ tabs, value, onChange, ariaLabel
 
 /** Vertical section menu for admin settings (left panel + content on lg+). */
 export function AdminSettingsSideNav<T extends string>({ tabs, value, onChange, ariaLabel = "Settings sections" }: {
-  tabs: { id: T; label: string }[]; value: T; onChange: (id: T) => void; ariaLabel?: string;
+  tabs: { id: T; label: string; to?: string }[]; value: T; onChange?: (id: T) => void; ariaLabel?: string;
 }) {
   return (
     <aside className="lg:sticky lg:top-24 lg:self-start">
       <nav className={cx(surfaceCardClass, "flex flex-col gap-0.5 p-2")} aria-label={ariaLabel}>
         {tabs.map((t) => {
           const active = value === t.id;
+          const className = cx(
+            "relative rounded-lg py-2 pr-3 text-left text-sm font-medium transition-colors",
+            active ? "bg-slate-100 pl-4 text-slate-900" : "pl-3 text-slate-600 hover:bg-slate-50 hover:text-slate-900",
+          );
+          const marker = active ? (
+            <span className="absolute inset-y-1.5 left-0 w-1 rounded-full bg-slate-900" aria-hidden />
+          ) : null;
+          if (t.to) {
+            return (
+              <Link key={t.id} to={t.to} aria-current={active ? "page" : undefined} className={className}>
+                {marker}
+                {t.label}
+              </Link>
+            );
+          }
           return (
             <button
               key={t.id}
               type="button"
-              onClick={() => onChange(t.id)}
+              onClick={() => onChange?.(t.id)}
               aria-current={active ? "page" : undefined}
-              className={cx(
-                "relative rounded-lg py-2 pr-3 text-left text-sm font-medium transition-colors",
-                active ? "bg-slate-100 pl-4 text-slate-900" : "pl-3 text-slate-600 hover:bg-slate-50 hover:text-slate-900",
-              )}
+              className={className}
             >
-              {active && (
-                <span className="absolute inset-y-1.5 left-0 w-1 rounded-full bg-slate-900" aria-hidden />
-              )}
+              {marker}
               {t.label}
             </button>
           );

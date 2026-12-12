@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.api.deps import require_platform_host, require_staff_member, require_staff_permission
 from backend.app.core.database import get_db
-from backend.app.core.errors import ok
+from backend.app.core.errors import AppError, ok
 from backend.app.core.pagination import PageParams, page_params
 from backend.app.core.rate_limit import RateLimiter, get_rate_limiter
 from backend.app.models import Application, ApplicationStatus, Job, StaffMember, User
@@ -20,7 +20,8 @@ from backend.app.schemas.monetization import StaffCandidateSummaryOut, StaffMeOu
 from backend.app.schemas.pipeline import InterviewIn, OfferIn
 from backend.app.services.company_names import board_names, employer_or_blank
 from backend.app.services import (
-    job_brief_service, job_login_service, job_match, pipeline_service, staff_service, support_service,
+    institute_ops_chat_service, job_brief_service, job_login_service, job_match,
+    pipeline_service, staff_service, support_service,
 )
 
 router = APIRouter(prefix="/staff", tags=["staff"], dependencies=[Depends(require_platform_host)])
@@ -666,6 +667,46 @@ def send_candidate_chat(
     limiter.hit("120/hour", "agent-chat", str(user.id))
     result = support_service.post_agent_message(
         db, user, candidate_id, body.body, secret=getattr(body, "secret", False),
+    )
+    db.commit()
+    return ok(result)
+
+
+@router.get("/institute-ops/inbox", summary="Institute agent-channel inbox")
+def institute_ops_inbox(ctx: tuple[User, StaffMember] = Depends(_READ), db: Session = Depends(get_db)):
+    _user, _member = ctx
+    return ok({"items": institute_ops_chat_service.inbox_for_channel(db, "agent")})
+
+
+@router.get("/institute-ops/{institute_id}", summary="Agent chat with one institute")
+def institute_ops_thread(
+    institute_id: uuid.UUID,
+    ctx: tuple[User, StaffMember] = Depends(_READ),
+    db: Session = Depends(get_db),
+):
+    _user, _member = ctx
+    from backend.app.models import Institute
+
+    institute = db.get(Institute, institute_id)
+    if institute is None:
+        raise AppError("NOT_FOUND", "Institute not found.", 404)
+    data = institute_ops_chat_service.thread_payload(db, institute, "agent")
+    db.commit()
+    return ok(data)
+
+
+@router.post("/institute-ops/{institute_id}", summary="Agent replies to an institute")
+def institute_ops_send(
+    institute_id: uuid.UUID,
+    body: SupportMessageIn,
+    ctx: tuple[User, StaffMember] = Depends(_READ),
+    db: Session = Depends(get_db),
+    limiter: RateLimiter = Depends(get_rate_limiter),
+):
+    user, _member = ctx
+    limiter.hit("120/hour", "agent-institute-ops", str(user.id))
+    result = institute_ops_chat_service.post_platform_message(
+        db, institute_id=institute_id, channel="agent", sender="agent", actor=user, body=body.body,
     )
     db.commit()
     return ok(result)

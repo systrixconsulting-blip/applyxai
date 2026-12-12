@@ -1,0 +1,110 @@
+/* Tenant campus public site — mobile-first layout safety */
+
+[data-layout] {
+  max-width: 100%;
+  overflow-x: clip;
+  word-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+
+[data-layout] img {
+  max-width: 100%;
+  height: auto;
+}
+
+[data-layout] section,
+[data-layout] article,
+[data-layout] aside {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.campus-nav-scroll {
+  display: flex;
+  gap: 1rem;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding-bottom: 0.15rem;
+  max-width: 100%;
+}
+
+.campus-nav-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.campus-nav-scroll a {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.campus-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+@media (max-width: 639px) {
+  .campus-cta-row > a,
+  .campus-cta-row > * {
+    flex: 1 1 10rem;
+    justify-content: center;
+    text-align: center;
+  }
+
+  .campus-hero-title {
+    font-size: clamp(1.75rem, 8vw, 2.25rem) !important;
+    line-height: 1.15 !important;
+  }
+
+  .campus-hero-lede {
+    font-size: 1rem !important;
+    line-height: 1.6 !important;
+  }
+
+  [data-layout] h2 {
+    font-size: clamp(1.25rem, 5.5vw, 1.5rem);
+    line-height: 1.25;
+  }
+
+  /* Split layout: horizontal strip instead of a tall sidebar on phones */
+  [data-layout="split"] > aside {
+    position: static !important;
+    height: auto !important;
+    width: 100% !important;
+  }
+
+  [data-layout="split"] > aside nav {
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    gap: 1rem !important;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 0.25rem;
+    max-width: 100%;
+  }
+
+  [data-layout="split"] > aside nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  [data-layout="split"] > aside nav a {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  [data-layout="spotlight"] .campus-spotlight-top {
+    gap: 0.75rem;
+  }
+
+  [data-layout="spotlight"] .campus-spotlight-top .campus-spotlight-cta {
+    flex-shrink: 0;
+    padding-inline: 0.85rem;
+  }
+
+  [data-layout="studio"] .campus-studio-hero {
+    min-height: 16rem;
+  }
+}

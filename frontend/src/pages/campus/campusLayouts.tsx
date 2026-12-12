@@ -1,10 +1,24 @@
-import { Heart } from "lucide-react";
-import type { CSSProperties, ReactNode } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { Briefcase, Building2, CheckCircle2, Heart, Package, Search, TrendingUp } from "lucide-react";
+import { useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { homeFor, useSession } from "../../auth/session";
+import { Modal } from "../../components/Modal";
+import { TrustCompaniesBar } from "../../components/TrustCompaniesBar";
+import { Alert, Badge, Button, Spinner, cx } from "../../components/ui";
 import { campusPageCopy } from "../../lib/campusPage";
 import { siteLayout, type SiteLayoutId } from "../../lib/siteLayouts";
-import type { CampusPublic } from "../../types";
+import { errorMessage } from "../../services/api";
+import { site } from "../../services/endpoints";
+import type { CampusPublic, InstituteEnquiryMarket } from "../../types";
+import { CampusFinalCta, CampusPlatformSections } from "./CampusPlatformSections";
+
+const ENQUIRY_SUGGESTIONS = [
+  "Java fresher 2026",
+  "Python developer",
+  "Data analyst",
+  "React frontend",
+];
 
 const TYPE_LABELS: Record<string, string> = {
   TRAINING_CENTRE: "Training centre",
@@ -40,7 +54,13 @@ function monogram(name: string): string {
 export function CampusMark({ campus, light = false }: { campus: CampusPublic; light?: boolean }) {
   const name = campus.display_name;
   if (campus.logo_url) {
-    return <img src={campus.logo_url} alt="" className="h-10 w-10 rounded-xl object-cover ring-1 ring-white/30" />;
+    return (
+      <img
+        src={campus.logo_url}
+        alt={name}
+        className="h-9 w-auto max-w-[10rem] object-contain object-left sm:h-10 sm:max-w-[12rem]"
+      />
+    );
   }
   return (
     <span
@@ -56,6 +76,23 @@ export function CampusMark({ campus, light = false }: { campus: CampusPublic; li
   );
 }
 
+function CampusBrandLink({ campus, light = false }: { campus: CampusPublic; light?: boolean }) {
+  const hasLogo = Boolean(campus.logo_url?.trim());
+  return (
+    <Link
+      to="/"
+      className={
+        light
+          ? "flex min-w-0 items-center gap-2.5 font-semibold text-white sm:gap-3"
+          : "flex min-w-0 items-center gap-2.5 font-semibold text-slate-900 sm:gap-3"
+      }
+    >
+      <CampusMark campus={campus} light={light} />
+      {!hasLogo && <span className="truncate text-sm sm:text-base">{campus.display_name}</span>}
+    </Link>
+  );
+}
+
 export function CampusBar({ campus, nav = false }: { campus: CampusPublic; nav?: boolean }) {
   const { data: user } = useSession();
   const home = user ? homeFor(user) : null;
@@ -63,32 +100,34 @@ export function CampusBar({ campus, nav = false }: { campus: CampusPublic; nav?:
   const actionLabel = home ? "Open workspace" : "Sign in";
   return (
     <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-        <Link to="/" className="flex min-w-0 items-center gap-3 font-semibold text-slate-900">
-          <CampusMark campus={campus} />
-          <span className="truncate">{campus.display_name}</span>
-        </Link>
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:gap-4 sm:px-6">
+        <CampusBrandLink campus={campus} />
         {nav && (
-          <nav className="hidden items-center gap-6 text-sm text-slate-600 md:flex" aria-label="Campus">
+          <nav className="hidden items-center gap-5 text-sm text-slate-600 lg:flex" aria-label="Campus">
+            <a href="#features" className="hover:text-slate-900">Features</a>
+            <a href="#how" className="hover:text-slate-900">How it works</a>
+            <a href="#interview" className="hover:text-slate-900">Interviews</a>
             <a href="#programs" className="hover:text-slate-900">Programs</a>
-            <a href="#advantage" className="hover:text-slate-900">Advantage</a>
             <a href="#placements" className="hover:text-slate-900">Placements</a>
-            <a href="#reviews" className="hover:text-slate-900">Reviews</a>
-            <a href="#join" className="hover:text-slate-900">How to join</a>
+            <a href="#join" className="hover:text-slate-900">Join</a>
             <a href="#contact" className="hover:text-slate-900">Contact</a>
           </nav>
         )}
-        <Link to={action} className="inline-flex items-center rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700">
+        <Link
+          to={action}
+          className="inline-flex shrink-0 items-center rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700"
+        >
           {actionLabel}
         </Link>
       </div>
       {nav && (
-        <nav className="flex gap-4 border-t border-slate-200/80 px-4 py-2 text-sm text-slate-600 md:hidden" aria-label="Campus">
+        <nav className="campus-nav-scroll border-t border-slate-200/80 px-4 py-2 text-sm text-slate-600 lg:hidden" aria-label="Campus">
+          <a href="#features" className="hover:text-slate-900">Features</a>
+          <a href="#how" className="hover:text-slate-900">How it works</a>
+          <a href="#interview" className="hover:text-slate-900">Interviews</a>
           <a href="#programs" className="hover:text-slate-900">Programs</a>
-          <a href="#advantage" className="hover:text-slate-900">Advantage</a>
           <a href="#placements" className="hover:text-slate-900">Placements</a>
-          <a href="#reviews" className="hover:text-slate-900">Reviews</a>
-          <a href="#join" className="hover:text-slate-900">How to join</a>
+          <a href="#join" className="hover:text-slate-900">Join</a>
           <a href="#contact" className="hover:text-slate-900">Contact</a>
         </nav>
       )}
@@ -113,17 +152,184 @@ function Cta({ href, className, children }: { href: string; className: string; c
   return <a href={href} className={className}>{children}</a>;
 }
 
-function Notices({ campus }: { campus: CampusPublic }) {
+function CampusEnquiryResult({ result }: { result: InstituteEnquiryMarket }) {
+  return (
+    <div className="space-y-5">
+      <p className="text-sm leading-relaxed text-slate-600">{result.note}</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {[
+          { icon: Briefcase, label: "Matching jobs", value: result.jobs_available, hint: `Across ${result.students_searched} campus student${result.students_searched === 1 ? "" : "s"}` },
+          { icon: CheckCircle2, label: "Applications sent", value: result.applications_submitted, hint: `${result.students_applied} student${result.students_applied === 1 ? "" : "s"} applied` },
+          { icon: Building2, label: "Top companies", value: result.top_companies.length, hint: result.top_companies[0]?.company || "No company matches yet" },
+          { icon: Package, label: "Max package", value: result.max_package?.label || "—", hint: result.salary_samples ? `From ${result.salary_samples} job${result.salary_samples === 1 ? "" : "s"} with salary` : "No salary listed" },
+        ].map((card) => {
+          const Icon = card.icon;
+          return (
+            <div key={card.label} className="rounded-xl bg-slate-50 px-3.5 py-3 ring-1 ring-slate-200/80">
+              <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                <Icon className="h-3.5 w-3.5" aria-hidden /> {card.label}
+              </p>
+              <p className="mt-1 text-xl font-semibold tabular-nums text-slate-900">{typeof card.value === "number" ? card.value.toLocaleString() : card.value}</p>
+              <p className="mt-0.5 text-xs text-slate-500">{card.hint}</p>
+            </div>
+          );
+        })}
+      </div>
+      {result.tokens.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {result.tokens.map((token) => <Badge key={token} tone="slate">{token}</Badge>)}
+        </div>
+      )}
+      {result.top_companies.length > 0 && (
+        <div>
+          <h3 className="text-sm font-semibold text-slate-900">Top companies</h3>
+          <ul className="mt-2 divide-y divide-slate-100 overflow-hidden rounded-xl ring-1 ring-slate-200/80">
+            {result.top_companies.map((row) => (
+              <li key={row.company} className="flex items-center justify-between gap-3 bg-white px-3.5 py-2.5 text-sm">
+                <span className="font-medium text-slate-900">{row.company}</span>
+                <span className="shrink-0 text-xs text-slate-500">{row.jobs} job{row.jobs === 1 ? "" : "s"} · {row.applied} applied</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {result.top_titles.length > 0 && (
+        <div>
+          <h3 className="text-sm font-semibold text-slate-900">Common titles</h3>
+          <ul className="mt-2 flex flex-wrap gap-2">
+            {result.top_titles.map((row) => (
+              <li key={row.title} className="rounded-full bg-slate-50 px-3 py-1 text-xs text-slate-700 ring-1 ring-slate-200">
+                {row.title} · {row.jobs}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {result.recorded_placements.length > 0 && (
+        <div>
+          <h3 className="text-sm font-semibold text-slate-900">Recorded campus placements</h3>
+          <ul className="mt-2 divide-y divide-slate-100 overflow-hidden rounded-xl ring-1 ring-slate-200/80">
+            {result.recorded_placements.map((row, index) => (
+              <li key={`${row.company}-${row.role}-${index}`} className="bg-white px-3.5 py-2.5 text-sm">
+                <p className="font-medium text-slate-900">{row.role || "Role"}{row.company ? ` · ${row.company}` : ""}</p>
+                <p className="text-xs text-slate-500">{[row.student, row.year].filter(Boolean).join(" · ") || "Campus placement record"}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CampusWalkInEnquiry({ campusName }: { campusName: string }) {
+  const [enquiry, setEnquiry] = useState("");
+  const [open, setOpen] = useState(false);
+  const [result, setResult] = useState<InstituteEnquiryMarket | null>(null);
+  const [localError, setLocalError] = useState("");
+  const search = useMutation({
+    mutationFn: (q: string) => site.campusEnquiryMarket(q),
+    onSuccess: (data) => {
+      setResult(data);
+      setOpen(true);
+      setLocalError("");
+    },
+    onError: (e) => setLocalError(errorMessage(e)),
+  });
+
+  function run(raw: string) {
+    const q = raw.trim();
+    if (q.length < 2) {
+      setLocalError("Enter a role or skill to search.");
+      return;
+    }
+    setEnquiry(q);
+    search.mutate(q);
+  }
+
+  function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    run(enquiry);
+  }
+
+  return (
+    <>
+      <aside className="rounded-2xl bg-white/10 p-5 ring-1 ring-white/20 backdrop-blur-sm sm:rounded-3xl sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold text-white">Walk-in Enquiry</h2>
+            <p className="mt-1 text-sm text-white/75">Match your profile against past {campusName} job searches</p>
+          </div>
+          <span className="inline-flex items-center gap-1 text-xs font-medium text-white/80">
+            <TrendingUp className="h-3.5 w-3.5" aria-hidden /> Live campus data
+          </span>
+        </div>
+        <form className="mt-4 space-y-3" onSubmit={onSubmit}>
+          <label className="relative block">
+            <span className="sr-only">Your profile or role</span>
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-white/50" aria-hidden />
+            <input
+              value={enquiry}
+              onChange={(e) => setEnquiry(e.target.value.slice(0, 160))}
+              placeholder="Java fresher 2026 passout"
+              maxLength={160}
+              className="block w-full rounded-2xl border-0 bg-white/15 py-3 pl-10 pr-4 text-sm text-white ring-1 ring-inset ring-white/25 transition placeholder:text-white/45 focus:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white/50"
+            />
+          </label>
+          <Button type="submit" loading={search.isPending} className="w-full rounded-2xl bg-white py-3 text-brand-700 hover:bg-brand-50">
+            Check openings
+          </Button>
+        </form>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {ENQUIRY_SUGGESTIONS.map((hint) => (
+            <button
+              key={hint}
+              type="button"
+              onClick={() => run(hint)}
+              disabled={search.isPending}
+              className={cx(
+                "rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-white ring-1 ring-white/20 transition hover:bg-white/20 disabled:opacity-60",
+              )}
+            >
+              {hint}
+            </button>
+          ))}
+        </div>
+        {localError && (
+          <div className="mt-3">
+            <Alert kind="error">{localError}</Alert>
+          </div>
+        )}
+        {search.isPending && (
+          <div className="mt-3 flex justify-center">
+            <Spinner label="Checking openings" />
+          </div>
+        )}
+      </aside>
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        title={result ? `Openings for “${result.query}”` : "Walk-in enquiry"}
+        size="xl"
+        footer={<Button variant="secondary" onClick={() => setOpen(false)}>Close</Button>}
+      >
+        {result && <CampusEnquiryResult result={result} />}
+      </Modal>
+    </>
+  );
+}
+
+function Notices({ campus, className = "mx-auto max-w-6xl px-4 pt-8 sm:px-6" }: { campus: CampusPublic; className?: string }) {
   if (!campus.setup_pending && !campus.suspended) return null;
   return (
-    <div className="mx-auto max-w-6xl px-4 pt-8 sm:px-6">
+    <div className={className}>
       {campus.setup_pending && (
-        <p className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">
+        <p className="break-words rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">
           {campus.display_name} is still being set up. You can look around now. Seats open after the campus is approved.
         </p>
       )}
       {campus.suspended && (
-        <p className="mt-3 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-800 ring-1 ring-red-200">
+        <p className="mt-3 break-words rounded-xl bg-red-50 px-4 py-3 text-sm text-red-800 ring-1 ring-red-200">
           {campus.display_name} is paused. Sign-in stays available, and new seats are on hold.
         </p>
       )}
@@ -143,10 +349,10 @@ function PoweredBy() {
 function Footer({ campus, copy, light = false }: { campus: CampusPublic; copy: Copy; light?: boolean }) {
   return (
     <footer className={light ? "mt-auto border-t border-slate-200 bg-white text-slate-600" : "mt-auto bg-slate-950 text-slate-300"}>
-      <div className="mx-auto flex max-w-6xl flex-wrap items-start justify-between gap-6 px-4 py-10 sm:px-6">
-        <div>
-          <p className={light ? "text-base font-semibold text-slate-900" : "text-base font-semibold text-white"}>{campus.display_name}</p>
-          <p className="mt-1 text-sm">{campus.hostname}</p>
+      <div className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-10 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between sm:px-6">
+        <div className="min-w-0">
+          <p className={light ? "break-words text-base font-semibold text-slate-900" : "break-words text-base font-semibold text-white"}>{campus.display_name}</p>
+          <p className="mt-1 break-all text-sm">{campus.hostname}</p>
         </div>
         <div className="flex gap-4 text-sm">
           <Link to="/privacy" className={light ? "hover:text-slate-900" : "hover:text-white"}>Privacy</Link>
@@ -154,8 +360,8 @@ function Footer({ campus, copy, light = false }: { campus: CampusPublic; copy: C
         </div>
       </div>
       <div className={light ? "border-t border-slate-200" : "border-t border-white/10"}>
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4 text-sm sm:px-6">
-          <p>{copy.copyright}</p>
+        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-4 text-sm sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-6">
+          <p className="break-words">{copy.copyright}</p>
           {light ? (
             <a href="https://applyxai.com" className="inline-flex items-center gap-1.5 text-slate-900">
               <Heart className="h-3.5 w-3.5 fill-rose-500 text-rose-500" aria-hidden />
@@ -202,8 +408,8 @@ function AdvantageBlock({ copy, variant }: { copy: Copy; variant: "band" | "page
   }
   if (variant === "page") {
     return (
-      <section id="advantage" className="scroll-mt-24 border-t border-slate-200 bg-slate-950 px-6 py-14 text-white sm:px-10">
-        <h2 className="text-2xl font-semibold tracking-tight">{copy.advantagesTitle}</h2>
+      <section id="advantage" className="scroll-mt-24 border-t border-slate-200 bg-slate-950 px-4 py-10 text-white sm:px-6 sm:py-14 lg:px-10">
+        <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">{copy.advantagesTitle}</h2>
         <div className="mt-8 grid gap-8 md:grid-cols-3">
           {copy.advantages.map((item, index) => (
             <article key={item.title}>
@@ -236,8 +442,8 @@ function AdvantageBlock({ copy, variant }: { copy: Copy; variant: "band" | "page
   }
   return (
     <section id="advantage" className="scroll-mt-24 bg-slate-950 text-white">
-      <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
-        <h2 className="text-2xl font-semibold tracking-tight">{copy.advantagesTitle}</h2>
+      <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16">
+        <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">{copy.advantagesTitle}</h2>
         <div className="mt-8 grid gap-8 md:grid-cols-3">
           {copy.advantages.map((item, index) => (
             <article key={item.title}>
@@ -332,12 +538,12 @@ function StorySections({ copy, variant }: { copy: Copy; variant: "classic" | "pa
   if (variant === "page") {
     return (
       <>
-        <section id="placements" className="scroll-mt-24 border-t border-slate-200 bg-white px-6 py-14 sm:px-10">
-          <h2 className="text-2xl font-semibold tracking-tight text-slate-900">{copy.placementsTitle}</h2>
+        <section id="placements" className="scroll-mt-24 border-t border-slate-200 bg-white px-4 py-10 sm:px-6 sm:py-14 lg:px-10">
+          <h2 className="text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">{copy.placementsTitle}</h2>
           <PlacementCards copy={copy} cardClass={card} />
         </section>
-        <section id="reviews" className="scroll-mt-24 bg-app-page px-6 py-14 sm:px-10">
-          <h2 className="text-2xl font-semibold tracking-tight text-slate-900">{copy.reviewsTitle}</h2>
+        <section id="reviews" className="scroll-mt-24 bg-app-page px-4 py-10 sm:px-6 sm:py-14 lg:px-10">
+          <h2 className="text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">{copy.reviewsTitle}</h2>
           <ReviewCards copy={copy} cardClass={card} />
         </section>
       </>
@@ -346,14 +552,14 @@ function StorySections({ copy, variant }: { copy: Copy; variant: "classic" | "pa
   return (
     <>
       <section id="placements" className="scroll-mt-24 bg-white">
-        <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
-          <h2 className="text-2xl font-semibold tracking-tight text-slate-900">{copy.placementsTitle}</h2>
+        <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16">
+          <h2 className="text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">{copy.placementsTitle}</h2>
           <PlacementCards copy={copy} cardClass={card} />
         </div>
       </section>
       <section id="reviews" className="scroll-mt-24 bg-slate-50">
-        <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
-          <h2 className="text-2xl font-semibold tracking-tight text-slate-900">{copy.reviewsTitle}</h2>
+        <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16">
+          <h2 className="text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">{copy.reviewsTitle}</h2>
           <ReviewCards copy={copy} cardClass={card} />
         </div>
       </section>
@@ -365,8 +571,12 @@ function ContactLines({ campus }: { campus: CampusPublic }) {
   if (!campus.support_email && !campus.phone) return null;
   return (
     <div className="mt-4 space-y-2 text-sm font-medium">
-      {campus.support_email && <p><a className="underline" href={`mailto:${campus.support_email}`}>{campus.support_email}</a></p>}
-      {campus.phone && <p>{campus.phone}</p>}
+      {campus.support_email && (
+        <p className="break-all">
+          <a className="underline" href={`mailto:${campus.support_email}`}>{campus.support_email}</a>
+        </p>
+      )}
+      {campus.phone && <p className="break-words">{campus.phone}</p>}
     </div>
   );
 }
@@ -378,30 +588,28 @@ function ClassicLayout({ model }: { model: CampusHomeModel }) {
       <CampusBar campus={campus} nav />
       <main className="flex-1">
         <section className="relative overflow-hidden bg-brand-700 text-white" style={bannerStyle}>
-          <div className="mx-auto grid max-w-6xl gap-10 px-4 py-16 sm:px-6 lg:grid-cols-[1.2fr_0.8fr] lg:items-center lg:py-24">
-            <div>
-              <p className="text-sm font-medium uppercase tracking-[0.18em] text-white/70">{kind}</p>
-              <h1 className="mt-3 max-w-xl text-4xl font-semibold tracking-tight sm:text-5xl">{copy.headline}</h1>
-              <p className="mt-4 max-w-lg text-lg leading-8 text-white/85">{copy.tagline}</p>
-              <div className="mt-8 flex flex-wrap gap-3">
-                <Cta href={ctaHref} className="inline-flex items-center rounded-lg bg-white px-4 py-2.5 text-sm font-medium text-brand-700 hover:bg-brand-50">{copy.ctaLabel}</Cta>
-                <Link to="/register" className="inline-flex items-center rounded-lg px-4 py-2.5 text-sm font-medium text-white ring-1 ring-white/40 hover:bg-white/10">Create a student account</Link>
+          <div className="mx-auto grid max-w-6xl gap-8 px-4 py-12 sm:gap-10 sm:px-6 sm:py-16 lg:grid-cols-[1.2fr_0.8fr] lg:items-center lg:py-24">
+            <div className="min-w-0">
+              <p className="text-xs font-medium uppercase tracking-[0.18em] text-white/70 sm:text-sm">{kind}</p>
+              <h1 className="campus-hero-title mt-3 max-w-xl text-3xl font-semibold tracking-tight sm:text-4xl lg:text-5xl">{copy.headline}</h1>
+              <p className="campus-hero-lede mt-4 max-w-lg text-base leading-7 text-white/85 sm:text-lg sm:leading-8">{copy.tagline}</p>
+              <div className="campus-cta-row mt-8">
+                <Cta href={ctaHref} className="inline-flex items-center justify-center rounded-lg bg-white px-4 py-2.5 text-sm font-medium text-brand-700 hover:bg-brand-50">{copy.ctaLabel}</Cta>
+                <Link to="/register" className="inline-flex items-center justify-center rounded-lg px-4 py-2.5 text-sm font-medium text-white ring-1 ring-white/40 hover:bg-white/10">Create a student account</Link>
               </div>
             </div>
-            <aside className="rounded-3xl bg-white/10 p-6 ring-1 ring-white/20 backdrop-blur-sm">
-              <p className="text-sm font-medium text-white/70">For invited students</p>
-              <p className="mt-2 text-2xl font-semibold tracking-tight">{campus.display_name}</p>
-              <p className="mt-3 break-all text-sm text-white/80">{campus.hostname}</p>
-              <ul className="mt-5 space-y-2 text-sm leading-6 text-white/85">
-                <li>Only people invited by this campus can sign in.</li>
-                <li>Your seat, practice, and applications stay with this campus.</li>
-              </ul>
-            </aside>
+            <CampusWalkInEnquiry campusName={campus.display_name} />
           </div>
         </section>
+        <TrustCompaniesBar label="Companies students prepare for" />
+        <CampusPlatformSections
+          campusName={campus.display_name}
+          ctaHref={ctaHref}
+          ctaLabel={copy.ctaLabel}
+        />
         <Notices campus={campus} />
-        <section id="programs" className="scroll-mt-24 mx-auto max-w-6xl px-4 py-16 sm:px-6">
-          <h2 className="text-2xl font-semibold tracking-tight text-slate-900">{copy.highlightsTitle}</h2>
+        <section id="programs" className="scroll-mt-24 mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16">
+          <h2 className="text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">{copy.highlightsTitle}</h2>
           <div className="mt-6 grid gap-4 md:grid-cols-3">
             {copy.highlights.map((item, index) => (
               <article key={item.title} className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200/80">
@@ -415,9 +623,9 @@ function ClassicLayout({ model }: { model: CampusHomeModel }) {
         <AdvantageBlock copy={copy} variant="band" />
         <StorySections copy={copy} variant="classic" />
         <section id="join" className="scroll-mt-24 border-y border-slate-200/80 bg-white">
-          <div className="mx-auto grid max-w-6xl gap-10 px-4 py-16 sm:px-6 lg:grid-cols-2">
-            <div>
-              <h2 className="text-2xl font-semibold tracking-tight">{copy.stepsTitle}</h2>
+          <div className="mx-auto grid max-w-6xl gap-8 px-4 py-12 sm:gap-10 sm:px-6 sm:py-16 lg:grid-cols-2">
+            <div className="min-w-0">
+              <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">{copy.stepsTitle}</h2>
               <ol className="mt-6 space-y-4">
                 {copy.steps.map((step, index) => (
                   <li key={step} className="flex gap-4">
@@ -434,6 +642,11 @@ function ClassicLayout({ model }: { model: CampusHomeModel }) {
             </div>
           </div>
         </section>
+        <CampusFinalCta
+          campusName={campus.display_name}
+          ctaHref={ctaHref}
+          ctaLabel={copy.ctaLabel}
+        />
       </main>
       <Footer campus={campus} copy={copy} />
     </div>
@@ -445,11 +658,21 @@ function SplitLayout({ model }: { model: CampusHomeModel }) {
   return (
     <div data-layout="split" className="flex min-h-screen flex-col lg:flex-row">
       <aside className="bg-brand-700 text-white lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-80 lg:shrink-0 lg:flex-col lg:justify-between">
-        <div className="px-6 py-8">
-          <CampusMark campus={campus} light />
-          <p className="mt-8 text-xs font-medium uppercase tracking-[0.2em] text-white/70">{kind}</p>
-          <p className="mt-2 text-3xl font-semibold tracking-tight">{campus.display_name}</p>
-          <nav className="mt-8 flex flex-col gap-3 text-sm text-white/85" aria-label="Campus">
+        <div className="px-4 py-6 sm:px-6 sm:py-8">
+          <div className="flex items-center gap-3 lg:block">
+            <CampusMark campus={campus} light />
+            {!campus.logo_url?.trim() ? (
+              <div className="min-w-0 lg:mt-8">
+                <p className="text-[0.65rem] font-medium uppercase tracking-[0.2em] text-white/70 sm:text-xs lg:mt-0">{kind}</p>
+                <p className="mt-1 truncate text-xl font-semibold tracking-tight sm:text-2xl lg:mt-2 lg:whitespace-normal lg:break-words lg:text-3xl">{campus.display_name}</p>
+              </div>
+            ) : (
+              <div className="min-w-0 lg:mt-6">
+                <p className="text-[0.65rem] font-medium uppercase tracking-[0.2em] text-white/70 sm:text-xs">{kind}</p>
+              </div>
+            )}
+          </div>
+          <nav className="mt-5 flex flex-col gap-3 text-sm text-white/85 lg:mt-8" aria-label="Campus">
             <a href="#programs" className="hover:text-white">Programs</a>
             <a href="#advantage" className="hover:text-white">Advantage</a>
             <a href="#placements" className="hover:text-white">Placements</a>
@@ -458,27 +681,33 @@ function SplitLayout({ model }: { model: CampusHomeModel }) {
             <a href="#contact" className="hover:text-white">Contact</a>
           </nav>
         </div>
-        <div className="px-6 py-6 text-sm text-white/80">
+        <div className="hidden px-6 py-6 text-sm text-white/80 lg:block">
           <p className="break-all">{campus.hostname}</p>
           <ContactLines campus={campus} />
         </div>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col bg-white">
-        <header className="flex items-center justify-between border-b border-slate-200 px-6 py-4 lg:justify-end">
-          <span className="font-semibold text-slate-900 lg:hidden">{campus.display_name}</span>
-          <Cta href={ctaHref} className="inline-flex items-center rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700">{copy.ctaLabel}</Cta>
+        <header className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 sm:px-6 sm:py-4 lg:justify-end">
+          <div className="min-w-0 lg:hidden">
+            {campus.logo_url?.trim() ? (
+              <img src={campus.logo_url} alt={campus.display_name} className="h-8 w-auto max-w-[9rem] object-contain object-left" />
+            ) : (
+              <span className="truncate font-semibold text-slate-900">{campus.display_name}</span>
+            )}
+          </div>
+          <Cta href={ctaHref} className="inline-flex shrink-0 items-center rounded-lg bg-brand-600 px-3 py-2 text-sm font-medium text-white hover:bg-brand-700">{copy.ctaLabel}</Cta>
         </header>
         <main className="flex-1">
-          <Notices campus={campus} />
-          <section className="px-6 py-14 sm:px-10 lg:py-20">
-            <h1 className="max-w-2xl text-4xl font-semibold tracking-tight text-slate-900 sm:text-5xl">{copy.headline}</h1>
-            <p className="mt-4 max-w-xl text-lg leading-8 text-slate-600">{copy.tagline}</p>
-            <div className="mt-8">
-              <Cta href={ctaHref} className="inline-flex items-center rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-700">{copy.ctaLabel}</Cta>
+          <Notices campus={campus} className="px-4 pt-6 sm:px-6 sm:pt-8" />
+          <section className="px-4 py-10 sm:px-6 sm:py-14 lg:px-10 lg:py-20">
+            <h1 className="campus-hero-title max-w-2xl text-3xl font-semibold tracking-tight text-slate-900 sm:text-4xl lg:text-5xl">{copy.headline}</h1>
+            <p className="campus-hero-lede mt-4 max-w-xl text-base leading-7 text-slate-600 sm:text-lg sm:leading-8">{copy.tagline}</p>
+            <div className="campus-cta-row mt-8">
+              <Cta href={ctaHref} className="inline-flex items-center justify-center rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-700">{copy.ctaLabel}</Cta>
             </div>
           </section>
-          <section id="programs" className="scroll-mt-24 border-t border-slate-200 px-6 py-14 sm:px-10">
-            <h2 className="text-2xl font-semibold tracking-tight">{copy.highlightsTitle}</h2>
+          <section id="programs" className="scroll-mt-24 border-t border-slate-200 px-4 py-10 sm:px-6 sm:py-14 lg:px-10">
+            <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">{copy.highlightsTitle}</h2>
             <ol className="mt-8 divide-y divide-slate-200">
               {copy.highlights.map((item, index) => (
                 <li key={item.title} className="grid gap-2 py-5 sm:grid-cols-[4rem_1fr]">
@@ -493,8 +722,8 @@ function SplitLayout({ model }: { model: CampusHomeModel }) {
           </section>
           <AdvantageBlock copy={copy} variant="page" />
           <StorySections copy={copy} variant="page" />
-          <section id="join" className="scroll-mt-24 bg-app-page px-6 py-14 sm:px-10">
-            <h2 className="text-2xl font-semibold tracking-tight">{copy.stepsTitle}</h2>
+          <section id="join" className="scroll-mt-24 bg-app-page px-4 py-10 sm:px-6 sm:py-14 lg:px-10">
+            <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">{copy.stepsTitle}</h2>
             <ol className="mt-8 grid gap-6 md:grid-cols-3">
               {copy.steps.map((step, index) => (
                 <li key={step}>
@@ -504,8 +733,8 @@ function SplitLayout({ model }: { model: CampusHomeModel }) {
               ))}
             </ol>
           </section>
-          <section id="contact" className="scroll-mt-24 px-6 py-14 sm:px-10">
-            <h2 className="text-2xl font-semibold tracking-tight">{copy.contactTitle}</h2>
+          <section id="contact" className="scroll-mt-24 px-4 py-10 sm:px-6 sm:py-14 lg:px-10">
+            <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">{copy.contactTitle}</h2>
             <p className="mt-3 max-w-xl text-sm leading-6 text-slate-600">{copy.contactNote}</p>
           </section>
         </main>
@@ -519,19 +748,19 @@ function EditorialLayout({ model }: { model: CampusHomeModel }) {
   const { campus, copy, kind, ctaHref, bannerStyle } = model;
   return (
     <div data-layout="editorial" className="flex min-h-screen flex-col bg-white">
-      <header className="mx-auto flex w-full max-w-3xl items-center justify-between px-6 py-8">
-        <Link to="/" className="text-sm font-semibold tracking-wide text-slate-900">{campus.display_name}</Link>
-        <Cta href={ctaHref} className="text-sm font-medium text-brand-700 hover:underline">{copy.ctaLabel}</Cta>
+      <header className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3 px-4 py-6 sm:px-6 sm:py-8">
+        <CampusBrandLink campus={campus} />
+        <Cta href={ctaHref} className="shrink-0 text-sm font-medium text-brand-700 hover:underline">{copy.ctaLabel}</Cta>
       </header>
-      <main className="mx-auto w-full max-w-3xl flex-1 px-6 pb-20">
+      <main className="mx-auto w-full max-w-3xl flex-1 px-4 pb-16 sm:px-6 sm:pb-20">
         <p className="text-xs font-medium uppercase tracking-[0.22em] text-brand-700">{kind}</p>
-        <h1 className="mt-5 text-4xl font-semibold tracking-tight text-slate-900 sm:text-6xl">{copy.headline}</h1>
-        <p className="mt-6 text-xl leading-8 text-slate-600">{copy.tagline}</p>
+        <h1 className="campus-hero-title mt-5 text-3xl font-semibold tracking-tight text-slate-900 sm:text-5xl lg:text-6xl">{copy.headline}</h1>
+        <p className="campus-hero-lede mt-5 text-lg leading-7 text-slate-600 sm:mt-6 sm:text-xl sm:leading-8">{copy.tagline}</p>
         <div className="mt-8">
           <Cta href={ctaHref} className="inline-flex items-center border-b-2 border-brand-600 pb-1 text-sm font-semibold text-slate-900">{copy.ctaLabel}</Cta>
         </div>
-        {bannerStyle && <div className="mt-10 h-56 rounded-2xl bg-brand-700 bg-cover bg-center" style={bannerStyle} />}
-        <Notices campus={campus} />
+        {bannerStyle && <div className="mt-10 h-40 rounded-2xl bg-brand-700 bg-cover bg-center sm:h-56" style={bannerStyle} />}
+        <Notices campus={campus} className="pt-8" />
         <section id="programs" className="scroll-mt-24 mt-14 border-t border-slate-200 pt-10">
           <h2 className="text-sm font-semibold uppercase tracking-[0.18em] text-slate-500">{copy.highlightsTitle}</h2>
           <div className="mt-6 divide-y divide-slate-200">
@@ -571,11 +800,11 @@ function SpotlightLayout({ model }: { model: CampusHomeModel }) {
   const { campus, copy, kind, ctaHref, bannerStyle } = model;
   return (
     <div data-layout="spotlight" className="flex min-h-screen flex-col">
-      <section className="relative flex min-h-[78vh] items-center justify-center bg-brand-700 px-4 text-center text-white" style={bannerStyle}>
+      <section className="relative flex min-h-[70vh] items-center justify-center bg-brand-700 px-4 pb-20 pt-28 text-center text-white sm:min-h-[78vh] sm:pb-24 sm:pt-24" style={bannerStyle}>
         <div className="absolute inset-x-0 top-0">
-          <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-5 sm:px-6">
-            <Link to="/" className="text-sm font-semibold text-white">{campus.display_name}</Link>
-            <nav className="hidden gap-6 text-sm text-white/80 sm:flex" aria-label="Campus">
+          <div className="campus-spotlight-top mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-4 sm:px-6 sm:py-5">
+            <CampusBrandLink campus={campus} light />
+            <nav className="hidden gap-6 text-sm text-white/80 md:flex" aria-label="Campus">
               <a href="#programs" className="hover:text-white">Programs</a>
               <a href="#advantage" className="hover:text-white">Advantage</a>
               <a href="#placements" className="hover:text-white">Placements</a>
@@ -583,19 +812,27 @@ function SpotlightLayout({ model }: { model: CampusHomeModel }) {
               <a href="#join" className="hover:text-white">How to join</a>
               <a href="#contact" className="hover:text-white">Contact</a>
             </nav>
-            <Cta href={ctaHref} className="rounded-full bg-white px-4 py-2 text-sm font-medium text-brand-700">{copy.ctaLabel}</Cta>
+            <Cta href={ctaHref} className="campus-spotlight-cta shrink-0 rounded-full bg-white px-3 py-2 text-sm font-medium text-brand-700 sm:px-4">{copy.ctaLabel}</Cta>
           </div>
+          <nav className="campus-nav-scroll justify-center px-4 pb-3 text-sm text-white/80 md:hidden" aria-label="Campus">
+            <a href="#programs" className="hover:text-white">Programs</a>
+            <a href="#advantage" className="hover:text-white">Advantage</a>
+            <a href="#placements" className="hover:text-white">Placements</a>
+            <a href="#reviews" className="hover:text-white">Reviews</a>
+            <a href="#join" className="hover:text-white">How to join</a>
+            <a href="#contact" className="hover:text-white">Contact</a>
+          </nav>
         </div>
-        <div className="max-w-3xl">
-          <p className="text-sm font-medium uppercase tracking-[0.2em] text-white/70">{kind}</p>
-          <h1 className="mt-4 text-4xl font-semibold tracking-tight sm:text-6xl">{copy.headline}</h1>
-          <p className="mx-auto mt-5 max-w-xl text-lg leading-8 text-white/85">{copy.tagline}</p>
+        <div className="max-w-3xl px-1">
+          <p className="text-xs font-medium uppercase tracking-[0.2em] text-white/70 sm:text-sm">{kind}</p>
+          <h1 className="campus-hero-title mt-4 text-3xl font-semibold tracking-tight sm:text-5xl lg:text-6xl">{copy.headline}</h1>
+          <p className="campus-hero-lede mx-auto mt-4 max-w-xl text-base leading-7 text-white/85 sm:mt-5 sm:text-lg sm:leading-8">{copy.tagline}</p>
         </div>
       </section>
       <Notices campus={campus} />
-      <section id="programs" className="scroll-mt-24 relative z-10 -mt-16 mx-auto grid w-full max-w-6xl gap-4 px-4 md:grid-cols-3">
+      <section id="programs" className="scroll-mt-24 relative z-10 -mt-12 mx-auto grid w-full max-w-6xl gap-4 px-4 sm:-mt-16 md:grid-cols-3">
         {copy.highlights.map((item) => (
-          <article key={item.title} className="rounded-2xl bg-white p-6 shadow-lg ring-1 ring-slate-200/80">
+          <article key={item.title} className="rounded-2xl bg-white p-5 shadow-lg ring-1 ring-slate-200/80 sm:p-6">
             <h2 className="text-base font-semibold text-slate-900">{item.title}</h2>
             <p className="mt-2 text-sm leading-6 text-slate-600">{item.body}</p>
           </article>
@@ -625,26 +862,23 @@ function StudioLayout({ model }: { model: CampusHomeModel }) {
   const { campus, copy, kind, ctaHref, bannerStyle } = model;
   return (
     <div data-layout="studio" className="flex min-h-screen flex-col bg-app-page">
-      <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 py-6 sm:px-6">
-        <header className="mb-4 flex items-center justify-between rounded-2xl bg-white px-4 py-3 shadow-sm ring-1 ring-slate-200/80">
-          <Link to="/" className="flex min-w-0 items-center gap-3 font-semibold text-slate-900">
-            <CampusMark campus={campus} />
-            <span className="truncate">{campus.display_name}</span>
-          </Link>
-          <Cta href={ctaHref} className="inline-flex items-center rounded-full bg-brand-600 px-4 py-2 text-sm font-medium text-white">{copy.ctaLabel}</Cta>
+      <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-3 py-4 sm:px-6 sm:py-6">
+        <header className="mb-4 flex items-center justify-between gap-3 rounded-2xl bg-white px-3 py-3 shadow-sm ring-1 ring-slate-200/80 sm:px-4">
+          <CampusBrandLink campus={campus} />
+          <Cta href={ctaHref} className="inline-flex shrink-0 items-center rounded-full bg-brand-600 px-3 py-2 text-sm font-medium text-white sm:px-4">{copy.ctaLabel}</Cta>
         </header>
         <main className="grid flex-1 gap-4 md:grid-cols-3">
-          <section className="flex min-h-72 flex-col justify-end rounded-3xl bg-brand-700 p-8 text-white md:col-span-2" style={bannerStyle}>
+          <section className="campus-studio-hero flex min-h-64 flex-col justify-end rounded-2xl bg-brand-700 p-5 text-white sm:min-h-72 sm:rounded-3xl sm:p-8 md:col-span-2" style={bannerStyle}>
             <p className="text-xs font-medium uppercase tracking-[0.18em] text-white/70">{kind}</p>
-            <h1 className="mt-3 max-w-xl text-4xl font-semibold tracking-tight">{copy.headline}</h1>
-            <p className="mt-3 max-w-lg text-sm leading-6 text-white/85">{copy.tagline}</p>
+            <h1 className="campus-hero-title mt-3 max-w-xl text-3xl font-semibold tracking-tight sm:text-4xl">{copy.headline}</h1>
+            <p className="campus-hero-lede mt-3 max-w-lg text-sm leading-6 text-white/85">{copy.tagline}</p>
           </section>
-          <section id="contact" className="scroll-mt-24 rounded-3xl bg-white p-6 ring-1 ring-slate-200/80">
+          <section id="contact" className="scroll-mt-24 rounded-2xl bg-white p-5 ring-1 ring-slate-200/80 sm:rounded-3xl sm:p-6">
             <h2 className="text-lg font-semibold">{copy.contactTitle}</h2>
             <p className="mt-3 text-sm leading-6 text-slate-600">{copy.contactNote}</p>
             <ContactLines campus={campus} />
           </section>
-          <Notices campus={campus} />
+          <Notices campus={campus} className="md:col-span-3" />
           <section id="programs" className="scroll-mt-24 md:col-span-3">
             <h2 className="sr-only">{copy.highlightsTitle}</h2>
             <div className="grid gap-4 md:grid-cols-3">

@@ -1591,9 +1591,13 @@ export interface JobSourceChoice {
 
 export interface SupportThread {
   id: string;
-  user_id: string;
-  email: string;
-  name: string;
+  user_id?: string;
+  email?: string;
+  name?: string;
+  institute_id?: string;
+  institute_name?: string;
+  channel?: string;
+  candidate_user_id?: string;
   last_message_at: string | null;
 }
 

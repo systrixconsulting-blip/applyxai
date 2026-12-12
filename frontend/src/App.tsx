@@ -37,14 +37,15 @@ import {
 import { AdminCandidatesPage, AdminUserPage, AdminUsersPage } from "./pages/admin/Users";
 import { AdminUserLiveInterviewPage } from "./pages/admin/UserCandidate";
 import {
-  InstituteDashboardPage, InstitutePlacementsPage, InstituteProfilePage, InstituteReportsPage,
-  InstituteSettingsPage, InstituteStudentsPage,
+  InstituteDashboardPage, InstituteHomePageEditorPage, InstitutePlacementsPage, InstituteProfilePage,
+  InstituteReportsPage, InstituteSettingsPage, InstituteStudentsPage,
 } from "./pages/institute/Pages";
 import {
   InstituteApplicationsPage,
   InstituteInterviewsPage,
   InstituteOffersPage,
 } from "./pages/institute/Pipeline";
+import { InstituteMessagesPage } from "./pages/institute/Messages";
 import { InstituteStudentPage } from "./pages/institute/Student";
 import {
   PartnerCampaignsPage, PartnerCommissionsPage, PartnerDashboardPage, PartnerInstitutesPage,
@@ -374,6 +375,7 @@ export function App() {
         <Route index element={<InstituteDashboardPage />} />
         <Route path="students" element={<InstituteStudentsPage />} />
         <Route path="students/:id" element={<InstituteStudentPage />} />
+        <Route path="messages" element={<InstituteMessagesPage />} />
         <Route
           path="invitations"
           element={
@@ -412,6 +414,7 @@ export function App() {
         <Route path="offers" element={<InstituteOffersPage />} />
         <Route path="profile" element={<InstituteProfilePage />} />
         <Route path="settings" element={<InstituteSettingsPage />} />
+        <Route path="home-page" element={<InstituteHomePageEditorPage />} />
         <Route path="billing" element={<InstituteBillingPage />} />
         <Route path="notifications" element={<NotificationsPage />} />
         <Route path="*" element={<NotFoundPage />} />

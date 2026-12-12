@@ -53,6 +53,7 @@ const ADMIN_NAV = [
 const INSTITUTE_NAV = [
   { to: "/institute", label: "Dashboard", icon: LayoutDashboard, end: true, group: "Overview" },
   { to: "/institute/students", label: "Students", icon: Users, group: "Overview" },
+  { to: "/institute/messages", label: "Messages", icon: MessageCircle, group: "Overview" },
   { to: "/institute/placements", label: "Placements", icon: Briefcase, group: "Overview" },
   { to: "/institute/reports", label: "Placement Report", icon: ListChecks, group: "Overview" },
   { to: "/institute/applications", label: "Applications", icon: Send, group: "Pipeline" },

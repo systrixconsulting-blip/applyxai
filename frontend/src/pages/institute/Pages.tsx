@@ -1,10 +1,11 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+﻿import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRight,
   Briefcase,
   Building2,
   CalendarCheck,
   CheckCircle2,
+  ExternalLink,
   Eye,
   FileText,
   Globe,
@@ -23,8 +24,8 @@ import {
   Users,
   Wallet,
 } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
+import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { ME_KEY, useSession } from "../../auth/session";
 import { Logo } from "../../components/Logo";
 import { campusPageCopy, sitePageFields } from "../../lib/campusPage";
@@ -293,6 +294,71 @@ function addressTone(status: string): "green" | "amber" | "red" | "slate" {
   if (status === "suspended") return "red";
   if (["pending", "pending_verification", "verified", "waiting_approval", "requested"].includes(status)) return "amber";
   return "slate";
+}
+
+type SettingsDomainRow = {
+  id: string;
+  hostname: string;
+  domain_type: string;
+  verification_status: string;
+  routing_status: string;
+  ssl_status: string;
+  is_active: boolean;
+};
+
+function domainServingLabel(row: SettingsDomainRow): { label: string; tone: "green" | "amber" | "red" | "slate" } {
+  if (row.is_active) return { label: "Live", tone: "green" };
+  const verified = row.verification_status === "verified" || row.verification_status === "not_required";
+  if (!verified) return { label: "Waiting for DNS", tone: "amber" };
+  if (row.routing_status !== "ready") return { label: "Waiting for DNS", tone: "amber" };
+  if (row.ssl_status !== "active" && row.ssl_status !== "not_required") {
+    return { label: "Waiting for TLS", tone: "amber" };
+  }
+  return { label: "Pending", tone: "amber" };
+}
+
+function pickPrimaryCampusSite(
+  form: Pick<InstituteSettings, "custom_domain" | "custom_subdomain">,
+  institute: Institute,
+  domains: SettingsDomainRow[] | undefined,
+): { hostname: string; url: string | null; live: boolean } {
+  const customLive = domains?.find((row) => row.is_active && row.domain_type !== "platform_subdomain");
+  if (customLive) {
+    return { hostname: customLive.hostname, url: `https://${customLive.hostname}`, live: true };
+  }
+  const typed = (form.custom_domain || form.custom_subdomain).trim().toLowerCase().replace(/\.$/, "");
+  if (typed) {
+    const match = domains?.find((row) => row.hostname === typed);
+    if (match?.is_active) {
+      return { hostname: match.hostname, url: `https://${match.hostname}`, live: true };
+    }
+    return { hostname: typed, url: null, live: false };
+  }
+  const platform = institute.domains?.subdomain;
+  if (platform?.hostname) {
+    return {
+      hostname: platform.hostname,
+      url: platform.is_active ? (platform.url || `https://${platform.hostname}`) : null,
+      live: Boolean(platform.is_active),
+    };
+  }
+  const platformRow = domains?.find((row) => row.domain_type === "platform_subdomain");
+  if (platformRow) {
+    return {
+      hostname: platformRow.hostname,
+      url: platformRow.is_active ? `https://${platformRow.hostname}` : null,
+      live: platformRow.is_active,
+    };
+  }
+  return { hostname: "Platform address", url: null, live: false };
+}
+
+function settingsDirty(form: InstituteSettings, saved: InstituteSettings): boolean {
+  const keys = Object.keys(saved) as (keyof InstituteSettings)[];
+  return keys.some((key) => {
+    if (key === "smtp_password") return Boolean(form.smtp_password?.trim());
+    return String(form[key] ?? "") !== String(saved[key] ?? "");
+  });
 }
 
 function settingsOf(row: Institute): InstituteSettings {
@@ -1398,7 +1464,7 @@ export function InstitutePlacementsPage() {
       ) : placements.length === 0 ? (
         <Card>
           <EmptyState icon={<Briefcase className="h-8 w-8" aria-hidden />} title="No placements yet">
-            <p className="mb-4">Add a role, company, student, and year under Brand &amp; home, then Placements. Those records are listed here and on the public site.</p>
+            <p className="mb-4">Add a role, company, student, and year under Home page, then Placements. Those records are listed here and on the public site.</p>
             <ButtonLink to="/institute/settings">Add placements</ButtonLink>
           </EmptyState>
         </Card>
@@ -1558,7 +1624,7 @@ export function InstituteReportsPage() {
           {placements.length === 0 ? (
             <Card className="mb-10">
               <EmptyState icon={<Briefcase className="h-8 w-8" aria-hidden />} title="No placements yet">
-                <p className="mb-4">Add a role, company, student, and year under Brand &amp; home, then Placements. Those records appear here and on the public site.</p>
+                <p className="mb-4">Add a role, company, student, and year under Home page, then Placements. Those records appear here and on the public site.</p>
                 <ButtonLink to="/institute/settings">Add placements</ButtonLink>
               </EmptyState>
             </Card>
@@ -2311,15 +2377,27 @@ function HomePageSettings({
   );
 }
 
-export function InstituteSettingsPage() {
-  const toast = useToast();
-  const client = useQueryClient();
-  const { data, isLoading, error } = useQuery({ queryKey: ["institute", "profile"], queryFn: institute.profile });
-  const domainsQ = useQuery({ queryKey: ["institute", "domains"], queryFn: institute.domains });
-  const edgeQ = useQuery({ queryKey: ["site", "edge-info"], queryFn: site.edgeInfo });
-  const [challengeHint, setChallengeHint] = useState<{ host: string; value: string } | null>(null);
-  const [goLiveLog, setGoLiveLog] = useState<string>("");
-  const [form, setForm] = useState<InstituteSettings>({
+type InstituteSettingsSection = "site" | "brand" | "email";
+
+const INSTITUTE_SETTINGS_NAV: { id: InstituteSettingsSection | "home"; label: string; to: string }[] = [
+  { id: "site", label: "Site", to: "/institute/settings?section=site" },
+  { id: "brand", label: "Brand", to: "/institute/settings?section=brand" },
+  { id: "home", label: "Home page", to: "/institute/home-page" },
+  { id: "email", label: "Email", to: "/institute/settings?section=email" },
+];
+
+function InstituteCampusSettingsNav({ active }: { active: InstituteSettingsSection | "home" }) {
+  return (
+    <AdminSettingsSideNav
+      ariaLabel="Settings sections"
+      value={active}
+      tabs={INSTITUTE_SETTINGS_NAV}
+    />
+  );
+}
+
+function emptyInstituteSettings(): InstituteSettings {
+  return {
     timezone: "Asia/Kolkata", notify_invites: true, notify_acceptances: true, notify_low_seats: true,
     low_seat_threshold: 3, invite_expiry_days: 7, invite_note: "",
     custom_domain: "", custom_subdomain: "", frontend_theme: "ocean", site_layout: "classic",
@@ -2328,11 +2406,27 @@ export function InstituteSettingsPage() {
     ...sitePageFields(null),
     smtp_enabled: false, smtp_host: "", smtp_port: 587, smtp_username: "", smtp_from_address: "",
     smtp_password: "", smtp_password_configured: false,
-  });
+  };
+}
+
+export function InstituteSettingsPage() {
+  const toast = useToast();
+  const client = useQueryClient();
+  const [params] = useSearchParams();
+  const sectionParam = params.get("section");
+  const section: InstituteSettingsSection =
+    sectionParam === "brand" || sectionParam === "email" ? sectionParam : "site";
+  const { data, isLoading, error } = useQuery({ queryKey: ["institute", "profile"], queryFn: institute.profile });
+  const domainsQ = useQuery({ queryKey: ["institute", "domains"], queryFn: institute.domains });
+  const edgeQ = useQuery({ queryKey: ["site", "edge-info"], queryFn: site.edgeInfo });
+  const [challengeHint, setChallengeHint] = useState<{ host: string; value: string } | null>(null);
+  const [goLiveSteps, setGoLiveSteps] = useState<{ step: string; ok: boolean; detail?: string; code?: string }[]>([]);
+  const [form, setForm] = useState<InstituteSettings>(emptyInstituteSettings);
   useEffect(() => { if (data) setForm(settingsOf(data)); }, [data]);
+  const savedSnapshot = useMemo(() => (data ? settingsOf(data) : null), [data]);
+  const dirty = savedSnapshot ? settingsDirty(form, savedSnapshot) : false;
   const applyFrontendTheme = (themeId: string) => {
     setForm((f) => ({ ...f, frontend_theme: themeId }));
-    // Live-update the campus shell colours while editing; Save persists to the server.
     client.setQueryData(ME_KEY, (current: User | null | undefined) => (
       current ? { ...current, frontend_theme: themeId } : current
     ));
@@ -2359,8 +2453,6 @@ export function InstituteSettingsPage() {
     },
     onError: (e) => toast.error(errorMessage(e)),
   });
-  // The upload and remove calls save on the server straight away. Only the logo field of the form changes,
-  // so anything else typed on this page and not saved yet is kept.
   const logoInput = useRef<HTMLInputElement>(null);
   const applyLogo = (updated: Institute) => {
     const logo = settingsOf(updated).logo_url;
@@ -2379,21 +2471,6 @@ export function InstituteSettingsPage() {
     onSuccess: (updated) => { applyLogo(updated); toast.success("Logo removed."); },
     onError: (e) => toast.error(errorMessage(e)),
   });
-  const bannerInput = useRef<HTMLInputElement>(null);
-  const applyBanner = (updated: Institute) => {
-    setForm((f) => ({ ...f, site_banner_url: settingsOf(updated).site_banner_url }));
-  };
-  const uploadBanner = useMutation({
-    mutationFn: (file: File) => institute.uploadBanner(file),
-    onSuccess: (updated) => { applyBanner(updated); toast.success("Banner uploaded."); },
-    onError: (e) => toast.error(errorMessage(e)),
-  });
-  const removeBanner = useMutation({
-    mutationFn: () => institute.deleteBanner(),
-    onSuccess: (updated) => { applyBanner(updated); toast.success("Banner removed."); },
-    onError: (e) => toast.error(errorMessage(e)),
-  });
-  const [section, setSection] = useState<"site" | "brand" | "email">("site");
   const [testTo, setTestTo] = useState("");
   const testMail = useMutation({
     mutationFn: () => institute.testEmail(testTo.trim()),
@@ -2412,8 +2489,7 @@ export function InstituteSettingsPage() {
     onSuccess: (result) => {
       void client.invalidateQueries({ queryKey: ["institute", "domains"] });
       void client.invalidateQueries({ queryKey: ["institute", "profile"] });
-      const lines = (result.steps || []).map((s) => `${s.ok ? "OK" : "WAIT"} ${s.step}: ${s.detail || s.code || ""}`);
-      setGoLiveLog(lines.join("\n"));
+      setGoLiveSteps(result.steps || []);
       const ch = result.challenge || result.steps?.find((s) => s.challenge)?.challenge;
       if (ch && typeof ch.host === "string" && typeof ch.value === "string") {
         setChallengeHint({ host: ch.host, value: ch.value });
@@ -2423,18 +2499,22 @@ export function InstituteSettingsPage() {
     },
     onError: (e) => toast.error(errorMessage(e)),
   });
-  const alertsOn = form.notify_acceptances ? 1 : 0;
   const edgeIpv4 = edgeQ.data?.edge_ipv4 || domainsQ.data?.edge.edge_ipv4 || "";
   const cnameTarget = edgeQ.data?.cname_target || domainsQ.data?.edge.cname_target || "applyxai.com";
+  const domainItems = domainsQ.data?.items as SettingsDomainRow[] | undefined;
+  const primarySite = data ? pickPrimaryCampusSite(form, data, domainItems) : null;
+  const mailboxReady = Boolean(form.smtp_enabled && form.smtp_host.trim());
+
+  if (sectionParam === "home") return <Navigate to="/institute/home-page" replace />;
 
   return (
     <>
       <PageHeader
         title="Settings"
-        description="Domain, branding, the home page, and the mailbox used for candidate emails."
+        description="Domain, branding, and the mailbox used for candidate emails. Edit the public home page from Home page."
         actions={
-          <ButtonLink to="/institute/profile" variant="secondary">
-            Profile
+          <ButtonLink to="/institute/home-page" variant="secondary">
+            Home page
           </ButtonLink>
         }
       />
@@ -2442,439 +2522,613 @@ export function InstituteSettingsPage() {
       {isLoading ? <Spinner /> : error || !data ? (
         <Alert kind="error">{errorMessage(error)}</Alert>
       ) : (
-        <form onSubmit={(e) => { e.preventDefault(); save.mutate(); }} className="space-y-6">
-          <div className="flex flex-wrap gap-2">
-            <Badge tone="brand"><Palette className="mr-1 inline h-3.5 w-3.5" aria-hidden />{instituteTheme(form.frontend_theme).label}</Badge>
-            <Badge tone="slate"><Globe className="mr-1 inline h-3.5 w-3.5" aria-hidden />{form.custom_domain.trim() || form.custom_subdomain.trim() || data.domains?.subdomain?.hostname || "Platform address"}</Badge>
-            <Badge tone={alertsOn ? "green" : "amber"}>{alertsOn ? "Student alerts on" : "Student alerts off"}</Badge>
-            <Badge tone={form.white_label_enabled ? "green" : "slate"}>{form.white_label_enabled ? "White label on" : "White label off"}</Badge>
-            <Badge tone={form.smtp_enabled && form.smtp_host.trim() ? "green" : "slate"}>
-              <Mail className="mr-1 inline h-3.5 w-3.5" aria-hidden />
-              {form.smtp_enabled && form.smtp_host.trim() ? "Campus mailbox" : "Platform mailbox"}
-            </Badge>
-          </div>
-
-          <div className="grid items-start gap-6 lg:grid-cols-[13.5rem_minmax(0,1fr)]">
-            <AdminSettingsSideNav
-              ariaLabel="Settings sections"
-              value={section}
-              onChange={setSection}
-              tabs={[
-                { id: "site", label: "Site" },
-                { id: "brand", label: "Brand & home" },
-                { id: "email", label: "Email" },
-              ]}
-            />
-            <div className="min-w-0 space-y-6">
-              {section === "site" && (
-            <Card title="Campus site">
-              <p className="mb-4 text-sm text-slate-600">
-                Enter a hostname this campus owns, then choose the colours students see. Save settings stores the request. The name does not serve until DNS verification, routing, and SSL are active.
-              </p>
-            <div className="grid gap-6 lg:grid-cols-2">
-                <div className="space-y-4">
-                  {data.domains?.subdomain && (
-                    <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700 ring-1 ring-slate-200/80">
-                      Your ApplyXAI address is <span className="font-medium break-all">{data.domains.subdomain.hostname}</span>.
-                      It was assigned automatically and needs no setup.
-                    </p>
+        <form onSubmit={(e) => { e.preventDefault(); save.mutate(); }} className="space-y-6 pb-24">
+          <section className="ax-inst-panel ax-inst-settings-summary" aria-label="Campus status">
+            <div className="ax-inst-settings-summary-top">
+              <div className="min-w-0">
+                <p className="ax-inst-settings-summary-kicker">Campus site</p>
+                <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2.5">
+                  {primarySite?.url ? (
+                    <a
+                      href={primarySite.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="ax-inst-settings-summary-host"
+                    >
+                      {primarySite.hostname}
+                    </a>
+                  ) : (
+                    <p className="ax-inst-settings-summary-host is-plain">{primarySite?.hostname || "No hostname yet"}</p>
                   )}
-                  <TextInput
-                    label="Custom domain"
-                    value={form.custom_domain}
-                    onChange={(custom_domain) => setForm((f) => ({ ...f, custom_domain }))}
-                    placeholder="college.edu.in"
-                    maxLength={253}
-                    hint="A domain this campus owns, such as college.edu.in. Leave blank for none."
-                  />
-                  <TextInput
-                    label="Custom subdomain"
-                    value={form.custom_subdomain}
-                    onChange={(custom_subdomain) => setForm((f) => ({ ...f, custom_subdomain }))}
-                    placeholder="students.college.edu.in"
-                    maxLength={253}
-                    hint="A name under a domain this campus owns, such as students.college.edu.in. Leave blank for none."
-                  />
+                  <span className={primarySite?.live ? "ax-inst-status-pill is-live" : "ax-inst-status-pill is-pending"}>
+                    <span className="ax-inst-status-dot" aria-hidden />
+                    {primarySite?.live ? "Live" : "Pending"}
+                  </span>
                 </div>
-                <div>
-                  <span className="mb-2 block text-sm font-medium text-slate-700" id="campus-theme-label">Frontend theme</span>
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="radiogroup" aria-labelledby="campus-theme-label">
-                    {INSTITUTE_THEMES.map((theme) => {
-                      const selected = form.frontend_theme === theme.id;
-                      return (
-                        <button
-                          key={theme.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={selected}
-                          onClick={() => applyFrontendTheme(theme.id)}
-                          className={
-                            selected
-                              ? "overflow-hidden rounded-xl bg-white text-left ring-2 ring-brand-600"
-                              : "overflow-hidden rounded-xl bg-white text-left ring-1 ring-slate-200 hover:ring-slate-300"
-                          }
-                        >
-                          <span className="block h-8" style={{ backgroundColor: theme.swatch }} aria-hidden />
-                          <span className="block px-3 py-2 text-sm font-medium text-slate-900">{theme.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <p className="mt-2 text-xs text-slate-500">Applied to this campus portal and to students who hold a seat here.</p>
-                </div>
-              </div>
-              <details className="mt-6 rounded-xl bg-slate-50 ring-1 ring-slate-200/80" open>
-                <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-slate-900">DNS setup guide</summary>
-                <div className="border-t border-slate-200 px-4 py-4">
-                  <DnsInstructions
-                    hostname={form.custom_domain || form.custom_subdomain}
-                    edgeIpv4={edgeIpv4}
-                    cnameTarget={cnameTarget}
-                    challengeValue={challengeHint?.value}
-                    challengeHost={challengeHint?.host}
-                  />
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    <Button type="button" loading={goLive.isPending} onClick={() => goLive.mutate()}>
-                      Check DNS / Go live
-                    </Button>
-                  </div>
-                  {goLiveLog ? (
-                    <pre className="mt-3 overflow-x-auto rounded-lg bg-slate-900/90 p-3 text-xs text-slate-100 whitespace-pre-wrap">{goLiveLog}</pre>
-                  ) : null}
-                  {domainsQ.data?.items?.length ? (
-                    <ul className="mt-4 space-y-2 text-sm text-slate-700">
-                      {domainsQ.data.items.map((row) => (
-                        <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 ring-1 ring-slate-200/80">
-                          <span className="font-mono text-xs">{row.hostname}</span>
-                          <span className="text-xs text-slate-500">
-                            {row.is_active ? "live" : "pending"} · {row.verification_status} · {row.routing_status} · {row.ssl_status}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </div>
-              </details>
-            </Card>
-              )}
-              {section === "brand" && (
-            <Card title="White label">
-                <p className="mb-4 text-sm text-slate-500">
-                Show this campus name and logo to institute staff and to students on a campus assignment. ApplyXAI stays in the sidebar until you turn this on.
-              </p>
-              <div className="grid gap-6 lg:grid-cols-2">
-                <div className="space-y-4">
-                  <div className="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200/80">
-                    <Toggle
-                      label="Enable white label"
-                      checked={form.white_label_enabled}
-                      onChange={(white_label_enabled) => setForm((f) => ({ ...f, white_label_enabled }))}
-                      hint="Replaces the ApplyXAI name in the campus and student sidebars"
-                    />
-                  </div>
-                  <div className="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200/80">
-                    <p className="text-sm font-medium text-slate-900">Campus addresses</p>
-                    <p className="mt-0.5 text-xs text-slate-500">
-                      Where students and staff reach this campus. Add a custom domain or subdomain in the Site tab.
-                    </p>
-                    <ul className="mt-3 divide-y divide-slate-200/80 text-sm" aria-label="Campus addresses">
-                      {campusAddressRows(form, data.domains).map((row) => (
-                        <li key={row.slot} className="py-2.5 first:pt-0 last:pb-0">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-medium text-slate-800">{row.label}</span>
-                            {row.saved ? (
-                              <Badge tone={addressTone(row.saved.status)}>{row.saved.status_label}</Badge>
-                            ) : row.unsaved ? (
-                              <Badge tone="amber">Not saved yet</Badge>
-                            ) : null}
-                          </div>
-                          {row.saved ? (
-                            row.saved.status === "active" ? (
-                              <a href={row.saved.url} target="_blank" rel="noreferrer" className="mt-0.5 block break-all font-medium text-brand-700 hover:underline">
-                                {row.saved.hostname}
-                              </a>
-                            ) : (
-                              <span className="mt-0.5 block break-all text-slate-700">{row.saved.hostname}</span>
-                            )
-                          ) : row.unsaved ? (
-                            <span className="mt-0.5 block break-all text-slate-700">{row.unsaved}</span>
-                          ) : (
-                            <span className="mt-0.5 flex flex-wrap items-center gap-x-3 text-slate-500">
-                              {row.slot === "subdomain" ? "Not assigned yet" : "Not added"}
-                              {row.slot !== "subdomain" && (
-                                <button
-                                  type="button"
-                                  onClick={() => setSection("site")}
-                                  className="text-xs font-medium text-brand-700 hover:underline"
-                                >
-                                  Add in Site tab
-                                </button>
-                              )}
-                            </span>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                  <TextInput
-                    label="Brand name"
-                    value={form.brand_name}
-                    onChange={(brand_name) => setForm((f) => ({ ...f, brand_name }))}
-                    maxLength={80}
-                    placeholder={data.name}
-                    hint="Shown next to the logo. Leave blank to use the campus name."
-                  />
-                  <div className="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200/80">
-                    <p className="text-sm font-medium text-slate-900">Logo</p>
-                    <div className="mt-3 flex flex-wrap items-center gap-4">
-                      <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white ring-1 ring-slate-200">
-                        {form.logo_url ? (
-                          <img src={form.logo_url} alt="Campus logo" className="max-h-full max-w-full object-contain" />
-                        ) : (
-                          <Building2 className="h-6 w-6 text-slate-400" aria-hidden />
-                        )}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <input
-                          ref={logoInput}
-                          type="file"
-                          accept="image/png,image/jpeg,image/webp,image/gif"
-                          className="sr-only"
-                          aria-label="Choose logo file"
-                          onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            if (file) uploadLogo.mutate(file);
-                            e.target.value = "";
-                          }}
-                        />
-                        <Button type="button" variant="secondary" size="sm" loading={uploadLogo.isPending}
-                                onClick={() => logoInput.current?.click()}>
-                          <Upload className="h-4 w-4" aria-hidden /> {form.logo_url ? "Replace logo" : "Upload logo"}
-                        </Button>
-                        {form.logo_url && (
-                          <Button type="button" variant="ghost" size="sm" loading={removeLogo.isPending}
-                                  onClick={() => removeLogo.mutate()}>
-                            <Trash2 className="h-4 w-4" aria-hidden /> Remove
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                    <p className="mt-2 text-xs text-slate-500">
-                      PNG, JPG, WebP or GIF, up to 2 MB. Uploading saves the logo right away. A broken image falls back to the default mark.
-                    </p>
-                    <div className="mt-3">
-                      <TextInput
-                        label="Or use a logo URL"
-                        value={form.logo_url.startsWith("/api/institute/logo/") ? "" : form.logo_url}
-                        onChange={(logo_url) => setForm((f) => ({ ...f, logo_url }))}
-                        maxLength={512}
-                        placeholder="https://cdn.college.edu.in/logo.png"
-                        hint="https address only. Save the settings to apply a typed address."
-                      />
-                    </div>
-                  </div>
-                  <TextInput
-                    label="Support email"
-                    type="email"
-                    value={form.support_email}
-                    onChange={(support_email) => setForm((f) => ({ ...f, support_email }))}
-                    maxLength={320}
-                    placeholder="help@college.edu.in"
-                    hint="Shown to institute staff at the bottom of the sidebar"
-                  />
-                  <div className="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200/80">
-                    <Toggle
-                      label="Hide the platform badge"
-                      checked={form.hide_platform_name}
-                      onChange={(hide_platform_name) => setForm((f) => ({ ...f, hide_platform_name }))}
-                      hint="Removes the Institute label beside the brand"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <p className="mb-2 text-sm font-medium text-slate-700">Preview</p>
-                  <div className="overflow-hidden rounded-xl ring-1 ring-slate-200" style={instituteThemeStyle(form.frontend_theme)}>
-                    <div className="bg-brand-700 px-4 py-3 text-sm font-medium text-white">
-                      {form.white_label_enabled ? (form.brand_name.trim() || data.name) : "ApplyXAI"}
-                    </div>
-                    <div className="bg-app-page p-4">
-                      <div className="rounded-xl bg-white p-4 ring-1 ring-slate-200">
-                        <Logo
-                          to="/institute"
-                          brandName={form.white_label_enabled ? (form.brand_name.trim() || data.name) : undefined}
-                          logoUrl={form.white_label_enabled ? form.logo_url : undefined}
-                        />
-                        <p className="mt-3 text-xs text-slate-500">
-                          {form.white_label_enabled
-                            ? form.hide_platform_name
-                              ? "Students and staff see this brand without the Institute badge."
-                              : "Students and staff see this brand with the Institute badge."
-                            : "White label is off. The sidebar keeps the ApplyXAI name."}
-                        </p>
-                        {form.support_email.trim() && (
-                          <p className="mt-2 text-xs text-slate-500">Support: {form.support_email.trim()}</p>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </Card>
-              )}
-              {section === "brand" && (
-            <HomePageSettings
-              form={form}
-              setForm={setForm}
-              campusName={(form.white_label_enabled && form.brand_name.trim()) || data.name}
-              openUrl={data.domains?.subdomain?.is_active ? data.domains.subdomain.url : ""}
-              openHost={data.domains?.subdomain?.is_active ? data.domains.subdomain.hostname : ""}
-              bannerInput={bannerInput}
-              uploadBannerPending={uploadBanner.isPending}
-              removeBannerPending={removeBanner.isPending}
-              onUploadBanner={(file) => uploadBanner.mutate(file)}
-              onRemoveBanner={() => removeBanner.mutate()}
-              onThemeChange={applyFrontendTheme}
-            />
-              )}
-              {section === "site" && (
-            <div className="grid gap-6 lg:grid-cols-2">
-              <Card title="Student defaults">
-                <p className="mb-4 text-sm text-slate-500">
-                  Pay per candidate with no seat inventory. Billing stays on the institute until you release a student.
-                </p>
-                <div className="space-y-4">
-                  <TextInput
-                    label="Timezone"
-                    value={form.timezone}
-                    onChange={(timezone) => setForm((f) => ({ ...f, timezone }))}
-                    hint="IANA name, for example Asia/Kolkata"
-                  />
-                </div>
-              </Card>
-              <Card title="Email alerts">
-                <p className="mb-4 text-sm text-slate-500">
-                  Alerts go to the campus contact. Turn off any you do not need.
-                </p>
-                <div className="space-y-3">
-                  <div className="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200/80">
-                    <Toggle
-                      label="Email when a student is added"
-                      checked={form.notify_acceptances}
-                      onChange={(notify_acceptances) => setForm((f) => ({ ...f, notify_acceptances }))}
-                      hint="When a candidate joins the campus roster"
-                    />
-                  </div>
-                </div>
-                <div className="mt-6 flex flex-wrap gap-2">
-                  <Badge tone={form.notify_acceptances ? "green" : "slate"}>New students {form.notify_acceptances ? "on" : "off"}</Badge>
-                </div>
-              </Card>
-            </div>
-              )}
-              {section === "email" && (
-            <Card
-              title="Candidate email"
-              actions={
-                <Badge tone={form.smtp_enabled && form.smtp_host.trim() && (form.smtp_password_configured || form.smtp_password.trim()) ? "green" : "amber"}>
-                  {form.smtp_enabled && form.smtp_host.trim() && (form.smtp_password_configured || form.smtp_password.trim()) ? "Campus mailbox" : "Platform mailbox"}
-                </Badge>
-              }
-            >
-              <p className="mb-4 text-sm text-slate-600">
-                Login details, enrollment, and release messages to candidates use this mailbox when it is on and a password is saved.
-                Otherwise those messages use the ApplyXAI mailbox. Leave the password blank to keep the one already saved.
-              </p>
-              <div className="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200/80">
-                <Toggle
-                  label="Send candidate email from this campus"
-                  checked={form.smtp_enabled}
-                  onChange={(smtp_enabled) => setForm((f) => ({ ...f, smtp_enabled }))}
-                  hint="Off uses the platform mailbox"
-                />
-              </div>
-              <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                <TextInput
-                  label="Mail server"
-                  value={form.smtp_host}
-                  onChange={(smtp_host) => setForm((f) => ({ ...f, smtp_host }))}
-                  maxLength={255}
-                  placeholder="smtp.college.edu.in"
-                  hint="Hostname only, such as smtp.gmail.com"
-                />
-                <TextInput
-                  label="Port"
-                  type="number"
-                  min={1}
-                  max={65535}
-                  value={String(form.smtp_port || 587)}
-                  onChange={(v) => setForm((f) => ({ ...f, smtp_port: Number(v) || 587 }))}
-                  hint="587 for STARTTLS, 465 for SSL"
-                />
-                <TextInput
-                  label="Username"
-                  value={form.smtp_username}
-                  onChange={(smtp_username) => setForm((f) => ({ ...f, smtp_username }))}
-                  maxLength={320}
-                  placeholder="mailer@college.edu.in"
-                  autoComplete="off"
-                />
-                <TextInput
-                  label="From address"
-                  type="email"
-                  value={form.smtp_from_address}
-                  onChange={(smtp_from_address) => setForm((f) => ({ ...f, smtp_from_address }))}
-                  maxLength={320}
-                  placeholder="students@college.edu.in"
-                  hint="What candidates see as the sender. Leave blank to use the username."
-                />
-                <TextInput
-                  label="Password"
-                  type="password"
-                  value={form.smtp_password}
-                  onChange={(smtp_password) => setForm((f) => ({ ...f, smtp_password }))}
-                  maxLength={200}
-                  autoComplete="new-password"
-                  configured={form.smtp_password_configured}
-                  configuredMessage="Password saved"
-                />
-              </div>
-              <div className="mt-6 border-t border-slate-200 pt-4">
-                <p className="mb-3 text-sm font-medium text-slate-900">Send a test</p>
-                <p className="mb-3 text-sm text-slate-500">Uses the mailbox saved on the server. Save settings first if you just changed them.</p>
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                  <div className="min-w-0 flex-1">
-                    <TextInput
-                      label="Send test to"
-                      type="email"
-                      value={testTo}
-                      onChange={setTestTo}
-                      maxLength={320}
-                      placeholder={data.email}
-                    />
-                  </div>
-                  <Button type="button" variant="secondary" loading={testMail.isPending} onClick={() => testMail.mutate()}>
-                    Send test
-                  </Button>
-                </div>
-                {testMail.error && <div className="mt-3"><Alert kind="error">{errorMessage(testMail.error)}</Alert></div>}
-                {testMail.data && (
-                  <div className="mt-3">
-                    {!testMail.data.delivered ? <Alert kind="error">Refused: {testMail.data.error}</Alert>
-                      : testMail.data.mode === "console" ? <Alert kind="info">Printed in the API console. No mailbox is configured yet.</Alert>
-                      : <Alert kind="success">
-                          Accepted by the {testMail.data.source === "campus" ? "campus" : "platform"} mail server.
-                        </Alert>}
-                  </div>
+                {!primarySite?.url && (
+                  <p className="mt-2 text-xs text-slate-500">Finish DNS and go live to open this hostname.</p>
                 )}
               </div>
-            </Card>
+              {primarySite?.url ? (
+                <a
+                  href={primarySite.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={buttonClass("secondary", "sm")}
+                >
+                  <ExternalLink className="h-4 w-4" aria-hidden /> Open site
+                </a>
+              ) : null}
+            </div>
+            <div className="ax-inst-settings-summary-grid" role="list">
+              <div className="ax-inst-settings-summary-cell" role="listitem">
+                <span className="ax-inst-settings-summary-label"><Palette className="h-3.5 w-3.5" aria-hidden /> Theme</span>
+                <strong>{instituteTheme(form.frontend_theme).label}</strong>
+              </div>
+              <div className="ax-inst-settings-summary-cell" role="listitem">
+                <span className="ax-inst-settings-summary-label">White label</span>
+                <strong className={form.white_label_enabled ? "is-on" : "is-off"}>
+                  {form.white_label_enabled ? "On" : "Off"}
+                </strong>
+              </div>
+              <div className="ax-inst-settings-summary-cell" role="listitem">
+                <span className="ax-inst-settings-summary-label"><Mail className="h-3.5 w-3.5" aria-hidden /> Mailbox</span>
+                <strong className={mailboxReady ? "is-on" : "is-off"}>
+                  {mailboxReady ? "Campus" : "Platform"}
+                </strong>
+              </div>
+              <div className="ax-inst-settings-summary-cell" role="listitem">
+                <span className="ax-inst-settings-summary-label">Student alerts</span>
+                <strong className={form.notify_acceptances ? "is-on" : "is-warn"}>
+                  {form.notify_acceptances ? "On" : "Off"}
+                </strong>
+              </div>
+            </div>
+          </section>
+
+          <div className="grid items-start gap-6 lg:grid-cols-[13.5rem_minmax(0,1fr)]">
+            <InstituteCampusSettingsNav active={section} />
+            <div className="min-w-0 space-y-6">
+              {section === "site" && (
+                <>
+                  <Card title="Addresses">
+                    <p className="mb-4 text-sm text-slate-600">
+                      Your free ApplyXAI address works immediately. Add a hostname this campus owns when you want a custom site.
+                    </p>
+                    {data.domains?.subdomain && (
+                      <p className="mb-4 rounded-xl bg-slate-50 px-3 py-2.5 text-sm text-slate-700 ring-1 ring-slate-200/80">
+                        ApplyXAI address:{" "}
+                        <span className="font-medium break-all">{data.domains.subdomain.hostname}</span>
+                        {data.domains.subdomain.is_active ? " · live" : " · pending"}
+                      </p>
+                    )}
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <TextInput
+                        label="Custom domain"
+                        value={form.custom_domain}
+                        onChange={(custom_domain) => setForm((f) => ({ ...f, custom_domain }))}
+                        placeholder="college.edu.in"
+                        maxLength={253}
+                        hint="Apex domain you own, such as college.edu.in. Leave blank for none."
+                      />
+                      <TextInput
+                        label="Custom subdomain"
+                        value={form.custom_subdomain}
+                        onChange={(custom_subdomain) => setForm((f) => ({ ...f, custom_subdomain }))}
+                        placeholder="students.college.edu.in"
+                        maxLength={253}
+                        hint="Name under a domain you own. Leave blank for none."
+                      />
+                    </div>
+                  </Card>
+
+                  <Card
+                    title="Go live"
+                    actions={
+                      <Button type="button" loading={goLive.isPending} onClick={() => goLive.mutate()}>
+                        <Globe className="h-4 w-4" aria-hidden /> Check DNS / Go live
+                      </Button>
+                    }
+                  >
+                    <p className="mb-4 text-sm text-slate-600">
+                      Save the hostname above, publish the DNS records, then check again. Custom names serve only after ownership, routing, and TLS succeed.
+                    </p>
+                    <div className="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200/80">
+                      <DnsInstructions
+                        hostname={form.custom_domain || form.custom_subdomain}
+                        edgeIpv4={edgeIpv4}
+                        cnameTarget={cnameTarget}
+                        challengeValue={challengeHint?.value}
+                        challengeHost={challengeHint?.host}
+                      />
+                    </div>
+                    {goLiveSteps.length > 0 && (
+                      <ul className="mt-4 space-y-2" aria-label="Go live steps">
+                        {goLiveSteps.map((step) => (
+                          <li
+                            key={`${step.step}-${step.detail || step.code || ""}`}
+                            className="flex items-start gap-2 rounded-xl bg-white px-3 py-2.5 text-sm ring-1 ring-slate-200/80"
+                          >
+                            {step.ok ? (
+                              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-hidden />
+                            ) : (
+                              <Globe className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden />
+                            )}
+                            <span>
+                              <span className="font-medium text-slate-900 capitalize">{step.step.replace(/_/g, " ")}</span>
+                              <span className="mt-0.5 block text-slate-600">{step.detail || step.code || (step.ok ? "Done" : "Waiting")}</span>
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {domainItems && domainItems.length > 0 && (
+                      <ul className="mt-4 space-y-2 text-sm text-slate-700" aria-label="Registered domains">
+                        {domainItems.map((row) => {
+                          const status = domainServingLabel(row);
+                          return (
+                            <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-3 py-2.5 ring-1 ring-slate-200/80">
+                              <span className="font-mono text-xs break-all">{row.hostname}</span>
+                              <Badge tone={status.tone}>{status.label}</Badge>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </Card>
+
+                  <Card title="Campus theme">
+                    <p className="mb-3 text-sm text-slate-600">
+                      Applied to this campus portal and to students who hold a seat here.
+                    </p>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Frontend theme">
+                      {INSTITUTE_THEMES.map((theme) => {
+                        const selected = form.frontend_theme === theme.id;
+                        return (
+                          <button
+                            key={theme.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={selected}
+                            onClick={() => applyFrontendTheme(theme.id)}
+                            className={
+                              selected
+                                ? "overflow-hidden rounded-xl bg-white text-left ring-2 ring-brand-600"
+                                : "overflow-hidden rounded-xl bg-white text-left ring-1 ring-slate-200 hover:ring-slate-300"
+                            }
+                          >
+                            <span className="block h-8" style={{ backgroundColor: theme.swatch }} aria-hidden />
+                            <span className="block px-3 py-2 text-sm font-medium text-slate-900">{theme.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </Card>
+
+                  <Card title="Preferences">
+                    <div className="grid gap-6 lg:grid-cols-2">
+                      <div>
+                        <p className="text-sm font-medium text-slate-900">Student defaults</p>
+                        <p className="mt-1 mb-3 text-sm text-slate-500">
+                          Pay per candidate with no seat inventory. Billing stays on the institute until you release a student.
+                        </p>
+                        <TextInput
+                          label="Timezone"
+                          value={form.timezone}
+                          onChange={(timezone) => setForm((f) => ({ ...f, timezone }))}
+                          hint="IANA name, for example Asia/Kolkata"
+                        />
+                      </div>
+                      <div>
+                        <p className="text-sm font-medium text-slate-900">Email alerts</p>
+                        <p className="mt-1 mb-3 text-sm text-slate-500">
+                          Alerts go to the campus contact. Turn off any you do not need.
+                        </p>
+                        <div className="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200/80">
+                          <Toggle
+                            label="Email when a student is added"
+                            checked={form.notify_acceptances}
+                            onChange={(notify_acceptances) => setForm((f) => ({ ...f, notify_acceptances }))}
+                            hint="When a candidate joins the campus roster"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </Card>
+                </>
               )}
-            <div className="flex justify-end border-t border-slate-200 pt-4">
-              <Button type="submit" loading={save.isPending}>Save settings</Button>
+
+              {section === "brand" && (
+                <>
+                  <Card title="White label">
+                    <p className="mb-4 text-sm text-slate-600">
+                      Show this campus name and logo to institute staff and to students on a campus assignment. ApplyXAI stays in the sidebar until you turn this on.
+                    </p>
+                    <div className="grid gap-6 lg:grid-cols-2">
+                      <div className="space-y-4">
+                        <div className="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200/80">
+                          <Toggle
+                            label="Enable white label"
+                            checked={form.white_label_enabled}
+                            onChange={(white_label_enabled) => setForm((f) => ({ ...f, white_label_enabled }))}
+                            hint="Replaces the ApplyXAI name in the campus and student sidebars"
+                          />
+                        </div>
+                        <div className="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200/80">
+                          <p className="text-sm font-medium text-slate-900">Campus addresses</p>
+                          <p className="mt-0.5 text-xs text-slate-500">
+                            Where students and staff reach this campus. Add a custom domain or subdomain in the Site tab.
+                          </p>
+                          <ul className="mt-3 divide-y divide-slate-200/80 text-sm" aria-label="Campus addresses">
+                            {campusAddressRows(form, data.domains).map((row) => (
+                              <li key={row.slot} className="py-2.5 first:pt-0 last:pb-0">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="font-medium text-slate-800">{row.label}</span>
+                                  {row.saved ? (
+                                    <Badge tone={addressTone(row.saved.status)}>{row.saved.status_label}</Badge>
+                                  ) : row.unsaved ? (
+                                    <Badge tone="amber">Not saved yet</Badge>
+                                  ) : null}
+                                </div>
+                                {row.saved ? (
+                                  row.saved.status === "active" ? (
+                                    <a href={row.saved.url} target="_blank" rel="noreferrer" className="mt-0.5 block break-all font-medium text-brand-700 hover:underline">
+                                      {row.saved.hostname}
+                                    </a>
+                                  ) : (
+                                    <span className="mt-0.5 block break-all text-slate-700">{row.saved.hostname}</span>
+                                  )
+                                ) : row.unsaved ? (
+                                  <span className="mt-0.5 block break-all text-slate-700">{row.unsaved}</span>
+                                ) : (
+                                  <span className="mt-0.5 flex flex-wrap items-center gap-x-3 text-slate-500">
+                                    {row.slot === "subdomain" ? "Not assigned yet" : "Not added"}
+                                    {row.slot !== "subdomain" && (
+                                      <Link
+                                        to="/institute/settings?section=site"
+                                        className="text-xs font-medium text-brand-700 hover:underline"
+                                      >
+                                        Add in Site tab
+                                      </Link>
+                                    )}
+                                  </span>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                        <TextInput
+                          label="Brand name"
+                          value={form.brand_name}
+                          onChange={(brand_name) => setForm((f) => ({ ...f, brand_name }))}
+                          maxLength={80}
+                          placeholder={data.name}
+                          hint="Shown next to the logo. Leave blank to use the campus name."
+                        />
+                        <div className="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200/80">
+                          <p className="text-sm font-medium text-slate-900">Logo</p>
+                          <div className="mt-3 flex flex-wrap items-center gap-4">
+                            <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white ring-1 ring-slate-200">
+                              {form.logo_url ? (
+                                <img src={form.logo_url} alt="Campus logo" className="max-h-full max-w-full object-contain" />
+                              ) : (
+                                <Building2 className="h-6 w-6 text-slate-400" aria-hidden />
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <input
+                                ref={logoInput}
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp,image/gif"
+                                className="sr-only"
+                                aria-label="Choose logo file"
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0];
+                                  if (file) uploadLogo.mutate(file);
+                                  e.target.value = "";
+                                }}
+                              />
+                              <Button type="button" variant="secondary" size="sm" loading={uploadLogo.isPending}
+                                      onClick={() => logoInput.current?.click()}>
+                                <Upload className="h-4 w-4" aria-hidden /> {form.logo_url ? "Replace logo" : "Upload logo"}
+                              </Button>
+                              {form.logo_url && (
+                                <Button type="button" variant="ghost" size="sm" loading={removeLogo.isPending}
+                                        onClick={() => removeLogo.mutate()}>
+                                  <Trash2 className="h-4 w-4" aria-hidden /> Remove
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                          <p className="mt-2 text-xs text-slate-500">
+                            PNG, JPG, WebP or GIF, up to 2 MB. Uploading saves the logo right away.
+                          </p>
+                          <div className="mt-3">
+                            <TextInput
+                              label="Or use a logo URL"
+                              value={form.logo_url.startsWith("/api/institute/logo/") ? "" : form.logo_url}
+                              onChange={(logo_url) => setForm((f) => ({ ...f, logo_url }))}
+                              maxLength={512}
+                              placeholder="https://cdn.college.edu.in/logo.png"
+                              hint="https address only. Save the settings to apply a typed address."
+                            />
+                          </div>
+                        </div>
+                        <TextInput
+                          label="Support email"
+                          type="email"
+                          value={form.support_email}
+                          onChange={(support_email) => setForm((f) => ({ ...f, support_email }))}
+                          maxLength={320}
+                          placeholder="help@college.edu.in"
+                          hint="Shown to institute staff at the bottom of the sidebar"
+                        />
+                        <div className="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200/80">
+                          <Toggle
+                            label="Hide the platform badge"
+                            checked={form.hide_platform_name}
+                            onChange={(hide_platform_name) => setForm((f) => ({ ...f, hide_platform_name }))}
+                            hint="Removes the Institute label beside the brand"
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <p className="mb-2 text-sm font-medium text-slate-700">Preview</p>
+                        <div className="overflow-hidden rounded-xl ring-1 ring-slate-200" style={instituteThemeStyle(form.frontend_theme)}>
+                          <div className="bg-brand-700 px-4 py-3 text-sm font-medium text-white">
+                            {form.white_label_enabled ? (form.brand_name.trim() || data.name) : "ApplyXAI"}
+                          </div>
+                          <div className="bg-app-page p-4">
+                            <div className="rounded-xl bg-white p-4 ring-1 ring-slate-200">
+                              <Logo
+                                to="/institute"
+                                brandName={form.white_label_enabled ? (form.brand_name.trim() || data.name) : undefined}
+                                logoUrl={form.white_label_enabled ? form.logo_url : undefined}
+                              />
+                              <p className="mt-3 text-xs text-slate-500">
+                                {form.white_label_enabled
+                                  ? form.hide_platform_name
+                                    ? "Students and staff see this brand without the Institute badge."
+                                    : "Students and staff see this brand with the Institute badge."
+                                  : "White label is off. The sidebar keeps the ApplyXAI name."}
+                              </p>
+                              {form.support_email.trim() && (
+                                <p className="mt-2 text-xs text-slate-500">Support: {form.support_email.trim()}</p>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </Card>
+                  <Card title="Public home page">
+                    <p className="text-sm text-slate-600">
+                      Layout, hero copy, programs, placements, and reviews live on a dedicated editor so Settings stays focused on domain and brand.
+                    </p>
+                    <div className="mt-4">
+                      <ButtonLink to="/institute/home-page">Open home page editor</ButtonLink>
+                    </div>
+                  </Card>
+                </>
+              )}
+
+              {section === "email" && (
+                <Card
+                  title="Candidate email"
+                  actions={
+                    <Badge tone={mailboxReady && (form.smtp_password_configured || form.smtp_password.trim()) ? "green" : "amber"}>
+                      {mailboxReady && (form.smtp_password_configured || form.smtp_password.trim()) ? "Campus mailbox" : "Platform mailbox"}
+                    </Badge>
+                  }
+                >
+                  <p className="mb-4 text-sm text-slate-600">
+                    Login details, enrollment, and release messages to candidates use this mailbox when it is on and a password is saved.
+                    Otherwise those messages use the ApplyXAI mailbox. Leave the password blank to keep the one already saved.
+                  </p>
+                  <div className="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200/80">
+                    <Toggle
+                      label="Send candidate email from this campus"
+                      checked={form.smtp_enabled}
+                      onChange={(smtp_enabled) => setForm((f) => ({ ...f, smtp_enabled }))}
+                      hint="Off uses the platform mailbox"
+                    />
+                  </div>
+                  <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                    <TextInput
+                      label="Mail server"
+                      value={form.smtp_host}
+                      onChange={(smtp_host) => setForm((f) => ({ ...f, smtp_host }))}
+                      maxLength={255}
+                      placeholder="smtp.college.edu.in"
+                      hint="Hostname only, such as smtp.gmail.com"
+                    />
+                    <TextInput
+                      label="Port"
+                      type="number"
+                      min={1}
+                      max={65535}
+                      value={String(form.smtp_port || 587)}
+                      onChange={(v) => setForm((f) => ({ ...f, smtp_port: Number(v) || 587 }))}
+                      hint="587 for STARTTLS, 465 for SSL"
+                    />
+                    <TextInput
+                      label="Username"
+                      value={form.smtp_username}
+                      onChange={(smtp_username) => setForm((f) => ({ ...f, smtp_username }))}
+                      maxLength={320}
+                      placeholder="mailer@college.edu.in"
+                      autoComplete="off"
+                    />
+                    <TextInput
+                      label="From address"
+                      type="email"
+                      value={form.smtp_from_address}
+                      onChange={(smtp_from_address) => setForm((f) => ({ ...f, smtp_from_address }))}
+                      maxLength={320}
+                      placeholder="students@college.edu.in"
+                      hint="What candidates see as the sender. Leave blank to use the username."
+                    />
+                    <TextInput
+                      label="Password"
+                      type="password"
+                      value={form.smtp_password}
+                      onChange={(smtp_password) => setForm((f) => ({ ...f, smtp_password }))}
+                      maxLength={200}
+                      autoComplete="new-password"
+                      configured={form.smtp_password_configured}
+                      configuredMessage="Password saved"
+                    />
+                  </div>
+                  <div className="mt-6 rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200/80">
+                    <p className="text-sm font-medium text-slate-900">Send a test</p>
+                    <p className="mt-1 mb-3 text-sm text-slate-500">Uses the mailbox saved on the server. Save settings first if you just changed them.</p>
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                      <div className="min-w-0 flex-1">
+                        <TextInput
+                          label="Send test to"
+                          type="email"
+                          value={testTo}
+                          onChange={setTestTo}
+                          maxLength={320}
+                          placeholder={data.email}
+                        />
+                      </div>
+                      <Button type="button" variant="secondary" loading={testMail.isPending} onClick={() => testMail.mutate()}>
+                        Send test
+                      </Button>
+                    </div>
+                    {testMail.error && <div className="mt-3"><Alert kind="error">{errorMessage(testMail.error)}</Alert></div>}
+                    {testMail.data && (
+                      <div className="mt-3">
+                        {!testMail.data.delivered ? <Alert kind="error">Refused: {testMail.data.error}</Alert>
+                          : testMail.data.mode === "console" ? <Alert kind="info">Printed in the API console. No mailbox is configured yet.</Alert>
+                          : <Alert kind="success">
+                              Accepted by the {testMail.data.source === "campus" ? "campus" : "platform"} mail server.
+                            </Alert>}
+                      </div>
+                    )}
+                  </div>
+                </Card>
+              )}
             </div>
+          </div>
+
+          <div className="ax-inst-settings-save">
+            <div className="ax-inst-settings-save-inner">
+              <p className="text-sm text-slate-600">
+                {dirty ? "You have unsaved changes." : "All changes saved."}
+              </p>
+              <Button type="submit" loading={save.isPending} disabled={!dirty && !save.isPending}>
+                Save settings
+              </Button>
             </div>
+          </div>
+        </form>
+      )}
+    </>
+  );
+}
+
+export function InstituteHomePageEditorPage() {
+  const toast = useToast();
+  const client = useQueryClient();
+  const { data, isLoading, error } = useQuery({ queryKey: ["institute", "profile"], queryFn: institute.profile });
+  const domainsQ = useQuery({ queryKey: ["institute", "domains"], queryFn: institute.domains });
+  const [form, setForm] = useState<InstituteSettings>(emptyInstituteSettings);
+  useEffect(() => { if (data) setForm(settingsOf(data)); }, [data]);
+  const savedSnapshot = useMemo(() => (data ? settingsOf(data) : null), [data]);
+  const dirty = savedSnapshot ? settingsDirty(form, savedSnapshot) : false;
+  const applyFrontendTheme = (themeId: string) => {
+    setForm((f) => ({ ...f, frontend_theme: themeId }));
+    client.setQueryData(ME_KEY, (current: User | null | undefined) => (
+      current ? { ...current, frontend_theme: themeId } : current
+    ));
+  };
+  const save = useMutation({
+    mutationFn: () => institute.saveSettings({ ...form }),
+    onSuccess: (updated) => {
+      client.setQueryData(["institute", "profile"], updated);
+      const saved = settingsOf(updated);
+      client.setQueryData(ME_KEY, (current: User | null | undefined) => (
+        current ? {
+          ...current,
+          frontend_theme: saved.frontend_theme,
+          white_label: {
+            enabled: saved.white_label_enabled,
+            brand_name: saved.brand_name.trim() || updated.name,
+            logo_url: saved.logo_url,
+            hide_platform_name: saved.hide_platform_name,
+            support_email: saved.support_email,
+          },
+        } : current
+      ));
+      toast.success("Home page saved.");
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  const bannerInput = useRef<HTMLInputElement>(null);
+  const applyBanner = (updated: Institute) => {
+    setForm((f) => ({ ...f, site_banner_url: settingsOf(updated).site_banner_url }));
+  };
+  const uploadBanner = useMutation({
+    mutationFn: (file: File) => institute.uploadBanner(file),
+    onSuccess: (updated) => { applyBanner(updated); toast.success("Banner uploaded."); },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  const removeBanner = useMutation({
+    mutationFn: () => institute.deleteBanner(),
+    onSuccess: (updated) => { applyBanner(updated); toast.success("Banner removed."); },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  const domainItems = domainsQ.data?.items as SettingsDomainRow[] | undefined;
+  const primarySite = data ? pickPrimaryCampusSite(form, data, domainItems) : null;
+
+  return (
+    <>
+      <PageHeader
+        title="Home page"
+        description="Edit the public campus site: look, hero, programs, placements, reviews, and contact."
+        actions={
+          <ButtonLink to="/institute/settings" variant="secondary">
+            Back to settings
+          </ButtonLink>
+        }
+      />
+
+      {isLoading ? <Spinner /> : error || !data ? (
+        <Alert kind="error">{errorMessage(error)}</Alert>
+      ) : (
+        <form onSubmit={(e) => { e.preventDefault(); save.mutate(); }} className="space-y-6 pb-24">
+          <div className="grid items-start gap-6 lg:grid-cols-[13.5rem_minmax(0,1fr)]">
+            <InstituteCampusSettingsNav active="home" />
+            <div className="min-w-0">
+              <HomePageSettings
+                form={form}
+                setForm={setForm}
+                campusName={(form.white_label_enabled && form.brand_name.trim()) || data.name}
+                openUrl={primarySite?.url || (data.domains?.subdomain?.is_active ? data.domains.subdomain.url : "")}
+                openHost={primarySite?.live ? primarySite.hostname : (data.domains?.subdomain?.is_active ? data.domains.subdomain.hostname : "")}
+                bannerInput={bannerInput}
+                uploadBannerPending={uploadBanner.isPending}
+                removeBannerPending={removeBanner.isPending}
+                onUploadBanner={(file) => uploadBanner.mutate(file)}
+                onRemoveBanner={() => removeBanner.mutate()}
+                onThemeChange={applyFrontendTheme}
+              />
             </div>
-          </form>
+          </div>
+
+          <div className="ax-inst-settings-save">
+            <div className="ax-inst-settings-save-inner">
+              <p className="text-sm text-slate-600">
+                {dirty ? "You have unsaved changes." : "All changes saved."}
+              </p>
+              <Button type="submit" loading={save.isPending} disabled={!dirty && !save.isPending}>
+                Save home page
+              </Button>
+            </div>
+          </div>
+        </form>
       )}
     </>
   );

@@ -40,7 +40,10 @@ from backend.app.services import gst_service
 from backend.app.services import ai_service
 from backend.app.services import firecrawl_client
 from backend.app.services.ai_service import AiTask
-from backend.app.services import admin_jobs_service, admin_service, auth_service, live_interview_service, platform_settings_service as ps, support_service
+from backend.app.services import (
+    admin_jobs_service, admin_service, auth_service, institute_ops_chat_service,
+    live_interview_service, platform_settings_service as ps, support_service,
+)
 from backend.app.services.email_service import Email, EmailSender, branded, sample_email, verification_email
 from backend.app.services import billing_service
 from backend.app.services.payments import PaymentProvider, get_payment_provider, resolve_payment_provider
@@ -649,6 +652,40 @@ def admin_support_reply(thread_id: uuid.UUID, body: SupportMessageIn, admin: Use
     limiter.hit("60/hour", "admin-support", str(admin.id))
     result = support_service.post_admin_message(db, thread_id, body.body)
     admin_service._audit(db, admin, "support.reply", None, target_label=str(thread_id))
+    db.commit()
+    return ok(result)
+
+
+@router.get("/institute-ops/inbox", summary="Institute admin-channel inbox")
+def admin_institute_ops_inbox(db: Session = Depends(get_db)):
+    return ok({"items": institute_ops_chat_service.inbox_for_channel(db, "admin")})
+
+
+@router.get("/institute-ops/{institute_id}", summary="Admin chat with one institute")
+def admin_institute_ops_thread(institute_id: uuid.UUID, db: Session = Depends(get_db)):
+    from backend.app.models import Institute
+
+    institute = db.get(Institute, institute_id)
+    if institute is None:
+        raise AppError("NOT_FOUND", "Institute not found.", 404)
+    data = institute_ops_chat_service.thread_payload(db, institute, "admin")
+    db.commit()
+    return ok(data)
+
+
+@router.post("/institute-ops/{institute_id}", summary="Admin replies to an institute")
+def admin_institute_ops_reply(
+    institute_id: uuid.UUID,
+    body: SupportMessageIn,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+    limiter: RateLimiter = Depends(get_rate_limiter),
+):
+    limiter.hit("60/hour", "admin-institute-ops", str(admin.id))
+    result = institute_ops_chat_service.post_platform_message(
+        db, institute_id=institute_id, channel="admin", sender="admin", actor=admin, body=body.body,
+    )
+    admin_service._audit(db, admin, "institute_ops.reply", None, target_label=str(institute_id))
     db.commit()
     return ok(result)
 
