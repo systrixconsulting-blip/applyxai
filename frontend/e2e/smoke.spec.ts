@@ -56,9 +56,12 @@ test.describe("candidate smokes", () => {
         await expect(page).toHaveURL(/\/app\/applications/);
         await expect(page.getByRole("heading", { name: /^applications$/i })).toBeVisible();
 
-        await nav.getByRole("link", { name: "Auto Apply", exact: true }).click();
-        await expect(page).toHaveURL(/\/app\/automation/);
-        await expect(page.getByRole("heading", { name: /^automation$/i })).toBeVisible();
+        await nav.getByRole("link", { name: "AI Job Match", exact: true }).click();
+        await expect(page).toHaveURL(/\/app\/job-setup/);
+        await expect(page.getByRole("heading", { name: /job search setup/i })).toBeVisible();
+
+        await page.goto("/app/automation");
+        await expect(page).toHaveURL(/\/app\/applications/);
 
         for (const restricted of ["/admin", "/institute", "/internal"]) {
           await page.goto(restricted);

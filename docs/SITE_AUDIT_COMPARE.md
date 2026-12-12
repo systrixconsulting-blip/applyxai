@@ -112,7 +112,7 @@ This document is **runtime / public-site** comparison only. It does **not** repl
 2. Re-run after each deploy: `BASE_URL=https://applyxai.com ./scripts/smoke_production.sh`
 3. For authenticated journeys: Playwright `frontend/e2e/smoke.spec.ts` with `E2E_EMAIL` / `E2E_PASSWORD`.
 4. When Phase 1 catalogue is enabled for candidates, re-compare `GET /api/catalogue` and pricing UI.
-5. Soft-launch waivers (SMTP, ClamAV, Authenticode, Form F DEFER): see [SOFT_LAUNCH_1_3_0.md](./SOFT_LAUNCH_1_3_0.md).
+5. Soft-launch notes (SMTP/Authenticode waivers, Form F DEFER; ClamAV enabled): see [SOFT_LAUNCH_1_3_0.md](./SOFT_LAUNCH_1_3_0.md).
 
 ---
 

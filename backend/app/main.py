@@ -21,7 +21,7 @@ from backend.app.api import (
     catalogue,
     connect,
     dashboard, health,
-    institute, internal_outreach, internal_telegram, job_brief, job_logins, jobs, live_interviews, mock_interviews, notifications, orders, partner,
+    institute, institute_chat, internal_outreach, internal_telegram, job_brief, job_logins, jobs, live_interviews, me, mock_interviews, notifications, orders, partner,
     pipeline,
     plans, profile, staff,
     profile_linkedin, questions, referrals, resumes, settings_automation, site, staff_portals, support,
@@ -93,7 +93,7 @@ def create_app() -> FastAPI:
         allow_origins=settings.cors_origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allow_headers=["Content-Type", "X-CSRF-Token"],
+        allow_headers=["Content-Type", "X-CSRF-Token", "Authorization", "X-Client"],
     )
     # Outermost: observe the host, then continue the existing CORS and CSRF path unchanged.
     app.add_middleware(HostnameObservationMiddleware)
@@ -121,6 +121,9 @@ def create_app() -> FastAPI:
     app.include_router(mock_interviews.router, prefix="/api")
     app.include_router(live_interviews.router, prefix="/api")
     app.include_router(support.router, prefix="/api")
+    app.include_router(institute_chat.router, prefix="/api")
+    app.include_router(institute_chat.institute_router, prefix="/api")
+    app.include_router(me.router, prefix="/api")
     app.include_router(dashboard.router, prefix="/api")
     app.include_router(notifications.router, prefix="/api")
     app.include_router(plans.router, prefix="/api")

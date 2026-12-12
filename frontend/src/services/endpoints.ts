@@ -444,10 +444,41 @@ export const jobBrief = {
 
 export const support = {
   thread: () => request<{ thread: SupportThread; messages: SupportMessage[]; agents?: { name: string }[] }>("/support/thread"),
-  send: (body: string) => request<{ message: SupportMessage }>("/support/messages", { method: "POST", body: { body } }),
+  send: (body: string, opts?: { secret?: boolean }) =>
+    request<{ message: SupportMessage }>("/support/messages", {
+      method: "POST",
+      body: { body, secret: Boolean(opts?.secret) },
+    }),
   requestLiveInterview: () => request<{ thread: SupportThread; messages: SupportMessage[] }>("/support/live-interview-request", { method: "POST" }),
   answerRequest: (messageId: string, answers: { key: string; answer: string }[]) =>
     request<{ messages: SupportMessage[] }>(`/support/answer-requests/${messageId}`, { method: "POST", body: { answers } }),
+};
+
+export const meApi = {
+  availability: () => request<{ away: boolean; away_changed_at?: string | null }>("/me/availability"),
+  setAvailability: (away: boolean) =>
+    request<{ away: boolean; away_changed_at?: string | null }>("/me/availability", { method: "PATCH", body: { away } }),
+};
+
+export const instituteChat = {
+  thread: () =>
+    request<{
+      thread: SupportThread | null;
+      messages: SupportMessage[];
+      institute: { id: string; name: string } | null;
+    }>("/institute-chat/thread"),
+  send: (body: string, opts?: { secret?: boolean }) =>
+    request<{ message: SupportMessage }>("/institute-chat/messages", {
+      method: "POST",
+      body: { body, secret: Boolean(opts?.secret) },
+    }),
+  staffThread: (candidateId: string) =>
+    request<{ thread: SupportThread; messages: SupportMessage[] }>(`/institute/chat/students/${candidateId}`),
+  staffSend: (candidateId: string, body: string, opts?: { secret?: boolean }) =>
+    request<{ message: SupportMessage }>(`/institute/chat/students/${candidateId}`, {
+      method: "POST",
+      body: { body, secret: Boolean(opts?.secret) },
+    }),
 };
 
 export const liveInterviews = {

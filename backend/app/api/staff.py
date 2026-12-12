@@ -664,7 +664,9 @@ def send_candidate_chat(
 ):
     user, _member = ctx
     limiter.hit("120/hour", "agent-chat", str(user.id))
-    result = support_service.post_agent_message(db, user, candidate_id, body.body)
+    result = support_service.post_agent_message(
+        db, user, candidate_id, body.body, secret=getattr(body, "secret", False),
+    )
     db.commit()
     return ok(result)
 

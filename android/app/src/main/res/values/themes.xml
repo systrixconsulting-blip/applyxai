@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Plain platform theme — Compose draws the UI; keep this minimal to avoid theme crashes. -->
+    <style name="Theme.CareerConnect" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/white</item>
+        <item name="android:windowBackground">#FFF7F3EE</item>
+    </style>
+</resources>

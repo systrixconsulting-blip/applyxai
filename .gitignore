@@ -75,3 +75,12 @@ playwright-report/
 /frontend/vite.err.log
 /frontend/vite-*.log
 /frontend/e2e/.auth/
+
+# Android local toolchain / build outputs
+/android/.tools/
+/android/.gradle/
+/android/local.properties
+/android/app/build/
+/android/build/
+/android/*.apk
+/android/**/release/

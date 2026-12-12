@@ -1,4 +1,4 @@
-# Build ApplyXAI Desktop (Electron + bundled SPA + agent worker) for Windows.
+﻿# Build ApplyXAI Desktop (Electron + bundled SPA + agent worker) for Windows.
 # Default: packaged exe proxies /api to local dev (http://127.0.0.1:8010).
 # Production installer: $env:APPLYXAI_DESKTOP_RELEASE = "1"; .\scripts\build_desktop.ps1
 param(
@@ -130,6 +130,15 @@ if (Test-Path $WinUnpacked) {
     }
 }
 
+# Package unsigned first — electron-builder winCodeSign needs symlink privileges
+# (Developer Mode) on many Windows hosts. Post-sign with scripts\sign_desktop_artifacts.ps1.
+$HasCodeSign = -not [string]::IsNullOrWhiteSpace($env:CSC_LINK)
+if ($HasCodeSign) {
+    Write-Host "Authenticode: CSC_LINK set — will post-sign after NSIS package (see docs\AUTHENTICODE.md)" -ForegroundColor Cyan
+} else {
+    Write-Host "Authenticode: CSC_LINK unset — unsigned build (SmartScreen may warn). See docs\AUTHENTICODE.md" -ForegroundColor Yellow
+}
+
 Push-Location (Join-Path $RepoRoot "desktop")
 if (Test-Path "package-lock.json") { npm ci } else { npm install }
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -145,11 +154,16 @@ if ($preloadText -match 'require\("\./config"\)') {
     Write-Host "Build verification failed: preload.js must not import ./config (breaks Electron bridge)." -ForegroundColor Red
     exit 1
 }
+$EbArgs = @(
+    "--win",
+    "--config", "electron-builder.yml"
+)
 if ($env:APPLYXAI_DESKTOP_OUTPUT) {
-    npx electron-builder --win --config electron-builder.yml --config.directories.output=../dist/$env:APPLYXAI_DESKTOP_OUTPUT
-} else {
-    npm run dist
+    $EbArgs += "--config.directories.output=../dist/$($env:APPLYXAI_DESKTOP_OUTPUT)"
 }
+# Keep CSC_* visible to electron-builder for metadata, but do not flip signAndEditExecutable
+# (that path downloads winCodeSign and often fails without Developer Mode).
+npx electron-builder @EbArgs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Pop-Location
 
@@ -220,6 +234,12 @@ if ($srcLen -ne $dstLen) {
     exit 1
 }
 Write-Host "Verified: worker v$ProductVersion bundled in Desktop installer." -ForegroundColor Green
+
+if ($HasCodeSign) {
+    Write-Host "Step 5b: Authenticode post-sign..." -ForegroundColor Yellow
+    & (Join-Path $RepoRoot "scripts\sign_desktop_artifacts.ps1")
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
 
 Write-Host "Step 6: Single-file release layout (worker embedded in installer only)..." -ForegroundColor Yellow
 $BuildCache = Join-Path $DistRoot ".build-cache"

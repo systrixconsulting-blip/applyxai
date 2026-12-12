@@ -93,7 +93,13 @@ function Bubble({ message }: { message: SupportMessage }) {
               : "max-w-[36rem] rounded-2xl bg-slate-100 px-4 py-3 text-sm text-slate-800"
       }>
         <p className={`text-xs font-semibold uppercase tracking-wide ${mine && !system ? "text-brand-100" : "text-slate-500"}`}>
-          {mine ? "You" : system ? "ApplyXAI" : agent ? `Your agent${message.meta.staff_name ? ` · ${message.meta.staff_name}` : ""}` : "Support"}
+          {mine
+            ? "You"
+            : system
+              ? "Team"
+              : agent
+                ? `Internal agent${message.meta.staff_name ? ` · ${message.meta.staff_name}` : ""}`
+                : "Team"}
         </p>
         <p className="mt-1 whitespace-pre-wrap">{message.body}</p>
         {message.meta.answer_request && <AnswerRequestForm message={message} />}
@@ -128,6 +134,7 @@ function Bubble({ message }: { message: SupportMessage }) {
 export function SupportPage() {
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState("");
+  const [asSecret, setAsSecret] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const query = useQuery({
     queryKey: ["support", "thread"],
@@ -135,9 +142,10 @@ export function SupportPage() {
     refetchInterval: 4000,
   });
   const send = useMutation({
-    mutationFn: () => support.send(draft.trim()),
+    mutationFn: () => support.send(draft.trim(), { secret: asSecret }),
     onSuccess: async () => {
       setDraft("");
+      setAsSecret(false);
       await queryClient.invalidateQueries({ queryKey: ["support", "thread"] });
     },
   });
@@ -160,8 +168,8 @@ export function SupportPage() {
       <PageHeader
         title="Chat & support"
         description={agents.length
-          ? "Message your ApplyXAI agent or the support team, and run live interview coaching from one place."
-          : "Chat with ApplyXAI and run live interview coaching from one place when using ApplyXAI Desktop."}
+          ? "Message your Internal agent or Team, and run live interview coaching from one place."
+          : "Chat with Team and run live interview coaching from one place when using the desktop app."}
       />
       {send.error && <Alert kind="error">{errorMessage(send.error)}</Alert>}
       <div className="mb-6">
@@ -174,7 +182,7 @@ export function SupportPage() {
               <UserCheck className="h-5 w-5 shrink-0 text-brand-600" aria-hidden />
               <p className="text-sm text-slate-700">
                 <span className="font-medium text-slate-900">{agentLine}</span>{" "}
-                {agents.length === 1 ? "is your assigned agent" : "are your assigned agents"}. Messages here go to them and the support team.
+                {agents.length === 1 ? "is your Internal agent" : "are your Internal agents"}. Messages here go to them and Team.
               </p>
             </div>
           )}
@@ -187,14 +195,20 @@ export function SupportPage() {
               )}
             </div>
           )}
-          <form onSubmit={onSubmit} className="mt-4 flex gap-2">
-            <input
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder="Write a message"
-              className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            />
-            <Button type="submit" loading={send.isPending} disabled={!draft.trim()}>Send</Button>
+          <form onSubmit={onSubmit} className="mt-4 space-y-2">
+            <label className="flex items-center gap-2 text-xs text-slate-600">
+              <input type="checkbox" checked={asSecret} onChange={(e) => setAsSecret(e.target.checked)} />
+              Send as OTP / password (hidden for everyone after 5 minutes)
+            </label>
+            <div className="flex gap-2">
+              <input
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                placeholder="Write a message"
+                className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+              <Button type="submit" loading={send.isPending} disabled={!draft.trim()}>Send</Button>
+            </div>
           </form>
         </Card>
         <Card title="Tips">

@@ -144,14 +144,23 @@ def consent_active(brief: JobBrief) -> bool:
     )
 
 
-def auto_apply_active(brief: JobBrief) -> bool:
+def auto_apply_active(brief: JobBrief, db: Session | None = None) -> bool:
     """No separate candidate approval or standing-consent gate is required once the brief is verified."""
-    return (
+    if not (
         brief.status == "verified"
         and brief.verified_version == brief.version
         and not brief.agent_paused
         and brief.consent_revoked_at is None
-    )
+    ):
+        return False
+    from sqlalchemy.orm import object_session
+
+    from backend.app.services import availability_service
+
+    session = db or object_session(brief)
+    if session is not None and availability_service.is_away(session, brief.user_id):
+        return False
+    return True
 
 
 def public_brief(brief: JobBrief | None) -> dict | None:
@@ -1773,6 +1782,7 @@ def run_scheduled_searches(db: Session, *, now: datetime | None = None, scrape_b
             JobBrief.status == "verified",
             JobBrief.agent_paused.is_(False),
             or_(JobBrief.last_search_at.is_(None), JobBrief.last_search_at < now - timedelta(hours=interval)),
+            # Candidate Away mode is re-checked per brief below (users.away_mode).
         )
         .order_by(JobBrief.last_search_at.asc())
     ).all()
@@ -1785,6 +1795,11 @@ def run_scheduled_searches(db: Session, *, now: datetime | None = None, scrape_b
             user is None or not user.is_active or staff is None or not staff.is_active
             or brief.verified_version != brief.version or not brief.role_titles
         ):
+            summary["skipped"] += 1
+            continue
+        from backend.app.services import availability_service
+
+        if availability_service.is_away(db, brief.user_id):
             summary["skipped"] += 1
             continue
         if candidate_hired(db, user.id):

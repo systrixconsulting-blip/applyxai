@@ -43,7 +43,8 @@ win:
         - x64
   icon: ../agent/branding/applyxai.ico
   artifactName: ApplyXAI-Desktop-Setup-v${version}.${ext}
-  # Skip rcedit/signtool cache that needs symlink privileges (Developer Mode) when unsigned.
+  # Default unsigned (no Developer Mode / symlink needed). build_desktop.ps1 flips
+  # signAndEditExecutable=true when CSC_LINK is set — see docs/AUTHENTICODE.md.
   signAndEditExecutable: false
   signtoolOptions:
     # electron-builder uses CSC_LINK / CSC_KEY_PASSWORD when present (Authenticode).

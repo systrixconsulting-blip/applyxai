@@ -18,8 +18,19 @@ def _unauthorized() -> AppError:
     return AppError("UNAUTHORIZED", "Please log in to continue.", 401)
 
 
+def _access_token_from_request(request: Request) -> str:
+    """Cookie session for the web SPA; Authorization Bearer for Career Connect / mobile."""
+    raw = (request.cookies.get(ACCESS_COOKIE) or "").strip()
+    if raw:
+        return raw
+    scheme, _, token = request.headers.get("Authorization", "").partition(" ")
+    if scheme.lower() == "bearer" and token.strip():
+        return token.strip()
+    return ""
+
+
 def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
-    claims = decode_access_token(request.cookies.get(ACCESS_COOKIE, ""))
+    claims = decode_access_token(_access_token_from_request(request))
     if claims is None:
         raise _unauthorized()
     try:
@@ -29,6 +40,14 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
     if user is None or not user.is_active or claims["ver"] != user.token_version:
         raise _unauthorized()
     return user
+
+
+def is_mobile_client(request: Request) -> bool:
+    return (request.headers.get("X-Client") or "").strip().lower() in {
+        "career-connect",
+        "career_connect",
+        "mobile",
+    }
 
 
 def get_current_device(request: Request, db: Session = Depends(get_db)) -> AgentDevice:

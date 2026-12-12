@@ -24,10 +24,11 @@
 
 | Item | Decision |
 |------|----------|
-| **ClamAV** | Waived for soft-launch. Resume malware scan skipped until `CLAMAV_HOST` is set. |
 | **SMTP / SPF-DKIM-DMARC** | `SMTP_HOST` empty on host at soft-launch. Transactional email may be incomplete until Admin SMTP + DNS auth are configured. Soft-launch proceeds with waiver; configure before inviting large cohorts. |
-| **Authenticode (desktop)** | Installer unsigned — Windows SmartScreen may warn. Accepted for soft-launch; sign later (ops leftover #22). |
+| **Authenticode (desktop)** | Soft-launch may ship unsigned (SmartScreen warn). Signing pipeline ready: set `CSC_LINK` + `CSC_KEY_PASSWORD`, then `.\scripts\build_desktop.ps1 -Release` and `.\scripts\verify_authenticode.ps1`. See [AUTHENTICODE.md](./AUTHENTICODE.md). |
 | **Razorpay / RazorpayX / WhatsApp Cloud** | Deferred with monetization / outreach scale-up. |
+
+ClamAV is **not** waived — see ops confirmed below.
 
 ## Ops confirmed at soft-launch
 
@@ -37,6 +38,7 @@
 - Daily `applyxai-backup.timer` enabled (03:15 UTC)
 - Health: `env=production`, `version=1.3.0`
 - Agent release: `1.3.0` → `/api/automation/desktop-agent/download`
+- ClamAV: `clamav-daemon` active; resume malware scan ON
 
 ## Supersedes
 

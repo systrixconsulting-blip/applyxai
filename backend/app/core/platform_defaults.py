@@ -69,13 +69,69 @@ DEFAULT_CMS: dict = {
         ],
         "pricing_heading": "Simple, transparent pricing",
         "pricing_subtitle": "All plans include AI-assisted applying and application history.",
-        "faq_heading": "Frequently asked questions",
+        "faq_heading": "Straight answers before you start",
         "faq": [
-            {"question": "Does ApplyXAI guarantee interviews or a job?", "answer": "No. ApplyXAI saves you time on repetitive applications. Whether you hear back depends on employers, your profile, and the roles you choose."},
-            {"question": "Which job sites are supported?", "answer": "LinkedIn Easy Apply, and Naukri on-site Apply when an administrator turns Naukri on. Jobs that redirect to a company site are saved in your history so you can finish them manually."},
-            {"question": "Do you store my LinkedIn password?", "answer": "No. Automation runs in Chrome on your computer. You sign in to LinkedIn or Naukri there; ApplyXAI never receives your password or OTP codes."},
-            {"question": "Is automated applying allowed on LinkedIn?", "answer": "LinkedIn's terms restrict some automated activity. You are responsible for compliant use — review submissions and keep volume reasonable."},
-            {"question": "Can I cancel at any time?", "answer": "Yes. Paid plans can be cancelled at any time and stay active until the end of the billing period. See our refund policy for details."},
+            {
+                "question": "Does ApplyXAI guarantee interviews or a job?",
+                "answer": (
+                    "No. ApplyXAI helps you discover roles, prepare applications, and practice "
+                    "interviews faster. Outcomes still depend on employers, your profile, and the "
+                    "roles you choose."
+                ),
+            },
+            {
+                "question": "Where do jobs come from?",
+                "answer": (
+                    "Discovery pulls from 10,000+ configured sources — company career pages, job "
+                    "boards, and other listings — not LinkedIn alone. You review matches in your "
+                    "workspace before you invest time."
+                ),
+            },
+            {
+                "question": "Does the desktop agent log in for me?",
+                "answer": (
+                    "No. The agent runs in Chrome on your machine. You stay signed in to job sites "
+                    "yourself. ApplyXAI never receives your passwords or OTP codes."
+                ),
+            },
+            {
+                "question": "Is live auto-submit on by default?",
+                "answer": (
+                    "No. Live submits stay fail-closed until destinations are enabled and approved. "
+                    "You can discover roles, tailor resumes, prepare applications, and track "
+                    "everything in the meantime."
+                ),
+            },
+            {
+                "question": "Will Resume Studio invent experience?",
+                "answer": (
+                    "No. You upload a master resume once. Optional per-job copies can rephrase and "
+                    "reorder what’s already true — they don’t invent roles, skills, or achievements."
+                ),
+            },
+            {
+                "question": "What’s included in interview prep?",
+                "answer": (
+                    "Mock interviews with role-based questions, feedback, and scoring — plus "
+                    "optional live coaching with discreet prompts and STAR-style cues during real "
+                    "interviews."
+                ),
+            },
+            {
+                "question": "How does pricing work?",
+                "answer": (
+                    "There’s no public price list. Contact us for a candidate, institute, or partner "
+                    "package. Start free to explore the workspace; paid plans are quoted after a "
+                    "short conversation."
+                ),
+            },
+            {
+                "question": "Is my data private?",
+                "answer": (
+                    "Candidate data is isolated per account. External site credentials stay in your "
+                    "browser session with the desktop agent — not in ApplyXAI’s servers."
+                ),
+            },
         ],
         "faq_contact_line": "Still have questions? Email us at {contact_email}.",
     },

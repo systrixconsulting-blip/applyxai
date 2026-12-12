@@ -119,3 +119,5 @@ class UserOut(BaseModel):
     frontend_theme: str | None = None
     white_label: WhiteLabelOut | None = None
     referral_code: str | None = None
+    away_mode: bool = False
+    away_changed_at: datetime | None = None

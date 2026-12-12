@@ -45,12 +45,15 @@ def _add_message(
 
 
 def message_out(msg: SupportMessage) -> dict:
+    from backend.app.services import chat_secret_service
+
+    secret = chat_secret_service.apply_secret_policy(msg, persist=True)
     return {
         "id": str(msg.id),
         "sender": msg.sender,
-        "kind": msg.kind,
-        "body": msg.body,
-        "meta": msg.meta or {},
+        "kind": secret["kind"],
+        "body": secret["body"],
+        "meta": secret["meta"],
         "created_at": msg.created_at.isoformat() if msg.created_at else None,
     }
 
@@ -87,7 +90,9 @@ def messages_for(db: Session, thread: SupportThread) -> list[dict]:
     return out
 
 
-def post_user_message(db: Session, user: User, body: str) -> dict:
+def post_user_message(db: Session, user: User, body: str, *, secret: bool = False) -> dict:
+    from backend.app.services import chat_secret_service, mobile_push_service
+
     text = body.strip()
     if not text:
         raise AppError("VALIDATION_ERROR", "Write a message first.", 422)
@@ -95,19 +100,74 @@ def post_user_message(db: Session, user: User, body: str) -> dict:
         raise AppError("VALIDATION_ERROR", "Message is too long.", 422)
 
     # If an auto-signup job is waiting for SMS OTP and the message is digits, consume it.
-    signup_meta = _try_consume_signup_sms_otp(db, user, text)
+    signup_meta = None if secret else _try_consume_signup_sms_otp(db, user, text)
 
     thread = ensure_thread(db, user.id)
+    kind = "secret" if secret else "text"
+    meta = chat_secret_service.secret_meta(signup_meta) if secret else (signup_meta or None)
     msg = _add_message(
-        db, thread, sender="user", kind="text", body=text,
-        meta=signup_meta or None,
+        db, thread, sender="user", kind=kind, body=text,
+        meta=meta,
     )
     from backend.app.services.notification_service import notify
 
     name = _person_name(user)
+    preview = "New secure message" if secret else text[:140]
     for agent in assigned_agents(db, user.id):
-        notify(db, agent.id, "support_message", f"{name} sent a message", text[:140], f"/internal/candidates/{user.id}?tab=chat")
+        notify(db, agent.id, "support_message", f"{name} sent a message", preview, f"/internal/candidates/{user.id}?tab=chat")
+        mobile_push_service.notify_user(
+            db, agent.id, title=f"{name} sent a message", body=preview,
+            data={"deeplink": f"/internal/candidates/{user.id}?tab=chat", "event": "support_chat"},
+        )
     return {"thread": thread_out(db, thread, user), "message": message_out(msg)}
+
+
+def post_user_attachment(
+    db: Session, user: User, *, filename: str, content_type: str, data: bytes, caption: str = "",
+) -> dict:
+    from backend.app.services import chat_attachment_service, mobile_push_service
+    from backend.app.services.notification_service import notify
+
+    thread = ensure_thread(db, user.id)
+    stored = chat_attachment_service.save_attachment(
+        channel="support", thread_id=thread.id, filename=filename, content_type=content_type, data=data,
+    )
+    body = (caption or "").strip() or stored["filename"]
+    msg = _add_message(db, thread, sender="user", kind="attachment", body=body, meta=stored)
+    name = _person_name(user)
+    for agent in assigned_agents(db, user.id):
+        notify(
+            db, agent.id, "support_message", f"{name} sent a file", body[:140],
+            f"/internal/candidates/{user.id}?tab=chat",
+        )
+        mobile_push_service.notify_user(
+            db, agent.id, title=f"{name} sent a file", body=body[:140],
+            data={"deeplink": f"/internal/candidates/{user.id}?tab=chat", "event": "support_chat"},
+        )
+    return {"thread": thread_out(db, thread, user), "message": message_out(msg)}
+
+
+def find_support_attachment(db: Session, user: User, message_id: uuid.UUID) -> tuple[SupportMessage, str]:
+    msg = db.get(SupportMessage, message_id)
+    if msg is None or msg.kind != "attachment":
+        raise AppError("NOT_FOUND", "Attachment not found.", 404)
+    thread = db.get(SupportThread, msg.thread_id)
+    if thread is None:
+        raise AppError("NOT_FOUND", "Attachment not found.", 404)
+    if thread.user_id != user.id:
+        # Staff / admin may download when assigned or admin.
+        from backend.app.services import staff_service
+        if not user.is_admin:
+            member = staff_service.active_membership(db, user.id)
+            if member is None:
+                raise AppError("FORBIDDEN", "You cannot download that file.", 403)
+            agents = {a.id for a in assigned_agents(db, thread.user_id)}
+            if user.id not in agents:
+                raise AppError("FORBIDDEN", "You cannot download that file.", 403)
+    rel = str((msg.meta or {}).get("storage_path") or "")
+    if not rel:
+        raise AppError("NOT_FOUND", "Attachment not found.", 404)
+    return msg, rel
 
 
 def _try_consume_signup_sms_otp(db: Session, user: User, text: str) -> dict | None:
@@ -161,7 +221,7 @@ def list_threads(db: Session) -> list[dict]:
 # ----------------------------------------------------------------------------- assigned agent chat
 # An assigned Internal Agent shares the candidate's support thread, but only sees plain text.
 # Payment links and live-interview tokens stay between the candidate and the admin team.
-AGENT_VISIBLE_KINDS = {"text"}
+AGENT_VISIBLE_KINDS = {"text", "secret", "attachment"}
 
 
 def _person_name(user: User | None, fallback: str = "") -> str:
@@ -213,8 +273,16 @@ def agent_thread(db: Session, staff: User, candidate_id: uuid.UUID) -> dict:
     return {"thread": thread_out(db, thread), "messages": messages, "me": str(staff.id)}
 
 
-def post_agent_message(db: Session, staff: User, candidate_id: uuid.UUID, body: str, extra_meta: dict | None = None) -> dict:
-    from backend.app.services import staff_service
+def post_agent_message(
+    db: Session,
+    staff: User,
+    candidate_id: uuid.UUID,
+    body: str,
+    extra_meta: dict | None = None,
+    *,
+    secret: bool = False,
+) -> dict:
+    from backend.app.services import chat_secret_service, mobile_push_service, staff_service
     from backend.app.services.notification_service import notify
 
     staff_service.assert_candidate_assignment(db, staff.id, candidate_id)
@@ -225,11 +293,20 @@ def post_agent_message(db: Session, staff: User, candidate_id: uuid.UUID, body: 
         raise AppError("VALIDATION_ERROR", "Message is too long.", 422)
     thread = ensure_thread(db, candidate_id)
     name = _person_name(staff, "Your agent")
-    msg = _add_message(
-        db, thread, sender="agent", kind="text", body=text,
-        meta={**(extra_meta or {}), "staff_user_id": str(staff.id), "staff_name": name},
+    kind = "secret" if secret else "text"
+    base_meta = {**(extra_meta or {}), "staff_user_id": str(staff.id), "staff_name": name}
+    meta = chat_secret_service.secret_meta(base_meta) if secret else base_meta
+    msg = _add_message(db, thread, sender="agent", kind=kind, body=text, meta=meta)
+    preview = "New secure message" if secret else text[:140]
+    notify(db, candidate_id, "support_message", f"{name} sent you a message", preview, "/app/support")
+    mobile_push_service.notify_user(
+        db, candidate_id, title=f"{name} sent you a message", body=preview,
+        data={
+            "link": "/app/support",
+            "deeplink": "careerconnect://chat/agent",
+            "event": "support_chat",
+        },
     )
-    notify(db, candidate_id, "support_message", f"{name} sent you a message", text[:140], "/app/support")
     return {"message": message_out(msg)}
 
 

@@ -90,7 +90,7 @@ App code for these items is in-repo. They stay blocked until you configure the h
 | **CSP enforce (#37)** | Deploy [applyxai-security-headers.conf](../scripts/nginx/applyxai-security-headers.conf) (enforced CSP, Razorpay + Stripe allowed) | Response header is `Content-Security-Policy`, not Report-Only. Razorpay Checkout still loads. |
 | **PG backups (#34)** | Enable `applyxai-backup.timer`, set S3, **test a restore** | `systemctl list-timers applyxai-backup.timer` |
 | **SPF/DKIM/DMARC (#41)** | DNS for `noreply@applyxai.com` at Hostinger | [EMAIL.md](./EMAIL.md); Admin send-test arrives outside spam |
-| **Authenticode (#22)** | `CSC_LINK` / `CSC_KEY_PASSWORD` then `.\scripts\build_desktop.ps1 -Release` | Signed NSIS; SmartScreen quieter. Unsigned builds still install with a warning. |
+| **Authenticode (#22)** | `CSC_LINK` / `CSC_KEY_PASSWORD` then `.\scripts\build_desktop.ps1 -Release`; verify with `.\scripts\verify_authenticode.ps1`. Dev pipeline: `.\scripts\new_dev_codesign_cert.ps1`. Full notes: [AUTHENTICODE.md](./AUTHENTICODE.md). | Signed NSIS; SmartScreen quieter. Unsigned builds still install with a warning. |
 | **RazorpayX (#33)** | `RAZORPAYX_ACCOUNT_NUMBER` (+ keys if not reusing Razorpay). Else keep **Mark paid** after a bank transfer id. | Admin → Partners → Pay now |
 | **WhatsApp Cloud (#67)** | Meta WABA: `WHATSAPP_CLOUD_TOKEN`, `WHATSAPP_CLOUD_PHONE_NUMBER_ID`, verify token, app secret. Admin WhatsApp provider = Cloud. | Inbound webhook `/api/internal/outreach/whatsapp-cloud`. Bridge stays for local/dev. |
 | **Security sign-off (#17/#43)** | Human fills [PHASE_2_HUMAN_APPROVAL_PACKET.md](./monetization/PHASE_2_HUMAN_APPROVAL_PACKET.md) | Dated owner + evidence links |

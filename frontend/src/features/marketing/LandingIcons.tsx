@@ -205,18 +205,19 @@ export function IllustResume() {
 export function IllustAgent() {
   return (
     <svg className="ax-illust" viewBox="0 0 360 240" fill="none" aria-hidden>
-      <rect x="40" y="36" width="220" height="140" rx="4" fill="#0b1c2c" />
-      <rect x="54" y="52" width="192" height="100" rx="2" fill="#102a3c" />
-      <rect x="66" y="68" width="100" height="8" rx="2" fill="#14b8a6" />
-      <rect x="66" y="86" width="160" height="6" rx="2" fill="#334e68" />
-      <rect x="66" y="102" width="140" height="6" rx="2" fill="#334e68" />
-      <rect x="66" y="124" width="72" height="18" rx="2" fill="#0f766e" />
-      <rect x="110" y="184" width="80" height="10" rx="2" fill="#bcccdc" />
-      <rect x="130" y="176" width="40" height="8" rx="1" fill="#9fb3c8" />
-      <circle cx="286" cy="96" r="42" fill="#e6fffa" stroke="#0f766e" strokeWidth="2" />
-      <path d="M272 96h28M286 82v28" stroke="#0f766e" strokeWidth="2.4" />
-      <circle cx="286" cy="96" r="18" fill="#fff" />
-      <path d="M278 96h16M286 88v16" stroke="#0b1c2c" strokeWidth="1.8" />
+      <rect x="28" y="28" width="304" height="184" rx="14" fill="#0b1c2c" />
+      <rect x="42" y="44" width="276" height="152" rx="8" fill="#102a3c" />
+      <rect x="56" y="58" width="120" height="10" rx="3" fill="#14b8a6" />
+      <rect x="56" y="78" width="88" height="8" rx="2" fill="#334e68" />
+      <rect x="56" y="96" width="248" height="28" rx="6" fill="#163247" />
+      <rect x="66" y="104" width="90" height="12" rx="2" fill="#9fb3c8" />
+      <rect x="170" y="104" width="54" height="12" rx="2" fill="#5eead4" />
+      <rect x="56" y="134" width="248" height="28" rx="6" fill="#163247" />
+      <rect x="66" y="142" width="110" height="12" rx="2" fill="#9fb3c8" />
+      <rect x="190" y="142" width="48" height="12" rx="2" fill="#5eead4" />
+      <rect x="56" y="172" width="160" height="10" rx="2" fill="#334e68" />
+      <circle cx="292" cy="72" r="28" fill="#e6fffa" stroke="#0f766e" strokeWidth="2" />
+      <path d="M282 72h20M292 62v20" stroke="#0f766e" strokeWidth="2.2" />
     </svg>
   );
 }

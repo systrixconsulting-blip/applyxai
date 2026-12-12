@@ -19,7 +19,7 @@ import { TwoFactorSettings } from "../../features/TwoFactorSettings";
 import { ResumesDashboard } from "../../features/ResumesDashboard";
 import { formatDate, formatDateTime, formatRelative } from "../../lib/format";
 import { errorMessage } from "../../services/api";
-import { auth, notifications, referrals } from "../../services/endpoints";
+import { auth, meApi, notifications, referrals } from "../../services/endpoints";
 
 export function ResumesPage() {
   return <ResumesDashboard />;
@@ -167,6 +167,15 @@ export function SettingsPage() {
     onSuccess: () => { setSession(null); navigate("/login", { replace: true }); },
     onError: (e) => toast.error(errorMessage(e)),
   });
+  const away = useMutation({
+    mutationFn: (next: boolean) => meApi.setAvailability(next),
+    onSuccess: async (data) => {
+      toast.success(data.away ? "Away mode on — automatic runs are paused." : "You're available — runs can resume.");
+      const me = await auth.me();
+      setSession(me);
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
   if (!user) return <Spinner />;
   return (
     <>
@@ -179,6 +188,18 @@ export function SettingsPage() {
             <div><dt className="text-slate-500">Last login</dt><dd>{formatDateTime(user.last_login_at)}</dd></div>
           </dl>
           <p className="mt-4 text-sm text-slate-500">To change your name or phone number, edit your <Link to="/app/profile" className="font-medium text-brand-600 hover:underline">profile</Link>.</p>
+        </Card>
+        <Card title="Away mode">
+          <p className="mb-4 text-sm text-slate-600">
+            When you are away, all automatic job runs pause. Chat still works. Turn Available back on to resume automatically.
+          </p>
+          <Button
+            variant={user.away_mode ? "secondary" : "primary"}
+            loading={away.isPending}
+            onClick={() => away.mutate(!user.away_mode)}
+          >
+            {user.away_mode ? "I'm available again" : "Set Away"}
+          </Button>
         </Card>
         <CandidateReferralCard />
         <Card title="Password">

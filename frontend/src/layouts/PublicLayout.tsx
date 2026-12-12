@@ -193,7 +193,6 @@ export function PublicLayout() {
           </div>
           <div className="ax-foot-bottom">
             <p>© {new Date().getFullYear()} {appName}{footerLine ? `. ${footerLine}` : "."}</p>
-            <p className="ax-foot-note">You sign in locally — we never store your job-site password.</p>
           </div>
         </div>
       </footer>

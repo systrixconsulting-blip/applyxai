@@ -59,7 +59,11 @@ def _eligible_for_daily_cycle(db: Session, wf: CareerWorkflow) -> bool:
         return False
     if brief.agent_paused or brief.status != "verified" or brief.verified_version != brief.version:
         return False
-    return bool(job_brief_service.auto_apply_active(brief) or brief.role_titles)
+    from backend.app.services import availability_service
+
+    if availability_service.is_away(db, wf.candidate_user_id):
+        return False
+    return bool(job_brief_service.auto_apply_active(brief, db) or brief.role_titles)
 
 
 def workflow_out(wf: CareerWorkflow, steps: list[CareerWorkflowStep] | None = None) -> dict:
@@ -166,6 +170,14 @@ def start_for_candidate(db: Session, *, candidate: User, actor: User, background
         )
     if brief.agent_paused:
         raise AppError("BRIEF_PAUSED", "Automatic applying is paused. Ask your agent to resume it.", 409)
+    from backend.app.services import availability_service
+
+    if availability_service.is_away(db, candidate.id):
+        raise AppError(
+            "CANDIDATE_AWAY",
+            "You are marked Away. Switch to Available in Settings to resume automatic applying.",
+            409,
+        )
     return start_from_brief_verify(db, brief=brief, staff=actor, background=background)
 
 
@@ -501,7 +513,12 @@ def _step_match(db: Session, wf: CareerWorkflow, step: CareerWorkflowStep) -> No
     """Harvest recent matched jobs from the brief search path and enqueue apply steps."""
     from backend.app.models.job import Job
     from backend.app.models.discovery import JobMatch
-    from backend.app.services import job_brief_service
+    from backend.app.services import availability_service, job_brief_service
+
+    if availability_service.is_away(db, wf.candidate_user_id):
+        step.status = "cancelled"
+        step.error = "Candidate is away"
+        return
 
     brief = db.get(JobBrief, wf.brief_id) if wf.brief_id else job_brief_service.get_brief(db, wf.candidate_user_id)
     staff_id = (step.detail or {}).get("staff_id")
@@ -584,9 +601,13 @@ def _step_profile_fill(db: Session, wf: CareerWorkflow, step: CareerWorkflowStep
 
 def _step_apply(db: Session, wf: CareerWorkflow, step: CareerWorkflowStep) -> None:
     from backend.app.models.job import Job
-    from backend.app.services import job_brief_service, job_login_service, job_signup_service, pipeline_service
+    from backend.app.services import availability_service, job_brief_service, job_login_service, job_signup_service, pipeline_service
     from backend.app.services.job_login_service import SIGNUP_URLS
 
+    if availability_service.is_away(db, wf.candidate_user_id):
+        step.status = "cancelled"
+        step.error = "Candidate is away"
+        return
     if step.job_id is None and step.kind != "signup":
         step.status = "failed"
         step.error = "Missing job_id"

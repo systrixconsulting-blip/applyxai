@@ -13,8 +13,8 @@ const MAX_LENGTH = 4000;
 
 function senderLabel(message: SupportMessage, mine: boolean, candidateName: string): string {
   if (mine) return "You";
-  if (message.sender === "agent") return message.meta.staff_name || "Another agent";
-  if (message.sender === "admin") return "ApplyXAI support";
+  if (message.sender === "agent") return message.meta.staff_name || "Internal agent";
+  if (message.sender === "admin" || message.sender === "system") return "Team";
   return candidateName;
 }
 

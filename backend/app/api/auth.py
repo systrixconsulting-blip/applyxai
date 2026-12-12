@@ -1,7 +1,8 @@
 from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.orm import Session
 
-from backend.app.api.deps import client_ip, get_current_user, get_mailer
+from backend.app.api.deps import client_ip, get_current_user, get_mailer, is_mobile_client
 from backend.app.core.cookies import REFRESH_COOKIE, clear_session_cookies, set_session_cookies
 from backend.app.core.database import get_db
 from backend.app.core.errors import AppError, error_response, ok
@@ -24,6 +25,32 @@ _CHECK_EMAIL = "If that address can receive email, a message is on its way. Plea
 
 def _user(db: Session, user: User) -> dict:
     return user_payload(db, user)
+
+
+class RefreshTokenIn(BaseModel):
+    refresh_token: str = Field(default="", max_length=500)
+
+
+async def _optional_refresh_token(request: Request) -> str:
+    """Body refresh token for Career Connect; empty when the SPA uses cookies only."""
+    try:
+        payload = await request.json()
+    except Exception:
+        return ""
+    if not isinstance(payload, dict):
+        return ""
+    try:
+        return RefreshTokenIn.model_validate(payload).refresh_token.strip()
+    except ValidationError:
+        return str(payload.get("refresh_token") or "").strip()
+
+
+def _session_payload(db: Session, session, *, mobile: bool) -> dict:
+    data = {"user": _user(db, session.user)}
+    if mobile:
+        data["access_token"] = session.access_token
+        data["refresh_token"] = session.refresh_token
+    return data
 
 
 def _campus_only(db: Session, request: Request, session) -> None:
@@ -73,8 +100,10 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
     if isinstance(result, auth_service.TwoFactorChallenge):
         return ok({"requires_2fa": True, "challenge_token": result.challenge_token})
     _campus_only(db, request, result)
-    set_session_cookies(response, result.access_token, result.refresh_token)
-    return ok({"user": _user(db, result.user)})
+    mobile = is_mobile_client(request)
+    if not mobile:
+        set_session_cookies(response, result.access_token, result.refresh_token)
+    return ok(_session_payload(db, result, mobile=mobile))
 
 
 @router.post("/login/2fa", summary="Complete login with an authenticator code")
@@ -83,8 +112,10 @@ def login_two_factor(body: TwoFactorLoginIn, request: Request, response: Respons
     limiter.hit("10/minute", "login-2fa-ip", client_ip(request))
     session = auth_service.complete_two_factor_login(db, body.challenge_token, body.code)
     _campus_only(db, request, session)
-    set_session_cookies(response, session.access_token, session.refresh_token)
-    return ok({"user": _user(db, session.user)})
+    mobile = is_mobile_client(request)
+    if not mobile:
+        set_session_cookies(response, session.access_token, session.refresh_token)
+    return ok(_session_payload(db, session, mobile=mobile))
 
 
 @router.post("/2fa/setup", summary="Start TOTP setup (returns secret + otpauth URI)")
@@ -114,27 +145,38 @@ def two_factor_disable(body: TwoFactorDisableIn, user: User = Depends(get_curren
     return ok({"totp_enabled": False})
 
 
-@router.post("/refresh", summary="Rotate the session using the refresh cookie")
-def refresh(request: Request, response: Response, db: Session = Depends(get_db),
-            limiter: RateLimiter = Depends(get_rate_limiter)):
+@router.post("/refresh", summary="Rotate the session using the refresh cookie or mobile refresh token")
+async def refresh(
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+    limiter: RateLimiter = Depends(get_rate_limiter),
+):
     limiter.hit("30/minute", "refresh", client_ip(request))
+    mobile = is_mobile_client(request)
     try:
-        raw = request.cookies.get(REFRESH_COOKIE)
+        raw = await _optional_refresh_token(request) or (request.cookies.get(REFRESH_COOKIE) or "")
+        raw = raw.strip()
         if not raw:
             raise auth_service.SESSION_EXPIRED()
         session = auth_service.refresh(db, raw)
     except AppError as exc:
         failed = error_response(exc.status_code, exc.code, exc.message)
-        clear_session_cookies(failed)
+        if not mobile:
+            clear_session_cookies(failed)
         return failed
-    set_session_cookies(response, session.access_token, session.refresh_token)
-    return ok({"user": _user(db, session.user)})
+    if not mobile:
+        set_session_cookies(response, session.access_token, session.refresh_token)
+    return ok(_session_payload(db, session, mobile=mobile))
 
 
 @router.post("/logout", summary="End this session")
-def logout(request: Request, response: Response, db: Session = Depends(get_db)):
-    auth_service.logout(db, request.cookies.get(REFRESH_COOKIE))
-    clear_session_cookies(response)
+async def logout(request: Request, response: Response, db: Session = Depends(get_db)):
+    mobile = is_mobile_client(request)
+    raw = await _optional_refresh_token(request) or (request.cookies.get(REFRESH_COOKIE) or "")
+    auth_service.logout(db, raw.strip() or None)
+    if not mobile:
+        clear_session_cookies(response)
     return ok({"message": "Logged out."})
 
 

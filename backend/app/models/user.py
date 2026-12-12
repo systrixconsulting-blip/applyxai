@@ -25,6 +25,9 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     token_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # Candidate-to-candidate share code (distinct from partner referral_code).
     referral_code: Mapped[str | None] = mapped_column(String(16), unique=True, index=True, nullable=True)
+    # Career Connect: when true, all automated runs/search/apply are paused until the candidate returns.
+    away_mode: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    away_changed_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
     profile: Mapped["UserProfile | None"] = relationship(
         back_populates="user", uselist=False, cascade="all, delete-orphan", passive_deletes=True

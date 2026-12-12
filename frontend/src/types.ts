@@ -19,6 +19,8 @@ export interface User {
   totp_enabled?: boolean;
   /** True when an active campus seat supplies the plan; personal billing is locked. */
   institute_managed?: boolean;
+  away_mode?: boolean;
+  away_changed_at?: string | null;
   institute_name?: string | null;
   /** Campus colour theme. Present for institute admins and students on a campus seat. */
   frontend_theme?: string | null;
@@ -1360,7 +1362,7 @@ export interface TaxInvoiceRecord {
 
 export interface SupportMessage {
   id: string;
-  sender: "user" | "admin" | "agent" | "system";
+  sender: "user" | "admin" | "agent" | "system" | "institute";
   kind: "text" | "payment_link" | "token";
   body: string;
   meta: {

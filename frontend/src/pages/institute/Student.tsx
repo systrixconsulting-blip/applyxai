@@ -1,15 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Briefcase, CheckCircle2, MinusCircle, XCircle } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ConfirmDialog } from "../../components/Modal";
 import { useToast } from "../../components/Toast";
-import { AdminTabNav, Alert, Badge, Button, Card, PageHeader, Spinner, StatCard } from "../../components/ui";
+import { AdminTabNav, Alert, Badge, Button, Card, EmptyState, PageHeader, Spinner, StatCard } from "../../components/ui";
 import { ApplicationsChart, CandidateHeader, CandidateJourney } from "../admin/UserCandidate";
 import { formatDate, formatDateTime, formatRelative, STATUS_LABELS, STATUS_TONES } from "../../lib/format";
 import { errorMessage } from "../../services/api";
-import { institute } from "../../services/endpoints";
-import { APPLICATION_STATUSES, type AdminUser, type CandidateDetails, type InstituteAssignment, type InstituteStudentUser } from "../../types";
+import { institute, instituteChat } from "../../services/endpoints";
+import { APPLICATION_STATUSES, type AdminUser, type CandidateDetails, type InstituteAssignment, type InstituteStudentUser, type SupportMessage } from "../../types";
 import { AssignmentBadge, RELEASE_CANDIDATE_TITLE, RELEASE_CANDIDATE_TOAST, releaseCandidateMessage } from "./campusUi";
 
 const GENDER_LABELS: Record<string, string> = {
@@ -88,8 +88,74 @@ function StudentAccount({ assignment, user }: { assignment: InstituteAssignment;
   );
 }
 
-const STUDENT_TABS = ["overview", "applications", "details"] as const;
+const STUDENT_TABS = ["overview", "applications", "chat", "details"] as const;
 type StudentTab = (typeof STUDENT_TABS)[number];
+
+function InstituteStudentChat({ candidateUserId }: { candidateUserId: string }) {
+  const client = useQueryClient();
+  const [draft, setDraft] = useState("");
+  const [asSecret, setAsSecret] = useState(false);
+  const scroller = useRef<HTMLDivElement>(null);
+  const chat = useQuery({
+    queryKey: ["institute", "chat", candidateUserId],
+    queryFn: () => instituteChat.staffThread(candidateUserId),
+    refetchInterval: 4000,
+    enabled: Boolean(candidateUserId),
+  });
+  const send = useMutation({
+    mutationFn: () => instituteChat.staffSend(candidateUserId, draft.trim(), { secret: asSecret }),
+    onSuccess: async () => {
+      setDraft("");
+      setAsSecret(false);
+      await client.invalidateQueries({ queryKey: ["institute", "chat", candidateUserId] });
+    },
+  });
+  const messages = chat.data?.messages ?? [];
+  useEffect(() => {
+    const node = scroller.current;
+    if (node) node.scrollTop = node.scrollHeight;
+  }, [messages.length]);
+  function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (draft.trim()) send.mutate();
+  }
+  return (
+    <Card title="Chat with student">
+      {send.error && <Alert kind="error">{errorMessage(send.error)}</Alert>}
+      {chat.isPending ? <Spinner /> : chat.error ? <Alert kind="error">{errorMessage(chat.error)}</Alert> : (
+        <div ref={scroller} className="mb-3 flex max-h-96 min-h-[12rem] flex-col gap-2 overflow-y-auto">
+          {messages.length === 0 ? (
+            <EmptyState title="No messages yet"><p>Say hello. The student sees this in Career Connect and on the web.</p></EmptyState>
+          ) : messages.map((m: SupportMessage) => (
+            <div key={m.id} className={`flex ${m.sender === "institute" ? "justify-end" : "justify-start"}`}>
+              <div className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm ${m.sender === "institute" ? "bg-brand-600 text-white" : "bg-slate-100 text-slate-800"}`}>
+                <p className="text-[11px] font-semibold opacity-80">
+                  {m.sender === "institute" ? "Institute" : m.sender === "user" ? "Student" : "Team"}
+                </p>
+                <p className="whitespace-pre-wrap">{m.body}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      <form onSubmit={onSubmit} className="space-y-2">
+        <label className="flex items-center gap-2 text-xs text-slate-600">
+          <input type="checkbox" checked={asSecret} onChange={(e) => setAsSecret(e.target.checked)} />
+          Send as OTP / password (hidden after 5 minutes)
+        </label>
+        <div className="flex gap-2">
+          <input
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="Write a message"
+            className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          />
+          <Button type="submit" loading={send.isPending} disabled={!draft.trim()}>Send</Button>
+        </div>
+      </form>
+    </Card>
+  );
+}
 
 export function InstituteStudentPage() {
   const { id = "" } = useParams();
@@ -154,6 +220,7 @@ export function InstituteStudentPage() {
   const tabs: { id: StudentTab; label: string }[] = [
     { id: "overview", label: "Overview" },
     { id: "applications", label: `Applications (${activity.searched.toLocaleString()})` },
+    { id: "chat", label: "Chat" },
     { id: "details", label: "Details" },
   ];
 
@@ -236,6 +303,12 @@ export function InstituteStudentPage() {
             </Card>
           )}
         </div>
+      )}
+
+      {tab === "chat" && (
+        user?.id
+          ? <InstituteStudentChat candidateUserId={user.id} />
+          : <Alert kind="info">Chat is available after the student account is linked.</Alert>
       )}
 
       {tab === "details" && (
