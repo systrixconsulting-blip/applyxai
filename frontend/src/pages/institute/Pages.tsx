@@ -2265,13 +2265,34 @@ function HomePageSettings({
               <TextInput label="Website address" value={form.site_cta_url} onChange={set("site_cta_url")} maxLength={512} placeholder="https://college.edu.in/admissions" hint="https address only." />
             )}
             <div className="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200/80">
-              <p className="text-sm font-medium text-slate-900">Banner image</p>
+              <p className="text-sm font-medium text-slate-900">Hero background image</p>
+              <p className="mt-1 text-xs text-slate-500">
+                Shows behind the headline on your public campus home. Leave empty to use the default campus photo.
+              </p>
+              {form.site_banner_url ? (
+                <div className="mt-3 overflow-hidden rounded-xl ring-1 ring-slate-200">
+                  <img
+                    src={form.site_banner_url}
+                    alt="Hero background preview"
+                    className="h-28 w-full object-cover"
+                  />
+                </div>
+              ) : (
+                <div className="mt-3 overflow-hidden rounded-xl ring-1 ring-slate-200">
+                  <img
+                    src="/institute-hero.jpg"
+                    alt="Default hero background preview"
+                    className="h-28 w-full object-cover opacity-90"
+                  />
+                  <p className="bg-white px-3 py-1.5 text-[11px] font-medium text-slate-500">Default image (upload to replace)</p>
+                </div>
+              )}
               <input
                 ref={bannerInput}
                 type="file"
                 accept="image/png,image/jpeg,image/webp,image/gif"
                 className="sr-only"
-                aria-label="Choose banner file"
+                aria-label="Choose hero background file"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   if (file) onUploadBanner(file);
@@ -2280,15 +2301,25 @@ function HomePageSettings({
               />
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <Button type="button" variant="secondary" size="sm" loading={uploadBannerPending} onClick={() => bannerInput.current?.click()}>
-                  <Upload className="h-4 w-4" aria-hidden /> {form.site_banner_url ? "Replace banner" : "Upload banner"}
+                  <Upload className="h-4 w-4" aria-hidden /> {form.site_banner_url ? "Replace image" : "Upload image"}
                 </Button>
                 {form.site_banner_url && (
                   <Button type="button" variant="ghost" size="sm" loading={removeBannerPending} onClick={onRemoveBanner}>
-                    <Trash2 className="h-4 w-4" aria-hidden /> Remove banner
+                    <Trash2 className="h-4 w-4" aria-hidden /> Remove
                   </Button>
                 )}
               </div>
-              <p className="mt-2 text-xs text-slate-500">Wide PNG, JPG, WebP or GIF, up to 4 MB. Uploading saves the banner right away.</p>
+              <p className="mt-2 text-xs text-slate-500">Wide PNG, JPG, WebP or GIF, up to 4 MB. Uploading saves right away.</p>
+              <div className="mt-3">
+                <TextInput
+                  label="Or use an image URL"
+                  value={form.site_banner_url.startsWith("/api/institute/") ? "" : form.site_banner_url}
+                  onChange={(site_banner_url) => setForm((current) => ({ ...current, site_banner_url }))}
+                  maxLength={512}
+                  placeholder="https://cdn.college.edu.in/campus-hero.jpg"
+                  hint="https address only. Save the home page settings to apply a typed address."
+                />
+              </div>
             </div>
           </fieldset>}
 

@@ -719,7 +719,8 @@ function ClassicLayout({ model }: { model: CampusHomeModel }) {
       <CampusBar campus={campus} nav />
       <main className="flex-1">
         <section className="relative overflow-hidden bg-brand-700 text-white" style={bannerStyle}>
-          <div className="mx-auto grid max-w-6xl gap-8 px-4 py-12 sm:gap-10 sm:px-6 sm:py-16 lg:grid-cols-[1.2fr_0.8fr] lg:items-center lg:py-24">
+          <div className="absolute inset-0 bg-brand-900/20" aria-hidden />
+          <div className="relative mx-auto grid max-w-6xl gap-8 px-4 py-12 sm:gap-10 sm:px-6 sm:py-16 lg:grid-cols-[1.2fr_0.8fr] lg:items-center lg:py-24">
             <div className="min-w-0">
               <p className="text-xs font-medium uppercase tracking-[0.18em] text-white/70 sm:text-sm">{kind}</p>
               <h1 className="campus-hero-title mt-3 max-w-xl text-3xl font-semibold tracking-tight sm:text-4xl lg:text-5xl">{copy.headline}</h1>
@@ -1133,17 +1134,19 @@ export function CampusHomeLayout({ campus }: { campus: CampusPublic }) {
     contactNote: campus.contact_note,
     copyright: campus.copyright,
   });
-  const banner = campus.banner_url?.trim() || "";
+  const banner = campus.banner_url?.trim() || "/institute-hero.jpg";
+  const bannerCss = JSON.stringify(banner).slice(1, -1);
   const model: CampusHomeModel = {
     campus,
     copy,
     kind: typeLabel(campus.institute_type),
     ctaHref: safeCta(campus.cta_url) || home || "/login",
-    bannerStyle: banner ? {
-      backgroundImage: `linear-gradient(rgba(15,23,42,0.55), rgba(15,23,42,0.72)), url(${banner})`,
+    bannerStyle: {
+      backgroundImage: `linear-gradient(rgba(15, 23, 42, 0.58), rgba(13, 148, 136, 0.55)), url("${bannerCss}")`,
       backgroundSize: "cover",
       backgroundPosition: "center",
-    } : undefined,
+      backgroundRepeat: "no-repeat",
+    },
   };
   const Layout = LAYOUTS[siteLayout(campus.layout).id];
   return <Layout model={model} />;
