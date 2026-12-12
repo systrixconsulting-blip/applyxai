@@ -2099,6 +2099,59 @@
   animation: ax-bob 5s ease-in-out infinite;
 }
 
+.ax-final-band--campus {
+  position: relative;
+  overflow: hidden;
+  background:
+    radial-gradient(480px 200px at 8% 0%, rgba(20, 184, 166, 0.16), transparent 55%),
+    linear-gradient(135deg, #f0fdfa 0%, #f8fafc 55%, #fff 100%);
+}
+
+.ax-final-band__visual {
+  position: relative;
+  width: 88px;
+  height: 72px;
+  flex-shrink: 0;
+}
+
+.ax-final-band__visual > img:first-child {
+  width: 88px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 14px;
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.06);
+}
+
+.ax-final-band__visual .ax-final-mascot {
+  position: absolute;
+  right: -10px;
+  bottom: -10px;
+  width: 44px;
+  height: 44px;
+  border: 2px solid #fff;
+}
+
+@media (min-width: 860px) {
+  .ax-final-band--campus {
+    grid-template-columns: auto 1fr auto;
+  }
+
+  .ax-final-band__visual {
+    width: 140px;
+    height: 96px;
+  }
+
+  .ax-final-band__visual > img:first-child {
+    width: 140px;
+    height: 96px;
+  }
+
+  .ax-final-band__visual .ax-final-mascot {
+    width: 52px;
+    height: 52px;
+  }
+}
+
 .ax-final-band__copy h2 {
   font-family: var(--ax-display, "Outfit", "Plus Jakarta Sans", sans-serif);
   font-size: clamp(1.25rem, 2.2vw, 1.55rem);

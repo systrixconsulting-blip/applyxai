@@ -1,5 +1,26 @@
 import { useMutation } from "@tanstack/react-query";
-import { Briefcase, Building2, CheckCircle2, Heart, Package, Search, TrendingUp } from "lucide-react";
+import {
+  ArrowRight,
+  Briefcase,
+  Building2,
+  CheckCircle2,
+  ClipboardList,
+  Heart,
+  LogIn,
+  Mail,
+  MessageSquare,
+  Mic2,
+  Package,
+  Quote,
+  Rocket,
+  Search,
+  Sparkles,
+  Ticket,
+  TrendingUp,
+  Users,
+  Wallet,
+  type LucideIcon,
+} from "lucide-react";
 import { useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { homeFor, useSession } from "../../auth/session";
@@ -18,6 +39,20 @@ const ENQUIRY_SUGGESTIONS = [
   "Python developer",
   "Data analyst",
   "React frontend",
+];
+
+const PROGRAM_ICONS: LucideIcon[] = [Ticket, Mic2, ClipboardList];
+const ADVANTAGE_ICONS: LucideIcon[] = [Wallet, Sparkles, Users];
+const STEP_ICONS: LucideIcon[] = [Mail, LogIn, Rocket];
+const PLACEMENT_IMAGES = [
+  "/desktop-agent-discovery.jpg",
+  "/resume-studio.jpg",
+  "/interview-prep.jpg",
+];
+const REVIEW_AVATARS = [
+  "/interviewer-portrait.png",
+  "/mock-interviewer-host.jpg",
+  "/mascot.png",
 ];
 
 const TYPE_LABELS: Record<string, string> = {
@@ -469,23 +504,38 @@ function AdvantageBlock({ copy, variant }: { copy: Copy; variant: "band" | "page
     );
   }
   return (
-    <section id="advantage" className="scroll-mt-24 bg-slate-950 text-white">
-      <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
+    <section id="advantage" className="scroll-mt-24 relative overflow-hidden bg-slate-950 text-white">
+      <img
+        src="/institute-hero.jpg"
+        alt=""
+        className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-25"
+        loading="lazy"
+      />
+      <div className="absolute inset-0 bg-gradient-to-br from-slate-950 via-slate-950/95 to-brand-900/70" aria-hidden />
+      <div className="relative mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
         <div className="max-w-2xl">
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-300">Why this campus</p>
+          <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-brand-300">
+            <Sparkles className="h-3.5 w-3.5" aria-hidden /> Why this campus
+          </p>
           <h2 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">{copy.advantagesTitle}</h2>
         </div>
         <div className="mt-10 grid gap-4 md:grid-cols-3">
-          {copy.advantages.map((item, index) => (
-            <article
-              key={item.title}
-              className="rounded-2xl bg-white/[0.04] p-6 ring-1 ring-white/10"
-            >
-              <p className="text-xs font-semibold uppercase tracking-wide text-brand-300">0{index + 1}</p>
-              <h3 className="mt-3 text-lg font-semibold tracking-tight">{item.title}</h3>
-              <p className="mt-3 text-sm leading-7 text-slate-300">{item.body}</p>
-            </article>
-          ))}
+          {copy.advantages.map((item, index) => {
+            const Icon = ADVANTAGE_ICONS[index % ADVANTAGE_ICONS.length];
+            return (
+              <article
+                key={item.title}
+                className="rounded-2xl bg-white/[0.06] p-6 backdrop-blur-sm ring-1 ring-white/10"
+              >
+                <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-brand-500/20 text-brand-200 ring-1 ring-brand-400/30">
+                  <Icon className="h-5 w-5" aria-hidden />
+                </span>
+                <p className="mt-4 text-xs font-semibold uppercase tracking-wide text-brand-300">0{index + 1}</p>
+                <h3 className="mt-2 text-lg font-semibold tracking-tight">{item.title}</h3>
+                <p className="mt-3 text-sm leading-7 text-slate-300">{item.body}</p>
+              </article>
+            );
+          })}
         </div>
       </div>
     </section>
@@ -497,14 +547,27 @@ function PlacementCards({ copy, cardClass }: { copy: Copy; cardClass: string }) 
     <div className="mt-8 grid gap-4 md:grid-cols-3">
       {copy.placements.map((item, index) => (
         <article key={`${item.role}-${index}`} className={cardClass}>
-          <div className="flex items-center justify-between gap-3">
-            <span className="inline-flex rounded-full bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-700 ring-1 ring-brand-100">
+          <div className="relative -mx-6 -mt-6 mb-5 overflow-hidden rounded-t-2xl">
+            <img
+              src={PLACEMENT_IMAGES[index % PLACEMENT_IMAGES.length]}
+              alt=""
+              className="h-28 w-full object-cover"
+              loading="lazy"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-slate-950/50 to-transparent" aria-hidden />
+            <span className="absolute bottom-3 left-4 inline-flex rounded-full bg-white/95 px-2.5 py-1 text-xs font-semibold text-brand-700">
               {item.year}
             </span>
-            <span className="text-xs font-medium text-slate-400">0{index + 1}</span>
           </div>
-          <h3 className="mt-4 text-lg font-semibold tracking-tight text-slate-900">{item.role}</h3>
-          <p className="mt-1 text-sm font-medium text-slate-600">{item.company}</p>
+          <div className="flex items-center gap-2 text-brand-700">
+            <Briefcase className="h-4 w-4" aria-hidden />
+            <span className="text-xs font-semibold uppercase tracking-wide">Placement</span>
+          </div>
+          <h3 className="mt-2 text-lg font-semibold tracking-tight text-slate-900">{item.role}</h3>
+          <p className="mt-1 flex items-center gap-1.5 text-sm font-medium text-slate-600">
+            <Building2 className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden />
+            {item.company}
+          </p>
           <div className="mt-auto border-t border-slate-100 pt-4">
             <p className="text-sm text-slate-500">{item.student}</p>
           </div>
@@ -519,11 +582,19 @@ function ReviewCards({ copy, cardClass }: { copy: Copy; cardClass: string }) {
     <div className="mt-8 grid gap-4 md:grid-cols-3">
       {copy.reviews.map((item, index) => (
         <article key={`${item.name}-${index}`} className={cardClass}>
-          <p className="text-3xl font-semibold leading-none text-brand-600/25" aria-hidden>“</p>
-          <p className="mt-2 text-base leading-7 text-slate-700">{item.quote}</p>
-          <div className="mt-auto border-t border-slate-100 pt-4">
-            <p className="text-sm font-semibold text-slate-900">{item.name}</p>
-            <p className="mt-0.5 text-xs text-slate-500">{item.detail}</p>
+          <Quote className="h-7 w-7 text-brand-600/40" aria-hidden />
+          <p className="mt-3 text-base leading-7 text-slate-700">{item.quote}</p>
+          <div className="mt-auto flex items-center gap-3 border-t border-slate-100 pt-4">
+            <img
+              src={REVIEW_AVATARS[index % REVIEW_AVATARS.length]}
+              alt=""
+              className="h-10 w-10 rounded-full object-cover ring-2 ring-brand-100"
+              loading="lazy"
+            />
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-slate-900">{item.name}</p>
+              <p className="truncate text-xs text-slate-500">{item.detail}</p>
+            </div>
           </div>
         </article>
       ))}
@@ -598,16 +669,26 @@ function StorySections({ copy, variant }: { copy: Copy; variant: "classic" | "pa
       <section id="placements" className="scroll-mt-24 bg-gradient-to-b from-white to-slate-50">
         <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
           <div className="max-w-2xl">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-700">Outcomes</p>
+            <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-brand-700">
+              <Briefcase className="h-3.5 w-3.5" aria-hidden /> Outcomes
+            </p>
             <h2 className="mt-3 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">{copy.placementsTitle}</h2>
           </div>
           <PlacementCards copy={copy} cardClass={card} />
         </div>
       </section>
-      <section id="reviews" className="scroll-mt-24 bg-slate-50">
-        <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
+      <section id="reviews" className="scroll-mt-24 relative overflow-hidden bg-slate-50">
+        <img
+          src="/interview-prep.jpg"
+          alt=""
+          className="pointer-events-none absolute inset-y-0 right-0 hidden w-1/3 object-cover opacity-20 lg:block"
+          loading="lazy"
+        />
+        <div className="relative mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
           <div className="max-w-2xl">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-700">Voices</p>
+            <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-brand-700">
+              <Quote className="h-3.5 w-3.5" aria-hidden /> Voices
+            </p>
             <h2 className="mt-3 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">{copy.reviewsTitle}</h2>
           </div>
           <ReviewCards copy={copy} cardClass={card} />
@@ -660,60 +741,101 @@ function ClassicLayout({ model }: { model: CampusHomeModel }) {
         <Notices campus={campus} />
         <section id="programs" className="scroll-mt-24 bg-gradient-to-b from-slate-50 to-white">
           <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
-            <div className="max-w-2xl">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-700">Programs</p>
-              <h2 className="mt-3 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">{copy.highlightsTitle}</h2>
+            <div className="grid gap-8 lg:grid-cols-[0.9fr_1.1fr] lg:items-end">
+              <div className="max-w-xl">
+                <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-brand-700">
+                  <Ticket className="h-3.5 w-3.5" aria-hidden /> Programs
+                </p>
+                <h2 className="mt-3 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">{copy.highlightsTitle}</h2>
+              </div>
+              <div className="hidden overflow-hidden rounded-2xl lg:block">
+                <img
+                  src="/resume-studio.jpg"
+                  alt=""
+                  className="h-36 w-full object-cover"
+                  loading="lazy"
+                />
+              </div>
             </div>
             <div className="mt-10 grid gap-5 md:grid-cols-3">
-              {copy.highlights.map((item, index) => (
-                <article
-                  key={item.title}
-                  className="relative overflow-hidden rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80"
-                >
-                  <div className="absolute inset-x-0 top-0 h-1 bg-brand-600" aria-hidden />
-                  <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">0{index + 1}</p>
-                  <h3 className="mt-3 text-lg font-semibold tracking-tight text-slate-900">{item.title}</h3>
-                  <p className="mt-3 text-sm leading-7 text-slate-600">{item.body}</p>
-                </article>
-              ))}
+              {copy.highlights.map((item, index) => {
+                const Icon = PROGRAM_ICONS[index % PROGRAM_ICONS.length];
+                return (
+                  <article
+                    key={item.title}
+                    className="relative overflow-hidden rounded-2xl bg-white p-6 shadow-sm ring-1 ring-slate-200/80"
+                  >
+                    <div className="absolute inset-x-0 top-0 h-1 bg-brand-600" aria-hidden />
+                    <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-brand-50 text-brand-700 ring-1 ring-brand-100">
+                      <Icon className="h-5 w-5" aria-hidden />
+                    </span>
+                    <p className="mt-4 text-xs font-semibold uppercase tracking-wide text-brand-700">0{index + 1}</p>
+                    <h3 className="mt-2 text-lg font-semibold tracking-tight text-slate-900">{item.title}</h3>
+                    <p className="mt-3 text-sm leading-7 text-slate-600">{item.body}</p>
+                  </article>
+                );
+              })}
             </div>
           </div>
         </section>
         <AdvantageBlock copy={copy} variant="band" />
         <StorySections copy={copy} variant="classic" />
         <section id="join" className="scroll-mt-24 border-y border-slate-200/80 bg-white">
-          <div className="mx-auto grid max-w-6xl gap-10 px-4 py-14 sm:gap-12 sm:px-6 sm:py-20 lg:grid-cols-[1.15fr_0.85fr] lg:items-start">
+          <div className="mx-auto grid max-w-6xl gap-10 px-4 py-14 sm:gap-12 sm:px-6 sm:py-20 lg:grid-cols-[1.15fr_0.85fr] lg:items-stretch">
             <div className="min-w-0">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-700">Get started</p>
+              <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-brand-700">
+                <Rocket className="h-3.5 w-3.5" aria-hidden /> Get started
+              </p>
               <h2 className="mt-3 text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl">{copy.stepsTitle}</h2>
               <ol className="mt-8 space-y-0">
-                {copy.steps.map((step, index) => (
-                  <li key={step} className="relative flex gap-4 pb-8 last:pb-0">
-                    {index < copy.steps.length - 1 ? (
-                      <span className="absolute left-4 top-9 h-[calc(100%-1.5rem)] w-px bg-brand-100" aria-hidden />
-                    ) : null}
-                    <span className="relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-600 text-sm font-semibold text-white shadow-sm">
-                      {index + 1}
-                    </span>
-                    <p className="pt-1 text-sm leading-7 text-slate-600 sm:text-base">{step}</p>
-                  </li>
-                ))}
+                {copy.steps.map((step, index) => {
+                  const Icon = STEP_ICONS[index % STEP_ICONS.length];
+                  return (
+                    <li key={step} className="relative flex gap-4 pb-8 last:pb-0">
+                      {index < copy.steps.length - 1 ? (
+                        <span className="absolute left-5 top-11 h-[calc(100%-1.75rem)] w-px bg-brand-100" aria-hidden />
+                      ) : null}
+                      <span className="relative z-10 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-600 text-white shadow-sm">
+                        <Icon className="h-4 w-4" aria-hidden />
+                      </span>
+                      <div className="min-w-0 pt-1.5">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">Step {index + 1}</p>
+                        <p className="mt-1 text-sm leading-7 text-slate-600 sm:text-base">{step}</p>
+                      </div>
+                    </li>
+                  );
+                })}
               </ol>
             </div>
-            <div id="contact" className="scroll-mt-24 rounded-3xl bg-gradient-to-br from-brand-600 to-brand-800 p-7 text-white sm:p-8">
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-white/70">Campus office</p>
-              <h2 className="mt-3 text-xl font-semibold tracking-tight sm:text-2xl">{copy.contactTitle}</h2>
-              <p className="mt-3 text-sm leading-7 text-white/85">{copy.contactNote}</p>
-              <div className="mt-2 text-white [&_a]:text-white [&_a]:underline [&_a]:underline-offset-2">
-                <ContactLines campus={campus} />
-              </div>
-              <div className="mt-6">
-                <Cta
-                  href={ctaHref}
-                  className="inline-flex items-center justify-center rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-brand-700 hover:bg-brand-50"
-                >
-                  {copy.ctaLabel}
-                </Cta>
+            <div
+              id="contact"
+              className="scroll-mt-24 relative flex flex-col overflow-hidden rounded-3xl bg-brand-700 p-7 text-white sm:p-8"
+            >
+              <img
+                src="/institute-hero.jpg"
+                alt=""
+                className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-30"
+                loading="lazy"
+              />
+              <div className="absolute inset-0 bg-gradient-to-br from-brand-700/95 via-brand-700/90 to-brand-900/95" aria-hidden />
+              <div className="relative flex flex-1 flex-col">
+                <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.16em] text-white/70">
+                  <MessageSquare className="h-3.5 w-3.5" aria-hidden /> Campus office
+                </p>
+                <h2 className="mt-3 text-xl font-semibold tracking-tight sm:text-2xl">{copy.contactTitle}</h2>
+                <p className="mt-3 text-sm leading-7 text-white/85">{copy.contactNote}</p>
+                <div className="mt-2 text-white [&_a]:text-white [&_a]:underline [&_a]:underline-offset-2">
+                  <ContactLines campus={campus} />
+                </div>
+                <div className="mt-auto pt-8">
+                  <Cta
+                    href={ctaHref}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-brand-700 hover:bg-brand-50"
+                  >
+                    {copy.ctaLabel}
+                    <ArrowRight className="h-4 w-4" aria-hidden />
+                  </Cta>
+                </div>
               </div>
             </div>
           </div>

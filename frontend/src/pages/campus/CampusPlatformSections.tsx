@@ -44,17 +44,22 @@ function PrimaryCtaRow({
   const startLabel = ctaLabel.trim() || "Sign in";
   return (
     <section className="ax-sec ax-sec--final" data-reveal>
-      <div className="home-wrap ax-final-band">
-        <img src="/mascot.png" alt="" width={56} height={56} className="ax-final-mascot" />
-        <div className="ax-final-band__copy">
-          <h2>Ready to get started with {campusName}?</h2>
-          <p>
-            Join {campusName}, upload a resume, connect the agent, and start your first run.
-          </p>
-        </div>
-        <div className="ax-final-btns">
-          <PrimaryCta href={ctaHref} className="ax-btn">{startLabel}</PrimaryCta>
-          <a className="ax-btn ax-btn--ghost" href="#how">How it works</a>
+      <div className="home-wrap">
+        <div className="ax-final-band ax-final-band--campus">
+          <div className="ax-final-band__visual" aria-hidden>
+            <img src="/interview-prep.jpg" alt="" width={220} height={140} loading="lazy" />
+            <img src="/mascot.png" alt="" width={56} height={56} className="ax-final-mascot" />
+          </div>
+          <div className="ax-final-band__copy">
+            <h2>Ready to get started with {campusName}?</h2>
+            <p>
+              Join {campusName}, upload a resume, connect the agent, and start your first run.
+            </p>
+          </div>
+          <div className="ax-final-btns">
+            <PrimaryCta href={ctaHref} className="ax-btn">{startLabel}</PrimaryCta>
+            <a className="ax-btn ax-btn--ghost" href="#how">How it works</a>
+          </div>
         </div>
       </div>
     </section>
