@@ -268,7 +268,12 @@ function CampusWalkInEnquiry({ campusName }: { campusName: string }) {
               className="block w-full rounded-2xl border-0 bg-white/15 py-3 pl-10 pr-4 text-sm text-white ring-1 ring-inset ring-white/25 transition placeholder:text-white/45 focus:bg-white/20 focus:outline-none focus:ring-2 focus:ring-white/50"
             />
           </label>
-          <Button type="submit" loading={search.isPending} className="w-full rounded-2xl bg-white py-3 text-brand-700 hover:bg-brand-50">
+          <Button
+            type="submit"
+            loading={search.isPending}
+            variant="secondary"
+            className="w-full rounded-2xl border-0 bg-white py-3 font-semibold text-brand-700 shadow-none ring-0 hover:bg-brand-50 hover:text-brand-800"
+          >
             Check openings
           </Button>
         </form>
