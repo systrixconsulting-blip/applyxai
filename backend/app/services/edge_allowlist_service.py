@@ -35,7 +35,9 @@ def active_hostnames(db: Session) -> list[str]:
 
 def render_allowlist_file(hostnames: list[str]) -> str:
     body = render_allowlist(hostnames)
-    return "# Managed by ApplyXAI — do not edit by hand\n" + (body or "")
+    # ASCII-only comment: nginx map includes can mis-parse UTF-8 punctuation and
+    # drop later host entries (manifested as HTTP 444 / browser error -337).
+    return "# Managed by ApplyXAI - do not edit by hand\n" + (body or "")
 
 
 def custom_vhost_block(hostname: str) -> str:
