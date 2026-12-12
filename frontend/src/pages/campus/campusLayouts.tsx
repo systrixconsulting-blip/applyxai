@@ -103,7 +103,10 @@ export function CampusBar({ campus, nav = false }: { campus: CampusPublic; nav?:
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:gap-4 sm:px-6">
         <CampusBrandLink campus={campus} />
         {nav && (
-          <nav className="hidden items-center gap-5 text-sm text-slate-600 lg:flex" aria-label="Campus">
+          <nav
+            className="campus-nav-scroll hidden min-w-0 flex-1 items-center justify-end gap-5 text-sm text-slate-600 lg:flex"
+            aria-label="Campus"
+          >
             <a href="#features" className="hover:text-slate-900">Features</a>
             <a href="#how" className="hover:text-slate-900">How it works</a>
             <a href="#interview" className="hover:text-slate-900">Interviews</a>
@@ -120,17 +123,6 @@ export function CampusBar({ campus, nav = false }: { campus: CampusPublic; nav?:
           {actionLabel}
         </Link>
       </div>
-      {nav && (
-        <nav className="campus-nav-scroll border-t border-slate-200/80 px-4 py-2 text-sm text-slate-600 lg:hidden" aria-label="Campus">
-          <a href="#features" className="hover:text-slate-900">Features</a>
-          <a href="#how" className="hover:text-slate-900">How it works</a>
-          <a href="#interview" className="hover:text-slate-900">Interviews</a>
-          <a href="#programs" className="hover:text-slate-900">Programs</a>
-          <a href="#placements" className="hover:text-slate-900">Placements</a>
-          <a href="#join" className="hover:text-slate-900">Join</a>
-          <a href="#contact" className="hover:text-slate-900">Contact</a>
-        </nav>
-      )}
     </header>
   );
 }
@@ -337,37 +329,65 @@ function Notices({ campus, className = "mx-auto max-w-6xl px-4 pt-8 sm:px-6" }: 
   );
 }
 
-function PoweredBy() {
-  return (
-    <a href="https://applyxai.com" className="inline-flex items-center gap-1.5 text-white hover:text-white">
-      <Heart className="h-3.5 w-3.5 fill-rose-500 text-rose-500" aria-hidden />
-      Powered by applyxai.com
-    </a>
-  );
-}
-
 function Footer({ campus, copy, light = false }: { campus: CampusPublic; copy: Copy; light?: boolean }) {
+  const muted = light ? "text-slate-500" : "text-slate-400";
+  const heading = light ? "text-slate-900" : "text-white";
+  const link = light ? "text-slate-600 hover:text-slate-900" : "text-slate-300 hover:text-white";
+  const rule = light ? "border-slate-200" : "border-white/10";
+  const explore = [
+    { href: "#features", label: "Features" },
+    { href: "#how", label: "How it works" },
+    { href: "#interview", label: "Interviews" },
+    { href: "#programs", label: "Programs" },
+    { href: "#placements", label: "Placements" },
+    { href: "#join", label: "Join" },
+    { href: "#contact", label: "Contact" },
+  ];
   return (
-    <footer className={light ? "mt-auto border-t border-slate-200 bg-white text-slate-600" : "mt-auto bg-slate-950 text-slate-300"}>
-      <div className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-10 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between sm:px-6">
+    <footer className={light ? "mt-auto border-t border-slate-200 bg-gradient-to-b from-slate-50 to-white text-slate-600" : "mt-auto bg-slate-950 text-slate-300"}>
+      <div className="mx-auto grid max-w-6xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-[1.4fr_1fr_1fr] md:gap-8 md:py-14">
         <div className="min-w-0">
-          <p className={light ? "break-words text-base font-semibold text-slate-900" : "break-words text-base font-semibold text-white"}>{campus.display_name}</p>
-          <p className="mt-1 break-all text-sm">{campus.hostname}</p>
+          <CampusBrandLink campus={campus} light={!light} />
+          <p className={cx("mt-4 max-w-sm text-sm leading-6", muted)}>
+            Career platform for {campus.display_name} — discover roles, prepare applications, and track progress with your campus.
+          </p>
+          <p className={cx("mt-3 break-all text-xs font-medium tracking-wide", muted)}>{campus.hostname}</p>
         </div>
-        <div className="flex gap-4 text-sm">
-          <Link to="/privacy" className={light ? "hover:text-slate-900" : "hover:text-white"}>Privacy</Link>
-          <Link to="/terms" className={light ? "hover:text-slate-900" : "hover:text-white"}>Terms</Link>
+        <div>
+          <p className={cx("text-xs font-semibold uppercase tracking-[0.16em]", heading)}>Explore</p>
+          <ul className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2.5 text-sm">
+            {explore.map((item) => (
+              <li key={item.href}>
+                <a href={item.href} className={link}>{item.label}</a>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div>
+          <p className={cx("text-xs font-semibold uppercase tracking-[0.16em]", heading)}>Campus</p>
+          <ul className="mt-4 space-y-2.5 text-sm">
+            {campus.support_email && (
+              <li>
+                <a className={cx("break-all", link)} href={`mailto:${campus.support_email}`}>{campus.support_email}</a>
+              </li>
+            )}
+            {campus.phone && <li className={cx("break-words", link)}>{campus.phone}</li>}
+            <li><Link to="/privacy" className={link}>Privacy</Link></li>
+            <li><Link to="/terms" className={link}>Terms</Link></li>
+            <li><Link to="/login" className={link}>Sign in</Link></li>
+          </ul>
         </div>
       </div>
-      <div className={light ? "border-t border-slate-200" : "border-t border-white/10"}>
-        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-4 text-sm sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-6">
-          <p className="break-words">{copy.copyright}</p>
-          {light ? (
-            <a href="https://applyxai.com" className="inline-flex items-center gap-1.5 text-slate-900">
-              <Heart className="h-3.5 w-3.5 fill-rose-500 text-rose-500" aria-hidden />
-              Powered by applyxai.com
-            </a>
-          ) : <PoweredBy />}
+      <div className={cx("border-t", rule)}>
+        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-5 text-sm sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-6">
+          <p className={cx("break-words", muted)}>{copy.copyright}</p>
+          <a
+            href="https://applyxai.com"
+            className={cx("inline-flex items-center gap-1.5 font-medium", light ? "text-slate-800 hover:text-slate-950" : "text-white/90 hover:text-white")}
+          >
+            <Heart className="h-3.5 w-3.5 fill-rose-500 text-rose-500" aria-hidden />
+            Powered by applyxai.com
+          </a>
         </div>
       </div>
     </footer>
@@ -804,7 +824,7 @@ function SpotlightLayout({ model }: { model: CampusHomeModel }) {
         <div className="absolute inset-x-0 top-0">
           <div className="campus-spotlight-top mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-4 sm:px-6 sm:py-5">
             <CampusBrandLink campus={campus} light />
-            <nav className="hidden gap-6 text-sm text-white/80 md:flex" aria-label="Campus">
+            <nav className="campus-nav-scroll hidden min-w-0 flex-1 justify-end gap-6 text-sm text-white/80 md:flex" aria-label="Campus">
               <a href="#programs" className="hover:text-white">Programs</a>
               <a href="#advantage" className="hover:text-white">Advantage</a>
               <a href="#placements" className="hover:text-white">Placements</a>
@@ -814,14 +834,6 @@ function SpotlightLayout({ model }: { model: CampusHomeModel }) {
             </nav>
             <Cta href={ctaHref} className="campus-spotlight-cta shrink-0 rounded-full bg-white px-3 py-2 text-sm font-medium text-brand-700 sm:px-4">{copy.ctaLabel}</Cta>
           </div>
-          <nav className="campus-nav-scroll justify-center px-4 pb-3 text-sm text-white/80 md:hidden" aria-label="Campus">
-            <a href="#programs" className="hover:text-white">Programs</a>
-            <a href="#advantage" className="hover:text-white">Advantage</a>
-            <a href="#placements" className="hover:text-white">Placements</a>
-            <a href="#reviews" className="hover:text-white">Reviews</a>
-            <a href="#join" className="hover:text-white">How to join</a>
-            <a href="#contact" className="hover:text-white">Contact</a>
-          </nav>
         </div>
         <div className="max-w-3xl px-1">
           <p className="text-xs font-medium uppercase tracking-[0.2em] text-white/70 sm:text-sm">{kind}</p>
