@@ -5434,13 +5434,8 @@ export function InstituteSettingsPage() {
   }, [data, formReady]);
   const demoSettings = (data?.settings || {}) as {
     demo_data_loaded_at?: string;
-    demo_data_version?: number | string;
   };
   const demoDataLoaded = Boolean(String(demoSettings.demo_data_loaded_at || "").trim());
-  const demoDataVersion = Number(demoSettings.demo_data_version || 0) || 0;
-  // Keep in sync with backend campus_demo_snapshot.SNAPSHOT_VERSION / package file version.
-  const DEMO_PACKAGE_VERSION = 2;
-  const canLoadDemo = !demoDataLoaded || demoDataVersion < DEMO_PACKAGE_VERSION;
   const loadDemo = useMutation({
     mutationFn: () => institute.loadDemoData(),
     onSuccess: (updated) => {
@@ -5601,22 +5596,16 @@ export function InstituteSettingsPage() {
                 <ButtonLink to="/institute/cms/home" variant="secondary" size="sm">
                   Edit home page
                 </ButtonLink>
-                {canLoadDemo ? (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    loading={loadDemo.isPending}
-                    onClick={() => setConfirmDemoLoad(true)}
-                  >
-                    <Sparkles className="h-4 w-4" aria-hidden />
-                    {demoDataLoaded ? "Refresh dummy data" : "Load dummy data"}
-                  </Button>
-                ) : (
-                  <Button type="button" variant="secondary" size="sm" disabled>
-                    Dummy data loaded
-                  </Button>
-                )}
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  loading={loadDemo.isPending}
+                  onClick={() => setConfirmDemoLoad(true)}
+                >
+                  <Sparkles className="h-4 w-4" aria-hidden />
+                  {demoDataLoaded ? "Reload dummy data" : "Load dummy data"}
+                </Button>
                 {primarySite?.url ? (
                   <a
                     href={primarySite.url}
@@ -6410,18 +6399,18 @@ export function InstituteSettingsPage() {
       <ConfirmDialog
         open={confirmDemoLoad}
         onClose={() => setConfirmDemoLoad(false)}
-        title={demoDataLoaded ? "Refresh dummy data?" : "Load dummy data?"}
+        title={demoDataLoaded ? "Reload dummy data?" : "Load dummy data?"}
         message={(
           <>
             This imports the full dummy campus package (home page copy, gallery images, course posters,
             trainers, blog, events, placements, and more) personalized for{" "}
             <strong>{data?.name || "this campus"}</strong>.
             {demoDataLoaded
-              ? " Existing dummy catalogue rows will be replaced with the latest package."
-              : " You can edit or delete everything afterward. This can only be done once unless a newer package is published."}
+              ? " Existing dummy catalogue rows will be replaced."
+              : " You can edit or delete everything afterward."}
           </>
         )}
-        confirmLabel={demoDataLoaded ? "Refresh dummy data" : "Load dummy data"}
+        confirmLabel={demoDataLoaded ? "Reload dummy data" : "Load dummy data"}
         loading={loadDemo.isPending}
         onConfirm={() => loadDemo.mutate()}
       />

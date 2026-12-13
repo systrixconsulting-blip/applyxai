@@ -1,4 +1,4 @@
-"""One-shot dummy campus data from the committed snapshot package."""
+"""Dummy campus data from the committed snapshot package (reloadable)."""
 
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
@@ -48,7 +48,7 @@ def test_snapshot_file_exists_and_has_tables():
     assert placements and any("/placements/" in (p.get("photo") or "") for p in placements)
 
 
-def test_load_demo_data_personalizes_and_is_one_shot(app, db):
+def test_load_demo_data_personalizes_and_can_reload(app, db):
     client, institute = _admin_client(app, db, name="Eduvidh Academy")
     first = client.post("/api/institute/demo-data", headers=csrf_headers(client))
     assert first.status_code == 200, first.text
@@ -66,9 +66,7 @@ def test_load_demo_data_personalizes_and_is_one_shot(app, db):
     assert any("/courses/" in (c.cover_url or "") for c in courses)
 
     second = client.post("/api/institute/demo-data", headers=csrf_headers(client))
-    assert second.status_code == 409
-    assert second.json()["error"]["code"] == "DEMO_DATA_ALREADY_LOADED"
-
+    assert second.status_code == 200, second.text
     course_count = int(
         db.scalar(select(func.count()).select_from(InstituteCourse).where(
             InstituteCourse.institute_id == institute.id,
@@ -77,36 +75,18 @@ def test_load_demo_data_personalizes_and_is_one_shot(app, db):
     assert course_count == len(courses)
 
 
-def test_service_flag_blocks_second_seed(db):
+def test_service_allows_reload(db):
     institute = Institute(name="Harbor College", email="harbor@example.com", status=InstituteStatus.ACTIVE, settings={})
     db.add(institute)
     db.flush()
     campus_demo_seed_service.load_demo_data(db, institute)
     db.flush()
     assert campus_demo_seed_service.demo_loaded(institute)
-    assert campus_demo_seed_service.loaded_version(institute) >= 2
-    try:
-        campus_demo_seed_service.load_demo_data(db, institute)
-        assert False, "expected DEMO_DATA_ALREADY_LOADED"
-    except Exception as exc:
-        assert getattr(exc, "code", "") == "DEMO_DATA_ALREADY_LOADED"
-
-
-def test_older_package_version_can_refresh(db):
-    institute = Institute(
-        name="Refresh Campus",
-        email="refresh@example.com",
-        status=InstituteStatus.ACTIVE,
-        settings={"demo_data_loaded_at": "2026-01-01T00:00:00+00:00", "demo_data_version": 1},
-    )
-    db.add(institute)
+    again = campus_demo_seed_service.load_demo_data(db, institute)
     db.flush()
-    result = campus_demo_seed_service.load_demo_data(db, institute)
-    db.flush()
-    assert result["demo_data_version"] >= 2
+    assert again["demo_data_version"] >= 2
     courses = db.scalars(select(InstituteCourse).where(InstituteCourse.institute_id == institute.id)).all()
     assert len(courses) >= 5
-    assert any("/courses/" in (c.cover_url or "") for c in courses)
 
 
 def test_export_roundtrip_preserves_counts(db, tmp_path):
