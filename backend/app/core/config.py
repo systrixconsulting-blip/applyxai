@@ -167,6 +167,9 @@ class Settings(BaseSettings):
     EDGE_ALLOWLIST_PATH: str = "/etc/nginx/snippets/applyxai-host-allowlist.conf"
     EDGE_CUSTOM_VHOST_DIR: str = "/etc/nginx/sites-available/applyxai-custom"
     EDGE_NGINX_RELOAD_CMD: str = "sudo nginx -t && sudo systemctl reload nginx"
+    # Ops-only: owner email of the campus used to refresh campus_demo_snapshot.json.
+    # Never shown in the institute UI.
+    DEMO_TEMPLATE_INSTITUTE_EMAIL: str = ""
     # none means no live DNS *publisher* is configured. Lookups still use system DNS when EDGE_IPV4 is set.
     DNS_PROVIDER: str = "none"
     ACME_PROVIDER: str = "none"

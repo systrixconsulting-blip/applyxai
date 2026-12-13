@@ -1766,6 +1766,7 @@ export const institute = {
   profile: () => request<Institute>("/institute/profile"),
   saveProfile: (body: Partial<Institute>) => request<Institute>("/institute/profile", { method: "PUT", body }),
   saveSettings: (body: Record<string, unknown>) => request<Institute>("/institute/settings", { method: "PUT", body }),
+  loadDemoData: () => request<Institute>("/institute/demo-data", { method: "POST" }),
   domains: () =>
     request<{
       items: {

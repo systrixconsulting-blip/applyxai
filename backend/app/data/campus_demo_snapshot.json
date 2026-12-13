@@ -1,0 +1,3453 @@
+{
+  "version": 1,
+  "exported_at": "2026-12-13T19:03:56.244347+00:00",
+  "brand_tokens": [
+    "{{brand_name}}",
+    "{{institute_name}}",
+    "ABC Coaching",
+    "ABC"
+  ],
+  "settings": {
+    "site_seo_title": "{{brand_name}} | Careers & training",
+    "site_headline": "Build your career with {{brand_name}}",
+    "site_tagline": "{{brand_name}} helps students gain job-ready skills, interview confidence, and placement support from mentors who know the market.",
+    "site_banner_url": "/institute-hero.jpg",
+    "site_cta_label": "Explore courses",
+    "site_cta_url": "/courses",
+    "site_highlights_title": "Why students choose us",
+    "site_highlight_1_title": "Mentor-led learning",
+    "site_highlight_1_body": "Live sessions and projects guided by {{brand_name}} mentors.",
+    "site_highlight_2_title": "Placement focus",
+    "site_highlight_2_body": "Resume studio, mocks, and hiring-partner drives.",
+    "site_highlight_3_title": "Job-ready skills",
+    "site_highlight_3_body": "Practical stacks employers ask for in interviews.",
+    "site_advantages_title": "The {{brand_name}} advantage",
+    "site_advantages_body": "From first class to offer letter, {{brand_name}} keeps training tied to real hiring outcomes.",
+    "site_advantage_1_title": "Industry projects",
+    "site_advantage_1_body": "Ship portfolio work that interviewers can review.",
+    "site_advantage_1_image": "/institute-hero.jpg",
+    "site_advantage_2_title": "Interview lab",
+    "site_advantage_2_body": "Mock rounds with feedback before you meet companies.",
+    "site_advantage_2_image": "/interview-prep.jpg",
+    "site_advantage_3_title": "Career desk",
+    "site_advantage_3_body": "Guidance on roles, packages, and offer decisions.",
+    "site_advantage_3_image": "/resume-studio.jpg",
+    "site_placements_title": "Recent placements",
+    "site_placements_intro": "Sample outcomes from {{brand_name}} learners (dummy data).",
+    "site_placements": [
+      {
+        "name": "Asha Patel",
+        "photo": "",
+        "company": "Infosys",
+        "location": "Hyderabad",
+        "package": "4.5 LPA",
+        "designation": "Systems Engineer"
+      },
+      {
+        "name": "Rahul Sharma",
+        "photo": "",
+        "company": "TCS",
+        "location": "Bengaluru",
+        "package": "5.2 LPA",
+        "designation": "Developer"
+      },
+      {
+        "name": "Diya Reddy",
+        "photo": "",
+        "company": "Wipro",
+        "location": "Pune",
+        "package": "4.8 LPA",
+        "designation": "Analyst"
+      },
+      {
+        "name": "Karan Mehta",
+        "photo": "",
+        "company": "Accenture",
+        "location": "Chennai",
+        "package": "5.0 LPA",
+        "designation": "Associate"
+      },
+      {
+        "name": "Isha Nair",
+        "photo": "",
+        "company": "Cognizant",
+        "location": "Hyderabad",
+        "package": "4.6 LPA",
+        "designation": "Programmer Analyst"
+      },
+      {
+        "name": "Nikhil Gupta",
+        "photo": "",
+        "company": "Capgemini",
+        "location": "Mumbai",
+        "package": "5.5 LPA",
+        "designation": "Consultant"
+      },
+      {
+        "name": "Pooja Joshi",
+        "photo": "",
+        "company": "Deloitte",
+        "location": "Bengaluru",
+        "package": "6.0 LPA",
+        "designation": "Analyst"
+      },
+      {
+        "name": "Aditya Das",
+        "photo": "",
+        "company": "IBM",
+        "location": "Pune",
+        "package": "5.8 LPA",
+        "designation": "Associate Developer"
+      },
+      {
+        "name": "Sneha Iyer",
+        "photo": "",
+        "company": "Mindtree",
+        "location": "Chennai",
+        "package": "4.9 LPA",
+        "designation": "Engineer"
+      },
+      {
+        "name": "Varun Khan",
+        "photo": "",
+        "company": "Tech Mahindra",
+        "location": "Hyderabad",
+        "package": "4.7 LPA",
+        "designation": "Software Engineer"
+      }
+    ],
+    "site_reviews_title": "Student stories",
+    "site_reviews_intro": "What learners say about {{brand_name}} (sample quotes).",
+    "site_reviews": [
+      {
+        "quote": "The mentors at {{brand_name}} made interviews feel familiar before the real rounds.",
+        "name": "Karan Mehta",
+        "detail": "Full-stack cohort",
+        "photo": ""
+      },
+      {
+        "quote": "Projects were practical — I could talk through my portfolio with confidence.",
+        "name": "Isha Nair",
+        "detail": "Data analytics cohort",
+        "photo": ""
+      },
+      {
+        "quote": "Placement desk stayed with me until I had a clear offer decision.",
+        "name": "Nikhil Gupta",
+        "detail": "Cloud cohort",
+        "photo": ""
+      },
+      {
+        "quote": "Weekly reviews at {{brand_name}} kept me accountable.",
+        "name": "Pooja Joshi",
+        "detail": "QA cohort",
+        "photo": ""
+      },
+      {
+        "quote": "Mock panels mirrored what companies actually asked.",
+        "name": "Aditya Das",
+        "detail": "Career launchpad",
+        "photo": ""
+      }
+    ],
+    "site_steps_title": "How it works",
+    "site_step_1": "Pick a programme that matches your goal.",
+    "site_step_2": "Train with mentors, projects, and weekly reviews.",
+    "site_step_3": "Prepare for interviews and join campus hiring drives.",
+    "site_contact_title": "Talk to {{brand_name}}",
+    "site_contact_note": "Sample contact block — update with your real desk details.",
+    "site_contact_email": "admissions@example.com",
+    "site_contact_phone": "+91 90000 00000",
+    "site_contact_address": "{{brand_name}} Learning Hub, Hitec City, Hyderabad",
+    "site_contact_hours": "Mon–Sat · 9:00–18:30",
+    "site_contact_cta_label": "Request a callback",
+    "site_copyright": "© 2026 {{brand_name}}. All rights reserved.",
+    "site_courses_title": "Programmes",
+    "site_courses_intro": "Sample courses published for the {{brand_name}} campus site.",
+    "site_gallery_title": "Campus moments",
+    "site_gallery_intro": "Replace these with your own photos anytime.",
+    "site_gallery_item_ids": [
+      "media:0",
+      "media:1",
+      "media:2",
+      "media:3",
+      "media:4"
+    ],
+    "site_features_title": "Built for outcomes",
+    "site_features_eyebrow": "Campus OS",
+    "site_features_body": "{{brand_name}} combines training, assessments, and placement workflows in one place.",
+    "site_features": [
+      {
+        "title": "Live classes",
+        "body": "Schedule sessions and share join links.",
+        "icon": "video"
+      },
+      {
+        "title": "Assessments",
+        "body": "Quizzes and practice papers with feedback.",
+        "icon": "clipboard"
+      },
+      {
+        "title": "Placement desk",
+        "body": "Track drives, offers, and student readiness.",
+        "icon": "briefcase"
+      },
+      {
+        "title": "Certificates",
+        "body": "Issue completion certificates from templates.",
+        "icon": "award"
+      },
+      {
+        "title": "Batch tracker",
+        "body": "Attendance and progress in one view.",
+        "icon": "users"
+      }
+    ],
+    "site_how_title": "Your path with us",
+    "site_how_eyebrow": "Journey",
+    "site_how_body": "A simple path from enquiry to offer at {{brand_name}}.",
+    "site_how_steps": [
+      {
+        "title": "Enquire",
+        "body": "Share your goal and background.",
+        "icon": "mail",
+        "image": ""
+      },
+      {
+        "title": "Train",
+        "body": "Join batches, projects, and mentor reviews.",
+        "icon": "book",
+        "image": ""
+      },
+      {
+        "title": "Get placed",
+        "body": "Mocks, drives, and offer support.",
+        "icon": "trophy",
+        "image": ""
+      }
+    ],
+    "site_about_title": "About {{brand_name}}",
+    "site_about_eyebrow": "Our story",
+    "site_about_body": "{{brand_name}} is a sample campus profile. Replace this copy with your mission, faculty strengths, and the outcomes you promise students.",
+    "site_about_mission": "Help every {{brand_name}} learner become interview-ready.",
+    "site_about_vision": "A trusted campus brand for skills that employers hire for.",
+    "site_about_image": "/institute-hero.jpg",
+    "site_about_highlights_title": "What we stand for",
+    "site_about_highlights": [
+      {
+        "title": "Practice first",
+        "body": "Labs and projects every week."
+      },
+      {
+        "title": "Mentor access",
+        "body": "Ask questions outside class hours."
+      },
+      {
+        "title": "Honest guidance",
+        "body": "Clear feedback on readiness and offers."
+      }
+    ],
+    "site_about_stats": [
+      {
+        "label": "Programmes",
+        "value": "10+"
+      },
+      {
+        "label": "Mentors",
+        "value": "10+"
+      },
+      {
+        "label": "Hiring partners",
+        "value": "25+"
+      }
+    ],
+    "site_about_story_title": "Why {{brand_name}} exists",
+    "site_about_story_body": "This is dummy narrative. Update it with how you started, who you serve, and what makes your campus different.",
+    "site_about_story_image": "/institute-hero.jpg",
+    "site_about_cta_label": "Contact admissions",
+    "site_about_cta_url": "/contact",
+    "site_about_cta_body": "We reply within one business day.",
+    "site_interview_title": "Interview preparation",
+    "site_interview_eyebrow": "Get ready",
+    "site_interview_body": "{{brand_name}} runs mock and live interview practice before drives.",
+    "site_interview_image": "/interview-prep.jpg",
+    "site_interview_visual_label": "Practice room",
+    "site_interview_mock_title": "Mock interviews",
+    "site_interview_mock_body": "Timed rounds with scorecards and mentor notes.",
+    "site_interview_mock_points": [
+      "HR and technical rounds",
+      "Feedback within 24 hours",
+      "Retry after coaching"
+    ],
+    "site_interview_live_title": "Live hiring drills",
+    "site_interview_live_body": "Panel-style sessions that mirror campus drives.",
+    "site_interview_live_points": [
+      "Group discussions",
+      "Case prompts",
+      "Offer negotiation basics"
+    ],
+    "site_interview_highlights": [
+      {
+        "label": "Format",
+        "text": "Online or on-campus"
+      },
+      {
+        "label": "Length",
+        "text": "45–60 minutes"
+      }
+    ]
+  },
+  "tables": {
+    "locations": [
+      {
+        "_id": "locations:0",
+        "name": "{{brand_name}} — Hitec City",
+        "address_line": "Road No 2, Hitec City",
+        "city": "Hyderabad",
+        "state": "Telangana",
+        "postal_code": "500081",
+        "phone": "+914040000001",
+        "is_primary": true,
+        "hostname": "",
+        "status": "active"
+      },
+      {
+        "_id": "locations:1",
+        "name": "{{brand_name}} — Koramangala",
+        "address_line": "80 Feet Road",
+        "city": "Bengaluru",
+        "state": "Karnataka",
+        "postal_code": "560034",
+        "phone": "+918040000002",
+        "is_primary": false,
+        "hostname": "",
+        "status": "active"
+      },
+      {
+        "_id": "locations:2",
+        "name": "{{brand_name}} — Hinjewadi",
+        "address_line": "Phase 1",
+        "city": "Pune",
+        "state": "Maharashtra",
+        "postal_code": "411057",
+        "phone": "+912040000003",
+        "is_primary": false,
+        "hostname": "",
+        "status": "active"
+      },
+      {
+        "_id": "locations:3",
+        "name": "{{brand_name}} — OMR",
+        "address_line": "Sholinganallur",
+        "city": "Chennai",
+        "state": "Tamil Nadu",
+        "postal_code": "600119",
+        "phone": "+914440000004",
+        "is_primary": false,
+        "hostname": "",
+        "status": "active"
+      },
+      {
+        "_id": "locations:4",
+        "name": "{{brand_name}} — Andheri West",
+        "address_line": "Lokhandwala",
+        "city": "Mumbai",
+        "state": "Maharashtra",
+        "postal_code": "400053",
+        "phone": "+912240000005",
+        "is_primary": false,
+        "hostname": "",
+        "status": "active"
+      },
+      {
+        "_id": "locations:5",
+        "name": "{{brand_name}} — Gachibowli",
+        "address_line": "Financial District",
+        "city": "Hyderabad",
+        "state": "Telangana",
+        "postal_code": "500032",
+        "phone": "+914040000006",
+        "is_primary": false,
+        "hostname": "",
+        "status": "active"
+      },
+      {
+        "_id": "locations:6",
+        "name": "{{brand_name}} — Whitefield",
+        "address_line": "ITPL Main Road",
+        "city": "Bengaluru",
+        "state": "Karnataka",
+        "postal_code": "560066",
+        "phone": "+918040000007",
+        "is_primary": false,
+        "hostname": "",
+        "status": "active"
+      },
+      {
+        "_id": "locations:7",
+        "name": "{{brand_name}} — Baner",
+        "address_line": "Baner Road",
+        "city": "Pune",
+        "state": "Maharashtra",
+        "postal_code": "411045",
+        "phone": "+912040000008",
+        "is_primary": false,
+        "hostname": "",
+        "status": "active"
+      },
+      {
+        "_id": "locations:8",
+        "name": "{{brand_name}} — Salt Lake",
+        "address_line": "Sector V",
+        "city": "Kolkata",
+        "state": "West Bengal",
+        "postal_code": "700091",
+        "phone": "+913340000009",
+        "is_primary": false,
+        "hostname": "",
+        "status": "active"
+      },
+      {
+        "_id": "locations:9",
+        "name": "{{brand_name}} — Civil Lines",
+        "address_line": "Near Metro",
+        "city": "Delhi",
+        "state": "Delhi",
+        "postal_code": "110054",
+        "phone": "+911140000010",
+        "is_primary": false,
+        "hostname": "",
+        "status": "active"
+      }
+    ],
+    "trainers": [
+      {
+        "_id": "trainers:0",
+        "location_id": "locations:0",
+        "trainer_code": "TRN-001",
+        "first_name": "Ananya",
+        "middle_name": "",
+        "last_name": "Rao",
+        "name": "Ananya Rao",
+        "title": "Lead Full-Stack Mentor",
+        "bio": "Python, React, system design for campus interviews. Mentors students at {{brand_name}}.",
+        "photo_url": "",
+        "email": "mentor1@example.com",
+        "phone": "",
+        "is_public": true,
+        "status": "active",
+        "details": {
+          "demo": true
+        }
+      },
+      {
+        "_id": "trainers:1",
+        "location_id": "locations:1",
+        "trainer_code": "TRN-002",
+        "first_name": "Vikram",
+        "middle_name": "",
+        "last_name": "Singh",
+        "name": "Vikram Singh",
+        "title": "Data Mentor",
+        "bio": "SQL, analytics storytelling, and case interviews. Mentors students at {{brand_name}}.",
+        "photo_url": "",
+        "email": "mentor2@example.com",
+        "phone": "",
+        "is_public": true,
+        "status": "active",
+        "details": {
+          "demo": true
+        }
+      },
+      {
+        "_id": "trainers:2",
+        "location_id": "locations:2",
+        "trainer_code": "TRN-003",
+        "first_name": "Meera",
+        "middle_name": "",
+        "last_name": "Iyer",
+        "name": "Meera Iyer",
+        "title": "Cloud & DevOps Mentor",
+        "bio": "AWS basics, CI/CD labs, and infrastructure demos. Mentors students at {{brand_name}}.",
+        "photo_url": "",
+        "email": "mentor3@example.com",
+        "phone": "",
+        "is_public": true,
+        "status": "active",
+        "details": {
+          "demo": true
+        }
+      },
+      {
+        "_id": "trainers:3",
+        "location_id": "locations:3",
+        "trainer_code": "TRN-004",
+        "first_name": "Arjun",
+        "middle_name": "",
+        "last_name": "Das",
+        "name": "Arjun Das",
+        "title": "Career Coach",
+        "bio": "Resume bullets, behavioral rounds, and offer decisions. Mentors students at {{brand_name}}.",
+        "photo_url": "",
+        "email": "mentor4@example.com",
+        "phone": "",
+        "is_public": true,
+        "status": "active",
+        "details": {
+          "demo": true
+        }
+      },
+      {
+        "_id": "trainers:4",
+        "location_id": "locations:4",
+        "trainer_code": "TRN-005",
+        "first_name": "Sara",
+        "middle_name": "",
+        "last_name": "Khan",
+        "name": "Sara Khan",
+        "title": "QA Mentor",
+        "bio": "Test design, automation intro, and bug reporting. Mentors students at {{brand_name}}.",
+        "photo_url": "",
+        "email": "mentor5@example.com",
+        "phone": "",
+        "is_public": true,
+        "status": "active",
+        "details": {
+          "demo": true
+        }
+      },
+      {
+        "_id": "trainers:5",
+        "location_id": "locations:5",
+        "trainer_code": "TRN-006",
+        "first_name": "Rohan",
+        "middle_name": "",
+        "last_name": "Patel",
+        "name": "Rohan Patel",
+        "title": "Frontend Mentor",
+        "bio": "Accessible UI, React patterns, and portfolio critiques. Mentors students at {{brand_name}}.",
+        "photo_url": "",
+        "email": "mentor6@example.com",
+        "phone": "",
+        "is_public": true,
+        "status": "active",
+        "details": {
+          "demo": true
+        }
+      },
+      {
+        "_id": "trainers:6",
+        "location_id": "locations:6",
+        "trainer_code": "TRN-007",
+        "first_name": "Neha",
+        "middle_name": "",
+        "last_name": "Sharma",
+        "name": "Neha Sharma",
+        "title": "Backend Mentor",
+        "bio": "APIs, databases, and production debugging habits. Mentors students at {{brand_name}}.",
+        "photo_url": "",
+        "email": "mentor7@example.com",
+        "phone": "",
+        "is_public": true,
+        "status": "active",
+        "details": {
+          "demo": true
+        }
+      },
+      {
+        "_id": "trainers:7",
+        "location_id": "locations:7",
+        "trainer_code": "TRN-008",
+        "first_name": "Kabir",
+        "middle_name": "",
+        "last_name": "Ali",
+        "name": "Kabir Ali",
+        "title": "Aptitude Coach",
+        "bio": "Quant drills and logical reasoning for drives. Mentors students at {{brand_name}}.",
+        "photo_url": "",
+        "email": "mentor8@example.com",
+        "phone": "",
+        "is_public": true,
+        "status": "active",
+        "details": {
+          "demo": true
+        }
+      },
+      {
+        "_id": "trainers:8",
+        "location_id": "locations:8",
+        "trainer_code": "TRN-009",
+        "first_name": "Tara",
+        "middle_name": "",
+        "last_name": "Menon",
+        "name": "Tara Menon",
+        "title": "Communication Coach",
+        "bio": "GD, storytelling, and client-facing confidence. Mentors students at {{brand_name}}.",
+        "photo_url": "",
+        "email": "mentor9@example.com",
+        "phone": "",
+        "is_public": true,
+        "status": "active",
+        "details": {
+          "demo": true
+        }
+      },
+      {
+        "_id": "trainers:9",
+        "location_id": "locations:9",
+        "trainer_code": "TRN-010",
+        "first_name": "Dev",
+        "middle_name": "",
+        "last_name": "Chopra",
+        "name": "Dev Chopra",
+        "title": "Placement Lead",
+        "bio": "Drive coordination and offer negotiation basics. Mentors students at {{brand_name}}.",
+        "photo_url": "",
+        "email": "mentor10@example.com",
+        "phone": "",
+        "is_public": true,
+        "status": "active",
+        "details": {
+          "demo": true
+        }
+      }
+    ],
+    "courses": [
+      {
+        "_id": "courses:0",
+        "location_id": "locations:0",
+        "slug": "full-stack-developer",
+        "title": "Full-Stack Developer",
+        "summary": "Build web apps with React and APIs. Offered by {{brand_name}}.",
+        "description": "<p>Full-Stack Developer at {{brand_name}} combines mentor-led classes, weekly projects, and interview practice.</p><h2>You will learn</h2><ul><li>Core concepts</li><li>Hands-on labs</li><li>Portfolio pieces</li></ul>",
+        "duration_label": "4 months",
+        "fee_cents": 4990000,
+        "currency": "INR",
+        "cover_url": "/institute-hero.jpg",
+        "video_url": "",
+        "brochure_pdf_url": "",
+        "attachments": [],
+        "course_code": "CRS-001",
+        "category": "Career",
+        "subcategory": "",
+        "course_type": "programme",
+        "level": "beginner",
+        "visibility": "public",
+        "details": {
+          "demo": true
+        },
+        "is_published": true,
+        "trainer_id": "trainers:0",
+        "status": "published"
+      },
+      {
+        "_id": "courses:1",
+        "location_id": "locations:1",
+        "slug": "data-analytics",
+        "title": "Data Analytics",
+        "summary": "SQL, dashboards, and interview cases. Offered by {{brand_name}}.",
+        "description": "<p>Data Analytics at {{brand_name}} combines mentor-led classes, weekly projects, and interview practice.</p><h2>You will learn</h2><ul><li>Core concepts</li><li>Hands-on labs</li><li>Portfolio pieces</li></ul>",
+        "duration_label": "3 months",
+        "fee_cents": 3990000,
+        "currency": "INR",
+        "cover_url": "/interview-prep.jpg",
+        "video_url": "",
+        "brochure_pdf_url": "",
+        "attachments": [],
+        "course_code": "CRS-002",
+        "category": "Career",
+        "subcategory": "",
+        "course_type": "programme",
+        "level": "intermediate",
+        "visibility": "public",
+        "details": {
+          "demo": true
+        },
+        "is_published": true,
+        "trainer_id": "trainers:1",
+        "status": "published"
+      },
+      {
+        "_id": "courses:2",
+        "location_id": "locations:2",
+        "slug": "cloud-foundations",
+        "title": "Cloud Foundations",
+        "summary": "Core cloud services with hands-on labs. Offered by {{brand_name}}.",
+        "description": "<p>Cloud Foundations at {{brand_name}} combines mentor-led classes, weekly projects, and interview practice.</p><h2>You will learn</h2><ul><li>Core concepts</li><li>Hands-on labs</li><li>Portfolio pieces</li></ul>",
+        "duration_label": "3 months",
+        "fee_cents": 4490000,
+        "currency": "INR",
+        "cover_url": "/resume-studio.jpg",
+        "video_url": "",
+        "brochure_pdf_url": "",
+        "attachments": [],
+        "course_code": "CRS-003",
+        "category": "Career",
+        "subcategory": "",
+        "course_type": "programme",
+        "level": "intermediate",
+        "visibility": "public",
+        "details": {
+          "demo": true
+        },
+        "is_published": true,
+        "trainer_id": "trainers:2",
+        "status": "published"
+      },
+      {
+        "_id": "courses:3",
+        "location_id": "locations:3",
+        "slug": "qa-automation",
+        "title": "QA Automation",
+        "summary": "Manual + starter automation for product teams. Offered by {{brand_name}}.",
+        "description": "<p>QA Automation at {{brand_name}} combines mentor-led classes, weekly projects, and interview practice.</p><h2>You will learn</h2><ul><li>Core concepts</li><li>Hands-on labs</li><li>Portfolio pieces</li></ul>",
+        "duration_label": "3 months",
+        "fee_cents": 3490000,
+        "currency": "INR",
+        "cover_url": "/institute-hero.jpg",
+        "video_url": "",
+        "brochure_pdf_url": "",
+        "attachments": [],
+        "course_code": "CRS-004",
+        "category": "Career",
+        "subcategory": "",
+        "course_type": "programme",
+        "level": "beginner",
+        "visibility": "public",
+        "details": {
+          "demo": true
+        },
+        "is_published": true,
+        "trainer_id": "trainers:3",
+        "status": "published"
+      },
+      {
+        "_id": "courses:4",
+        "location_id": "locations:4",
+        "slug": "career-launchpad",
+        "title": "Career Launchpad",
+        "summary": "Resume, mocks, and placement readiness. Offered by {{brand_name}}.",
+        "description": "<p>Career Launchpad at {{brand_name}} combines mentor-led classes, weekly projects, and interview practice.</p><h2>You will learn</h2><ul><li>Core concepts</li><li>Hands-on labs</li><li>Portfolio pieces</li></ul>",
+        "duration_label": "6 weeks",
+        "fee_cents": 1990000,
+        "currency": "INR",
+        "cover_url": "/interview-prep.jpg",
+        "video_url": "",
+        "brochure_pdf_url": "",
+        "attachments": [],
+        "course_code": "CRS-005",
+        "category": "Career",
+        "subcategory": "",
+        "course_type": "programme",
+        "level": "intermediate",
+        "visibility": "public",
+        "details": {
+          "demo": true
+        },
+        "is_published": true,
+        "trainer_id": "trainers:4",
+        "status": "published"
+      },
+      {
+        "_id": "courses:5",
+        "location_id": "locations:5",
+        "slug": "python-essentials",
+        "title": "Python Essentials",
+        "summary": "Programming fundamentals for campus roles. Offered by {{brand_name}}.",
+        "description": "<p>Python Essentials at {{brand_name}} combines mentor-led classes, weekly projects, and interview practice.</p><h2>You will learn</h2><ul><li>Core concepts</li><li>Hands-on labs</li><li>Portfolio pieces</li></ul>",
+        "duration_label": "8 weeks",
+        "fee_cents": 2490000,
+        "currency": "INR",
+        "cover_url": "/resume-studio.jpg",
+        "video_url": "",
+        "brochure_pdf_url": "",
+        "attachments": [],
+        "course_code": "CRS-006",
+        "category": "Career",
+        "subcategory": "",
+        "course_type": "programme",
+        "level": "intermediate",
+        "visibility": "public",
+        "details": {
+          "demo": true
+        },
+        "is_published": true,
+        "trainer_id": "trainers:5",
+        "status": "published"
+      },
+      {
+        "_id": "courses:6",
+        "location_id": "locations:6",
+        "slug": "java-enterprise",
+        "title": "Java Enterprise",
+        "summary": "Spring-style APIs and interview patterns. Offered by {{brand_name}}.",
+        "description": "<p>Java Enterprise at {{brand_name}} combines mentor-led classes, weekly projects, and interview practice.</p><h2>You will learn</h2><ul><li>Core concepts</li><li>Hands-on labs</li><li>Portfolio pieces</li></ul>",
+        "duration_label": "4 months",
+        "fee_cents": 4790000,
+        "currency": "INR",
+        "cover_url": "/institute-hero.jpg",
+        "video_url": "",
+        "brochure_pdf_url": "",
+        "attachments": [],
+        "course_code": "CRS-007",
+        "category": "Career",
+        "subcategory": "",
+        "course_type": "programme",
+        "level": "beginner",
+        "visibility": "public",
+        "details": {
+          "demo": true
+        },
+        "is_published": true,
+        "trainer_id": "trainers:6",
+        "status": "published"
+      },
+      {
+        "_id": "courses:7",
+        "location_id": "locations:7",
+        "slug": "ui-ux-studio",
+        "title": "UI/UX Studio",
+        "summary": "Wireframes to high-fidelity prototypes. Offered by {{brand_name}}.",
+        "description": "<p>UI/UX Studio at {{brand_name}} combines mentor-led classes, weekly projects, and interview practice.</p><h2>You will learn</h2><ul><li>Core concepts</li><li>Hands-on labs</li><li>Portfolio pieces</li></ul>",
+        "duration_label": "10 weeks",
+        "fee_cents": 2990000,
+        "currency": "INR",
+        "cover_url": "/interview-prep.jpg",
+        "video_url": "",
+        "brochure_pdf_url": "",
+        "attachments": [],
+        "course_code": "CRS-008",
+        "category": "Career",
+        "subcategory": "",
+        "course_type": "programme",
+        "level": "intermediate",
+        "visibility": "public",
+        "details": {
+          "demo": true
+        },
+        "is_published": true,
+        "trainer_id": "trainers:7",
+        "status": "published"
+      },
+      {
+        "_id": "courses:8",
+        "location_id": "locations:8",
+        "slug": "devops-starter",
+        "title": "DevOps Starter",
+        "summary": "Pipelines, containers, and release hygiene. Offered by {{brand_name}}.",
+        "description": "<p>DevOps Starter at {{brand_name}} combines mentor-led classes, weekly projects, and interview practice.</p><h2>You will learn</h2><ul><li>Core concepts</li><li>Hands-on labs</li><li>Portfolio pieces</li></ul>",
+        "duration_label": "10 weeks",
+        "fee_cents": 3290000,
+        "currency": "INR",
+        "cover_url": "/resume-studio.jpg",
+        "video_url": "",
+        "brochure_pdf_url": "",
+        "attachments": [],
+        "course_code": "CRS-009",
+        "category": "Career",
+        "subcategory": "",
+        "course_type": "programme",
+        "level": "intermediate",
+        "visibility": "public",
+        "details": {
+          "demo": true
+        },
+        "is_published": true,
+        "trainer_id": "trainers:8",
+        "status": "published"
+      },
+      {
+        "_id": "courses:9",
+        "location_id": "locations:9",
+        "slug": "business-analytics",
+        "title": "Business Analytics",
+        "summary": "Excel to insight for analyst roles. Offered by {{brand_name}}.",
+        "description": "<p>Business Analytics at {{brand_name}} combines mentor-led classes, weekly projects, and interview practice.</p><h2>You will learn</h2><ul><li>Core concepts</li><li>Hands-on labs</li><li>Portfolio pieces</li></ul>",
+        "duration_label": "8 weeks",
+        "fee_cents": 2790000,
+        "currency": "INR",
+        "cover_url": "/institute-hero.jpg",
+        "video_url": "",
+        "brochure_pdf_url": "",
+        "attachments": [],
+        "course_code": "CRS-010",
+        "category": "Career",
+        "subcategory": "",
+        "course_type": "programme",
+        "level": "beginner",
+        "visibility": "public",
+        "details": {
+          "demo": true
+        },
+        "is_published": true,
+        "trainer_id": "trainers:9",
+        "status": "published"
+      }
+    ],
+    "batches": [
+      {
+        "_id": "batches:0",
+        "course_id": "courses:0",
+        "location_id": "locations:0",
+        "name": "Batch A-2026-01",
+        "starts_on": "2026-12-13T19:03:56.244347+00:00",
+        "ends_on": "2027-03-13T19:03:56.244347+00:00",
+        "status": "upcoming"
+      },
+      {
+        "_id": "batches:1",
+        "course_id": "courses:1",
+        "location_id": "locations:1",
+        "name": "Batch B-2026-02",
+        "starts_on": "2026-12-20T19:03:56.244347+00:00",
+        "ends_on": "2027-03-20T19:03:56.244347+00:00",
+        "status": "ongoing"
+      },
+      {
+        "_id": "batches:2",
+        "course_id": "courses:2",
+        "location_id": "locations:2",
+        "name": "Batch C-2026-03",
+        "starts_on": "2026-12-27T19:03:56.244347+00:00",
+        "ends_on": "2027-03-27T19:03:56.244347+00:00",
+        "status": "upcoming"
+      },
+      {
+        "_id": "batches:3",
+        "course_id": "courses:3",
+        "location_id": "locations:3",
+        "name": "Batch D-2026-04",
+        "starts_on": "2027-01-03T19:03:56.244347+00:00",
+        "ends_on": "2027-04-03T19:03:56.244347+00:00",
+        "status": "completed"
+      },
+      {
+        "_id": "batches:4",
+        "course_id": "courses:4",
+        "location_id": "locations:4",
+        "name": "Batch E-2026-05",
+        "starts_on": "2027-01-10T19:03:56.244347+00:00",
+        "ends_on": "2027-04-10T19:03:56.244347+00:00",
+        "status": "upcoming"
+      },
+      {
+        "_id": "batches:5",
+        "course_id": "courses:5",
+        "location_id": "locations:5",
+        "name": "Batch F-2026-06",
+        "starts_on": "2027-01-17T19:03:56.244347+00:00",
+        "ends_on": "2027-04-17T19:03:56.244347+00:00",
+        "status": "ongoing"
+      },
+      {
+        "_id": "batches:6",
+        "course_id": "courses:6",
+        "location_id": "locations:6",
+        "name": "Batch G-2026-07",
+        "starts_on": "2027-01-24T19:03:56.244347+00:00",
+        "ends_on": "2027-04-24T19:03:56.244347+00:00",
+        "status": "upcoming"
+      },
+      {
+        "_id": "batches:7",
+        "course_id": "courses:7",
+        "location_id": "locations:7",
+        "name": "Batch H-2026-08",
+        "starts_on": "2027-01-31T19:03:56.244347+00:00",
+        "ends_on": "2027-05-01T19:03:56.244347+00:00",
+        "status": "completed"
+      },
+      {
+        "_id": "batches:8",
+        "course_id": "courses:8",
+        "location_id": "locations:8",
+        "name": "Batch I-2026-09",
+        "starts_on": "2027-02-07T19:03:56.244347+00:00",
+        "ends_on": "2027-05-08T19:03:56.244347+00:00",
+        "status": "upcoming"
+      },
+      {
+        "_id": "batches:9",
+        "course_id": "courses:9",
+        "location_id": "locations:9",
+        "name": "Batch J-2026-10",
+        "starts_on": "2027-02-14T19:03:56.244347+00:00",
+        "ends_on": "2027-05-15T19:03:56.244347+00:00",
+        "status": "ongoing"
+      }
+    ],
+    "media": [
+      {
+        "_id": "media:0",
+        "kind": "image",
+        "url": "/institute-hero.jpg",
+        "title": "Campus photo 1",
+        "alt": "{{brand_name}} campus gallery image 1",
+        "sort_order": 0,
+        "is_public": true
+      },
+      {
+        "_id": "media:1",
+        "kind": "image",
+        "url": "/interview-prep.jpg",
+        "title": "Campus photo 2",
+        "alt": "{{brand_name}} campus gallery image 2",
+        "sort_order": 1,
+        "is_public": true
+      },
+      {
+        "_id": "media:2",
+        "kind": "image",
+        "url": "/resume-studio.jpg",
+        "title": "Campus photo 3",
+        "alt": "{{brand_name}} campus gallery image 3",
+        "sort_order": 2,
+        "is_public": true
+      },
+      {
+        "_id": "media:3",
+        "kind": "image",
+        "url": "/institute-hero.jpg",
+        "title": "Campus photo 4",
+        "alt": "{{brand_name}} campus gallery image 4",
+        "sort_order": 3,
+        "is_public": true
+      },
+      {
+        "_id": "media:4",
+        "kind": "image",
+        "url": "/interview-prep.jpg",
+        "title": "Campus photo 5",
+        "alt": "{{brand_name}} campus gallery image 5",
+        "sort_order": 4,
+        "is_public": true
+      },
+      {
+        "_id": "media:5",
+        "kind": "image",
+        "url": "/resume-studio.jpg",
+        "title": "Campus photo 6",
+        "alt": "{{brand_name}} campus gallery image 6",
+        "sort_order": 5,
+        "is_public": true
+      },
+      {
+        "_id": "media:6",
+        "kind": "image",
+        "url": "/institute-hero.jpg",
+        "title": "Campus photo 7",
+        "alt": "{{brand_name}} campus gallery image 7",
+        "sort_order": 6,
+        "is_public": true
+      },
+      {
+        "_id": "media:7",
+        "kind": "image",
+        "url": "/interview-prep.jpg",
+        "title": "Campus photo 8",
+        "alt": "{{brand_name}} campus gallery image 8",
+        "sort_order": 7,
+        "is_public": true
+      },
+      {
+        "_id": "media:8",
+        "kind": "image",
+        "url": "/resume-studio.jpg",
+        "title": "Campus photo 9",
+        "alt": "{{brand_name}} campus gallery image 9",
+        "sort_order": 8,
+        "is_public": true
+      },
+      {
+        "_id": "media:9",
+        "kind": "image",
+        "url": "/institute-hero.jpg",
+        "title": "Campus photo 10",
+        "alt": "{{brand_name}} campus gallery image 10",
+        "sort_order": 9,
+        "is_public": true
+      }
+    ],
+    "blog_posts": [
+      {
+        "_id": "blog_posts:0",
+        "slug": "interview-checklist",
+        "title": "Campus interview checklist",
+        "excerpt": "Dummy article from {{brand_name}} to help students prepare.",
+        "body_html": "<p>This is dummy content for {{brand_name}}. Replace it with your own guidance.</p><p>Campus interview checklist — short tips your admissions or career desk can expand.</p>",
+        "cover_url": "/institute-hero.jpg",
+        "author_name": "{{brand_name}} Career Desk",
+        "category": "Careers",
+        "status": "published",
+        "seo_title": "Campus interview checklist | {{brand_name}}",
+        "seo_description": "Dummy post from {{brand_name}}.",
+        "is_published": true,
+        "published_at": "2026-12-12T19:03:56.244347+00:00",
+        "details": {
+          "demo": true
+        }
+      },
+      {
+        "_id": "blog_posts:1",
+        "slug": "first-resume",
+        "title": "How to write your first tech resume",
+        "excerpt": "Dummy article from {{brand_name}} to help students prepare.",
+        "body_html": "<p>This is dummy content for {{brand_name}}. Replace it with your own guidance.</p><p>How to write your first tech resume — short tips your admissions or career desk can expand.</p>",
+        "cover_url": "/interview-prep.jpg",
+        "author_name": "{{brand_name}} Career Desk",
+        "category": "Guides",
+        "status": "published",
+        "seo_title": "How to write your first tech resume | {{brand_name}}",
+        "seo_description": "Dummy post from {{brand_name}}.",
+        "is_published": true,
+        "published_at": "2026-12-11T19:03:56.244347+00:00",
+        "details": {
+          "demo": true
+        }
+      },
+      {
+        "_id": "blog_posts:2",
+        "slug": "mock-round-tips",
+        "title": "What we look for in mock rounds",
+        "excerpt": "Dummy article from {{brand_name}} to help students prepare.",
+        "body_html": "<p>This is dummy content for {{brand_name}}. Replace it with your own guidance.</p><p>What we look for in mock rounds — short tips your admissions or career desk can expand.</p>",
+        "cover_url": "/institute-hero.jpg",
+        "author_name": "{{brand_name}} Career Desk",
+        "category": "Training",
+        "status": "published",
+        "seo_title": "What we look for in mock rounds | {{brand_name}}",
+        "seo_description": "Dummy post from {{brand_name}}.",
+        "is_published": true,
+        "published_at": "2026-12-10T19:03:56.244347+00:00",
+        "details": {
+          "demo": true
+        }
+      },
+      {
+        "_id": "blog_posts:3",
+        "slug": "placement-week",
+        "title": "How placement week usually runs",
+        "excerpt": "Dummy article from {{brand_name}} to help students prepare.",
+        "body_html": "<p>This is dummy content for {{brand_name}}. Replace it with your own guidance.</p><p>How placement week usually runs — short tips your admissions or career desk can expand.</p>",
+        "cover_url": "/interview-prep.jpg",
+        "author_name": "{{brand_name}} Career Desk",
+        "category": "Placements",
+        "status": "published",
+        "seo_title": "How placement week usually runs | {{brand_name}}",
+        "seo_description": "Dummy post from {{brand_name}}.",
+        "is_published": true,
+        "published_at": "2026-12-09T19:03:56.244347+00:00",
+        "details": {
+          "demo": true
+        }
+      },
+      {
+        "_id": "blog_posts:4",
+        "slug": "project-portfolio",
+        "title": "Build a portfolio companies notice",
+        "excerpt": "Dummy article from {{brand_name}} to help students prepare.",
+        "body_html": "<p>This is dummy content for {{brand_name}}. Replace it with your own guidance.</p><p>Build a portfolio companies notice — short tips your admissions or career desk can expand.</p>",
+        "cover_url": "/institute-hero.jpg",
+        "author_name": "{{brand_name}} Career Desk",
+        "category": "Projects",
+        "status": "published",
+        "seo_title": "Build a portfolio companies notice | {{brand_name}}",
+        "seo_description": "Dummy post from {{brand_name}}.",
+        "is_published": true,
+        "published_at": "2026-12-08T19:03:56.244347+00:00",
+        "details": {
+          "demo": true
+        }
+      },
+      {
+        "_id": "blog_posts:5",
+        "slug": "sql-drills",
+        "title": "SQL drills that show up in interviews",
+        "excerpt": "Dummy article from {{brand_name}} to help students prepare.",
+        "body_html": "<p>This is dummy content for {{brand_name}}. Replace it with your own guidance.</p><p>SQL drills that show up in interviews — short tips your admissions or career desk can expand.</p>",
+        "cover_url": "/interview-prep.jpg",
+        "author_name": "{{brand_name}} Career Desk",
+        "category": "Training",
+        "status": "published",
+        "seo_title": "SQL drills that show up in interviews | {{brand_name}}",
+        "seo_description": "Dummy post from {{brand_name}}.",
+        "is_published": true,
+        "published_at": "2026-12-07T19:03:56.244347+00:00",
+        "details": {
+          "demo": true
+        }
+      },
+      {
+        "_id": "blog_posts:6",
+        "slug": "offer-decisions",
+        "title": "How to compare two offers calmly",
+        "excerpt": "Dummy article from {{brand_name}} to help students prepare.",
+        "body_html": "<p>This is dummy content for {{brand_name}}. Replace it with your own guidance.</p><p>How to compare two offers calmly — short tips your admissions or career desk can expand.</p>",
+        "cover_url": "/institute-hero.jpg",
+        "author_name": "{{brand_name}} Career Desk",
+        "category": "Careers",
+        "status": "published",
+        "seo_title": "How to compare two offers calmly | {{brand_name}}",
+        "seo_description": "Dummy post from {{brand_name}}.",
+        "is_published": true,
+        "published_at": "2026-12-06T19:03:56.244347+00:00",
+        "details": {
+          "demo": true
+        }
+      },
+      {
+        "_id": "blog_posts:7",
+        "slug": "parent-briefing",
+        "title": "What parents should know about campus drives",
+        "excerpt": "Dummy article from {{brand_name}} to help students prepare.",
+        "body_html": "<p>This is dummy content for {{brand_name}}. Replace it with your own guidance.</p><p>What parents should know about campus drives — short tips your admissions or career desk can expand.</p>",
+        "cover_url": "/interview-prep.jpg",
+        "author_name": "{{brand_name}} Career Desk",
+        "category": "Guides",
+        "status": "published",
+        "seo_title": "What parents should know about campus drives | {{brand_name}}",
+        "seo_description": "Dummy post from {{brand_name}}.",
+        "is_published": true,
+        "published_at": "2026-12-05T19:03:56.244347+00:00",
+        "details": {
+          "demo": true
+        }
+      },
+      {
+        "_id": "blog_posts:8",
+        "slug": "soft-skills",
+        "title": "Soft skills that hiring panels notice",
+        "excerpt": "Dummy article from {{brand_name}} to help students prepare.",
+        "body_html": "<p>This is dummy content for {{brand_name}}. Replace it with your own guidance.</p><p>Soft skills that hiring panels notice — short tips your admissions or career desk can expand.</p>",
+        "cover_url": "/institute-hero.jpg",
+        "author_name": "{{brand_name}} Career Desk",
+        "category": "Training",
+        "status": "published",
+        "seo_title": "Soft skills that hiring panels notice | {{brand_name}}",
+        "seo_description": "Dummy post from {{brand_name}}.",
+        "is_published": true,
+        "published_at": "2026-12-04T19:03:56.244347+00:00",
+        "details": {
+          "demo": true
+        }
+      },
+      {
+        "_id": "blog_posts:9",
+        "slug": "alumni-paths",
+        "title": "Alumni paths after {{brand_name}}",
+        "excerpt": "Dummy article from {{brand_name}} to help students prepare.",
+        "body_html": "<p>This is dummy content for {{brand_name}}. Replace it with your own guidance.</p><p>Alumni paths after {{brand_name}} — short tips your admissions or career desk can expand.</p>",
+        "cover_url": "/interview-prep.jpg",
+        "author_name": "{{brand_name}} Career Desk",
+        "category": "Community",
+        "status": "published",
+        "seo_title": "Alumni paths after {{brand_name}} | {{brand_name}}",
+        "seo_description": "Dummy post from {{brand_name}}.",
+        "is_published": true,
+        "published_at": "2026-12-03T19:03:56.244347+00:00",
+        "details": {
+          "demo": true
+        }
+      }
+    ],
+    "legal_pages": [
+      {
+        "_id": "legal_pages:0",
+        "page_key": "privacy",
+        "title": "Privacy policy",
+        "summary": "Dummy privacy policy for {{brand_name}}.",
+        "body_html": "<p>Replace this dummy privacy policy with your legal text for {{brand_name}}.</p>",
+        "version": "1.0",
+        "effective_on": "2026-12-13",
+        "last_reviewed_on": "2026-12-13",
+        "legal_entity_name": "{{brand_name}}",
+        "jurisdiction": "India",
+        "contact_email": "legal@example.com",
+        "contact_phone": "",
+        "seo_title": "Privacy policy | {{brand_name}}",
+        "seo_description": "Dummy privacy policy.",
+        "details": {
+          "demo": true
+        },
+        "is_published": true
+      },
+      {
+        "_id": "legal_pages:1",
+        "page_key": "terms",
+        "title": "Terms of use",
+        "summary": "Dummy terms of use for {{brand_name}}.",
+        "body_html": "<p>Replace this dummy terms of use with your legal text for {{brand_name}}.</p>",
+        "version": "1.0",
+        "effective_on": "2026-12-13",
+        "last_reviewed_on": "2026-12-13",
+        "legal_entity_name": "{{brand_name}}",
+        "jurisdiction": "India",
+        "contact_email": "legal@example.com",
+        "contact_phone": "",
+        "seo_title": "Terms of use | {{brand_name}}",
+        "seo_description": "Dummy terms of use.",
+        "details": {
+          "demo": true
+        },
+        "is_published": true
+      },
+      {
+        "_id": "legal_pages:2",
+        "page_key": "refund",
+        "title": "Refund policy",
+        "summary": "Dummy refund policy for {{brand_name}}.",
+        "body_html": "<p>Replace this dummy refund policy with your legal text for {{brand_name}}.</p>",
+        "version": "1.0",
+        "effective_on": "2026-12-13",
+        "last_reviewed_on": "2026-12-13",
+        "legal_entity_name": "{{brand_name}}",
+        "jurisdiction": "India",
+        "contact_email": "legal@example.com",
+        "contact_phone": "",
+        "seo_title": "Refund policy | {{brand_name}}",
+        "seo_description": "Dummy refund policy.",
+        "details": {
+          "demo": true
+        },
+        "is_published": true
+      }
+    ],
+    "events": [
+      {
+        "_id": "events:0",
+        "location_id": "locations:0",
+        "event_code": "EVT-001",
+        "event_type": "orientation",
+        "category": "Campus",
+        "slug": "open-house",
+        "title": "Campus open house",
+        "summary": "Join {{brand_name}} for campus open house.",
+        "body_html": "<p>Campus open house at {{brand_name}} — dummy event you can edit or delete.</p><ul><li>Welcome</li><li>Main session</li><li>Q&amp;A</li></ul>",
+        "cover_url": "/institute-hero.jpg",
+        "meeting_url": "",
+        "venue": "{{brand_name}} — Hitec City",
+        "starts_at": "2026-12-19T11:03:56.244347+00:00",
+        "ends_at": "2026-12-19T13:03:56.244347+00:00",
+        "capacity": 50,
+        "status": "published",
+        "is_published": true,
+        "details": {
+          "demo": true
+        }
+      },
+      {
+        "_id": "events:1",
+        "location_id": "locations:1",
+        "event_code": "EVT-002",
+        "event_type": "placement",
+        "category": "Campus",
+        "slug": "hiring-drive",
+        "title": "IT services hiring drive",
+        "summary": "Join {{brand_name}} for it services hiring drive.",
+        "body_html": "<p>IT services hiring drive at {{brand_name}} — dummy event you can edit or delete.</p><ul><li>Welcome</li><li>Main session</li><li>Q&amp;A</li></ul>",
+        "cover_url": "/interview-prep.jpg",
+        "meeting_url": "",
+        "venue": "{{brand_name}} — Koramangala",
+        "starts_at": "2026-12-22T11:03:56.244347+00:00",
+        "ends_at": "2026-12-22T13:03:56.244347+00:00",
+        "capacity": 60,
+        "status": "published",
+        "is_published": true,
+        "details": {
+          "demo": true
+        }
+      },
+      {
+        "_id": "events:2",
+        "location_id": "locations:2",
+        "event_code": "EVT-003",
+        "event_type": "workshop",
+        "category": "Campus",
+        "slug": "resume-clinic",
+        "title": "Resume clinic",
+        "summary": "Join {{brand_name}} for resume clinic.",
+        "body_html": "<p>Resume clinic at {{brand_name}} — dummy event you can edit or delete.</p><ul><li>Welcome</li><li>Main session</li><li>Q&amp;A</li></ul>",
+        "cover_url": "/resume-studio.jpg",
+        "meeting_url": "",
+        "venue": "{{brand_name}} — Hinjewadi",
+        "starts_at": "2026-12-25T11:03:56.244347+00:00",
+        "ends_at": "2026-12-25T13:03:56.244347+00:00",
+        "capacity": 70,
+        "status": "published",
+        "is_published": true,
+        "details": {
+          "demo": true
+        }
+      },
+      {
+        "_id": "events:3",
+        "location_id": "locations:3",
+        "event_code": "EVT-004",
+        "event_type": "competition",
+        "category": "Campus",
+        "slug": "hackathon",
+        "title": "Weekend hackathon",
+        "summary": "Join {{brand_name}} for weekend hackathon.",
+        "body_html": "<p>Weekend hackathon at {{brand_name}} — dummy event you can edit or delete.</p><ul><li>Welcome</li><li>Main session</li><li>Q&amp;A</li></ul>",
+        "cover_url": "/institute-hero.jpg",
+        "meeting_url": "",
+        "venue": "{{brand_name}} — OMR",
+        "starts_at": "2026-12-28T11:03:56.244347+00:00",
+        "ends_at": "2026-12-28T13:03:56.244347+00:00",
+        "capacity": 80,
+        "status": "published",
+        "is_published": true,
+        "details": {
+          "demo": true
+        }
+      },
+      {
+        "_id": "events:4",
+        "location_id": "locations:4",
+        "event_code": "EVT-005",
+        "event_type": "community",
+        "category": "Campus",
+        "slug": "alumni-ama",
+        "title": "Alumni mentor AMA",
+        "summary": "Join {{brand_name}} for alumni mentor ama.",
+        "body_html": "<p>Alumni mentor AMA at {{brand_name}} — dummy event you can edit or delete.</p><ul><li>Welcome</li><li>Main session</li><li>Q&amp;A</li></ul>",
+        "cover_url": "/interview-prep.jpg",
+        "meeting_url": "",
+        "venue": "{{brand_name}} — Andheri West",
+        "starts_at": "2026-12-31T11:03:56.244347+00:00",
+        "ends_at": "2026-12-31T13:03:56.244347+00:00",
+        "capacity": 90,
+        "status": "published",
+        "is_published": true,
+        "details": {
+          "demo": true
+        }
+      },
+      {
+        "_id": "events:5",
+        "location_id": "locations:5",
+        "event_code": "EVT-006",
+        "event_type": "workshop",
+        "category": "Campus",
+        "slug": "cloud-lab",
+        "title": "Cloud lab demo day",
+        "summary": "Join {{brand_name}} for cloud lab demo day.",
+        "body_html": "<p>Cloud lab demo day at {{brand_name}} — dummy event you can edit or delete.</p><ul><li>Welcome</li><li>Main session</li><li>Q&amp;A</li></ul>",
+        "cover_url": "/resume-studio.jpg",
+        "meeting_url": "",
+        "venue": "{{brand_name}} — Gachibowli",
+        "starts_at": "2027-01-03T11:03:56.244347+00:00",
+        "ends_at": "2027-01-03T13:03:56.244347+00:00",
+        "capacity": 100,
+        "status": "published",
+        "is_published": true,
+        "details": {
+          "demo": true
+        }
+      },
+      {
+        "_id": "events:6",
+        "location_id": "locations:6",
+        "event_code": "EVT-007",
+        "event_type": "community",
+        "category": "Campus",
+        "slug": "women-in-tech",
+        "title": "Women in tech meetup",
+        "summary": "Join {{brand_name}} for women in tech meetup.",
+        "body_html": "<p>Women in tech meetup at {{brand_name}} — dummy event you can edit or delete.</p><ul><li>Welcome</li><li>Main session</li><li>Q&amp;A</li></ul>",
+        "cover_url": "/institute-hero.jpg",
+        "meeting_url": "",
+        "venue": "{{brand_name}} — Whitefield",
+        "starts_at": "2027-01-06T11:03:56.244347+00:00",
+        "ends_at": "2027-01-06T13:03:56.244347+00:00",
+        "capacity": 110,
+        "status": "published",
+        "is_published": true,
+        "details": {
+          "demo": true
+        }
+      },
+      {
+        "_id": "events:7",
+        "location_id": "locations:7",
+        "event_code": "EVT-008",
+        "event_type": "orientation",
+        "category": "Campus",
+        "slug": "parent-orientation",
+        "title": "Parent orientation evening",
+        "summary": "Join {{brand_name}} for parent orientation evening.",
+        "body_html": "<p>Parent orientation evening at {{brand_name}} — dummy event you can edit or delete.</p><ul><li>Welcome</li><li>Main session</li><li>Q&amp;A</li></ul>",
+        "cover_url": "/interview-prep.jpg",
+        "meeting_url": "",
+        "venue": "{{brand_name}} — Baner",
+        "starts_at": "2027-01-09T11:03:56.244347+00:00",
+        "ends_at": "2027-01-09T13:03:56.244347+00:00",
+        "capacity": 120,
+        "status": "published",
+        "is_published": true,
+        "details": {
+          "demo": true
+        }
+      },
+      {
+        "_id": "events:8",
+        "location_id": "locations:8",
+        "event_code": "EVT-009",
+        "event_type": "showcase",
+        "category": "Campus",
+        "slug": "showcase",
+        "title": "Final showcase & awards",
+        "summary": "Join {{brand_name}} for final showcase & awards.",
+        "body_html": "<p>Final showcase & awards at {{brand_name}} — dummy event you can edit or delete.</p><ul><li>Welcome</li><li>Main session</li><li>Q&amp;A</li></ul>",
+        "cover_url": "/resume-studio.jpg",
+        "meeting_url": "",
+        "venue": "{{brand_name}} — Salt Lake",
+        "starts_at": "2027-01-12T11:03:56.244347+00:00",
+        "ends_at": "2027-01-12T13:03:56.244347+00:00",
+        "capacity": 130,
+        "status": "published",
+        "is_published": true,
+        "details": {
+          "demo": true
+        }
+      },
+      {
+        "_id": "events:9",
+        "location_id": "locations:9",
+        "event_code": "EVT-010",
+        "event_type": "talk",
+        "category": "Campus",
+        "slug": "founder-talk",
+        "title": "Startup founder talk",
+        "summary": "Join {{brand_name}} for startup founder talk.",
+        "body_html": "<p>Startup founder talk at {{brand_name}} — dummy event you can edit or delete.</p><ul><li>Welcome</li><li>Main session</li><li>Q&amp;A</li></ul>",
+        "cover_url": "/institute-hero.jpg",
+        "meeting_url": "",
+        "venue": "{{brand_name}} — Civil Lines",
+        "starts_at": "2027-01-15T11:03:56.244347+00:00",
+        "ends_at": "2027-01-15T13:03:56.244347+00:00",
+        "capacity": 140,
+        "status": "published",
+        "is_published": true,
+        "details": {
+          "demo": true
+        }
+      }
+    ],
+    "roles": [
+      {
+        "_id": "roles:0",
+        "name": "Counsellor",
+        "is_system": false,
+        "permissions": [
+          "students.read",
+          "enquiries.manage"
+        ],
+        "status": "active"
+      },
+      {
+        "_id": "roles:1",
+        "name": "Trainer",
+        "is_system": false,
+        "permissions": [
+          "courses.read",
+          "batches.manage",
+          "attendance.manage"
+        ],
+        "status": "active"
+      },
+      {
+        "_id": "roles:2",
+        "name": "Placement officer",
+        "is_system": false,
+        "permissions": [
+          "placements.manage",
+          "students.read"
+        ],
+        "status": "active"
+      },
+      {
+        "_id": "roles:3",
+        "name": "Front desk",
+        "is_system": false,
+        "permissions": [
+          "enquiries.manage"
+        ],
+        "status": "active"
+      },
+      {
+        "_id": "roles:4",
+        "name": "Content editor",
+        "is_system": false,
+        "permissions": [
+          "cms.manage",
+          "blog.manage"
+        ],
+        "status": "active"
+      }
+    ],
+    "referral_codes": [
+      {
+        "_id": "referral_codes:0",
+        "code": "DEMO01",
+        "label": "EduBridge partner code",
+        "partner_name": "EduBridge",
+        "uses": 0,
+        "is_active": false
+      },
+      {
+        "_id": "referral_codes:1",
+        "code": "DEMO02",
+        "label": "SkillHub partner code",
+        "partner_name": "SkillHub",
+        "uses": 2,
+        "is_active": true
+      },
+      {
+        "_id": "referral_codes:2",
+        "code": "DEMO03",
+        "label": "CampusLink partner code",
+        "partner_name": "CampusLink",
+        "uses": 4,
+        "is_active": true
+      },
+      {
+        "_id": "referral_codes:3",
+        "code": "DEMO04",
+        "label": "HireNow partner code",
+        "partner_name": "HireNow",
+        "uses": 6,
+        "is_active": true
+      },
+      {
+        "_id": "referral_codes:4",
+        "code": "DEMO05",
+        "label": "LearnLab partner code",
+        "partner_name": "LearnLab",
+        "uses": 8,
+        "is_active": false
+      },
+      {
+        "_id": "referral_codes:5",
+        "code": "DEMO06",
+        "label": "NextStep partner code",
+        "partner_name": "NextStep",
+        "uses": 10,
+        "is_active": true
+      },
+      {
+        "_id": "referral_codes:6",
+        "code": "DEMO07",
+        "label": "CareerNest partner code",
+        "partner_name": "CareerNest",
+        "uses": 12,
+        "is_active": true
+      },
+      {
+        "_id": "referral_codes:7",
+        "code": "DEMO08",
+        "label": "CodeCircle partner code",
+        "partner_name": "CodeCircle",
+        "uses": 14,
+        "is_active": true
+      },
+      {
+        "_id": "referral_codes:8",
+        "code": "DEMO09",
+        "label": "MentorMap partner code",
+        "partner_name": "MentorMap",
+        "uses": 16,
+        "is_active": false
+      },
+      {
+        "_id": "referral_codes:9",
+        "code": "DEMO10",
+        "label": "FutureForge partner code",
+        "partner_name": "FutureForge",
+        "uses": 18,
+        "is_active": true
+      }
+    ],
+    "certificate_templates": [
+      {
+        "_id": "certificate_templates:0",
+        "name": "{{brand_name}} Default",
+        "title_line": "Certificate of Completion",
+        "subtitle": "Awarded for successfully completing the programme",
+        "signatory_name": "Campus Director",
+        "signatory_title": "{{brand_name}}",
+        "body_html": "<p>This certifies that the student completed all required modules.</p>",
+        "is_default": true,
+        "status": "active"
+      }
+    ],
+    "fee_plans": [
+      {
+        "_id": "fee_plans:0",
+        "course_id": "courses:0",
+        "name": "Full-Stack Developer fee plan",
+        "total_cents": 4990000,
+        "currency": "INR",
+        "installment_count": 1,
+        "status": "active"
+      },
+      {
+        "_id": "fee_plans:1",
+        "course_id": "courses:1",
+        "name": "Data Analytics fee plan",
+        "total_cents": 5240000,
+        "currency": "INR",
+        "installment_count": 2,
+        "status": "active"
+      },
+      {
+        "_id": "fee_plans:2",
+        "course_id": "courses:2",
+        "name": "Cloud Foundations fee plan",
+        "total_cents": 5490000,
+        "currency": "INR",
+        "installment_count": 3,
+        "status": "active"
+      },
+      {
+        "_id": "fee_plans:3",
+        "course_id": "courses:3",
+        "name": "QA Automation fee plan",
+        "total_cents": 5740000,
+        "currency": "INR",
+        "installment_count": 4,
+        "status": "active"
+      },
+      {
+        "_id": "fee_plans:4",
+        "course_id": "courses:4",
+        "name": "Career Launchpad fee plan",
+        "total_cents": 5990000,
+        "currency": "INR",
+        "installment_count": 1,
+        "status": "active"
+      },
+      {
+        "_id": "fee_plans:5",
+        "course_id": "courses:5",
+        "name": "Python Essentials fee plan",
+        "total_cents": 6240000,
+        "currency": "INR",
+        "installment_count": 2,
+        "status": "active"
+      },
+      {
+        "_id": "fee_plans:6",
+        "course_id": "courses:6",
+        "name": "Java Enterprise fee plan",
+        "total_cents": 6490000,
+        "currency": "INR",
+        "installment_count": 3,
+        "status": "active"
+      },
+      {
+        "_id": "fee_plans:7",
+        "course_id": "courses:7",
+        "name": "UI/UX Studio fee plan",
+        "total_cents": 6740000,
+        "currency": "INR",
+        "installment_count": 4,
+        "status": "active"
+      },
+      {
+        "_id": "fee_plans:8",
+        "course_id": "courses:8",
+        "name": "DevOps Starter fee plan",
+        "total_cents": 6990000,
+        "currency": "INR",
+        "installment_count": 1,
+        "status": "active"
+      },
+      {
+        "_id": "fee_plans:9",
+        "course_id": "courses:9",
+        "name": "Business Analytics fee plan",
+        "total_cents": 7240000,
+        "currency": "INR",
+        "installment_count": 2,
+        "status": "active"
+      }
+    ],
+    "assessments": [
+      {
+        "_id": "assessments:0",
+        "course_id": "courses:0",
+        "batch_id": "batches:0",
+        "trainer_id": "trainers:0",
+        "location_id": "locations:0",
+        "assessment_code": "ASM-2026-001",
+        "assessment_type": "quiz",
+        "category": "Technical",
+        "difficulty": "easy",
+        "title": "Foundations checkpoint",
+        "instructions": "Complete Foundations checkpoint without external help. Timed sections. Review before submit.",
+        "pass_percent": 50,
+        "time_limit_minutes": 30,
+        "max_attempts": 1,
+        "total_marks": 20,
+        "shuffle_questions": true,
+        "is_published": true,
+        "status": "draft",
+        "starts_at": "2026-12-12T19:03:56.244347+00:00",
+        "ends_at": "2026-12-27T19:03:56.244347+00:00",
+        "details": {
+          "tags": [
+            "campus",
+            "dummy"
+          ],
+          "weightage": "graded"
+        }
+      },
+      {
+        "_id": "assessments:1",
+        "course_id": "courses:1",
+        "batch_id": "batches:1",
+        "trainer_id": "trainers:1",
+        "location_id": "locations:1",
+        "assessment_code": "ASM-2026-002",
+        "assessment_type": "exam",
+        "category": "Aptitude",
+        "difficulty": "medium",
+        "title": "SQL mid-term",
+        "instructions": "Complete SQL mid-term without external help. Timed sections. Review before submit.",
+        "pass_percent": 55,
+        "time_limit_minutes": 40,
+        "max_attempts": 2,
+        "total_marks": 20,
+        "shuffle_questions": true,
+        "is_published": false,
+        "status": "published",
+        "starts_at": "2026-12-12T19:03:56.244347+00:00",
+        "ends_at": "2026-12-28T19:03:56.244347+00:00",
+        "details": {
+          "tags": [
+            "campus",
+            "dummy"
+          ],
+          "weightage": "graded"
+        }
+      },
+      {
+        "_id": "assessments:2",
+        "course_id": "courses:2",
+        "batch_id": "batches:2",
+        "trainer_id": "trainers:2",
+        "location_id": "locations:2",
+        "assessment_code": "ASM-2026-003",
+        "assessment_type": "practice",
+        "category": "Soft skills",
+        "difficulty": "hard",
+        "title": "Frontend UI quiz",
+        "instructions": "Complete Frontend UI quiz without external help. Timed sections. Review before submit.",
+        "pass_percent": 60,
+        "time_limit_minutes": 50,
+        "max_attempts": 1,
+        "total_marks": 20,
+        "shuffle_questions": true,
+        "is_published": true,
+        "status": "published",
+        "starts_at": "2026-12-12T19:03:56.244347+00:00",
+        "ends_at": "2026-12-29T19:03:56.244347+00:00",
+        "details": {
+          "tags": [
+            "campus",
+            "dummy"
+          ],
+          "weightage": "graded"
+        }
+      },
+      {
+        "_id": "assessments:3",
+        "course_id": "courses:3",
+        "batch_id": "batches:3",
+        "trainer_id": "trainers:3",
+        "location_id": "locations:3",
+        "assessment_code": "ASM-2026-004",
+        "assessment_type": "quiz",
+        "category": "Technical",
+        "difficulty": "easy",
+        "title": "Backend API test",
+        "instructions": "Complete Backend API test without external help. Timed sections. Review before submit.",
+        "pass_percent": 65,
+        "time_limit_minutes": 60,
+        "max_attempts": 2,
+        "total_marks": 20,
+        "shuffle_questions": true,
+        "is_published": false,
+        "status": "archived",
+        "starts_at": "2026-12-12T19:03:56.244347+00:00",
+        "ends_at": "2026-12-30T19:03:56.244347+00:00",
+        "details": {
+          "tags": [
+            "campus",
+            "dummy"
+          ],
+          "weightage": "graded"
+        }
+      },
+      {
+        "_id": "assessments:4",
+        "course_id": "courses:4",
+        "batch_id": "batches:4",
+        "trainer_id": "trainers:4",
+        "location_id": "locations:4",
+        "assessment_code": "ASM-2026-005",
+        "assessment_type": "exam",
+        "category": "Aptitude",
+        "difficulty": "medium",
+        "title": "Aptitude sprint",
+        "instructions": "Complete Aptitude sprint without external help. Timed sections. Review before submit.",
+        "pass_percent": 50,
+        "time_limit_minutes": 70,
+        "max_attempts": 1,
+        "total_marks": 20,
+        "shuffle_questions": true,
+        "is_published": true,
+        "status": "draft",
+        "starts_at": "2026-12-12T19:03:56.244347+00:00",
+        "ends_at": "2026-12-31T19:03:56.244347+00:00",
+        "details": {
+          "tags": [
+            "campus",
+            "dummy"
+          ],
+          "weightage": "graded"
+        }
+      },
+      {
+        "_id": "assessments:5",
+        "course_id": "courses:5",
+        "batch_id": "batches:5",
+        "trainer_id": "trainers:5",
+        "location_id": "locations:5",
+        "assessment_code": "ASM-2026-006",
+        "assessment_type": "practice",
+        "category": "Soft skills",
+        "difficulty": "hard",
+        "title": "Behavioral STAR quiz",
+        "instructions": "Complete Behavioral STAR quiz without external help. Timed sections. Review before submit.",
+        "pass_percent": 55,
+        "time_limit_minutes": 30,
+        "max_attempts": 2,
+        "total_marks": 20,
+        "shuffle_questions": true,
+        "is_published": false,
+        "status": "published",
+        "starts_at": "2026-12-12T19:03:56.244347+00:00",
+        "ends_at": "2027-01-01T19:03:56.244347+00:00",
+        "details": {
+          "tags": [
+            "campus",
+            "dummy"
+          ],
+          "weightage": "graded"
+        }
+      },
+      {
+        "_id": "assessments:6",
+        "course_id": "courses:6",
+        "batch_id": "batches:6",
+        "trainer_id": "trainers:6",
+        "location_id": "locations:6",
+        "assessment_code": "ASM-2026-007",
+        "assessment_type": "quiz",
+        "category": "Technical",
+        "difficulty": "easy",
+        "title": "Cloud basics exam",
+        "instructions": "Complete Cloud basics exam without external help. Timed sections. Review before submit.",
+        "pass_percent": 60,
+        "time_limit_minutes": 40,
+        "max_attempts": 1,
+        "total_marks": 20,
+        "shuffle_questions": true,
+        "is_published": true,
+        "status": "published",
+        "starts_at": "2026-12-12T19:03:56.244347+00:00",
+        "ends_at": "2027-01-02T19:03:56.244347+00:00",
+        "details": {
+          "tags": [
+            "campus",
+            "dummy"
+          ],
+          "weightage": "graded"
+        }
+      },
+      {
+        "_id": "assessments:7",
+        "course_id": "courses:7",
+        "batch_id": "batches:7",
+        "trainer_id": "trainers:7",
+        "location_id": "locations:7",
+        "assessment_code": "ASM-2026-008",
+        "assessment_type": "exam",
+        "category": "Aptitude",
+        "difficulty": "medium",
+        "title": "QA scenario paper",
+        "instructions": "Complete QA scenario paper without external help. Timed sections. Review before submit.",
+        "pass_percent": 65,
+        "time_limit_minutes": 50,
+        "max_attempts": 2,
+        "total_marks": 20,
+        "shuffle_questions": true,
+        "is_published": false,
+        "status": "archived",
+        "starts_at": "2026-12-12T19:03:56.244347+00:00",
+        "ends_at": "2027-01-03T19:03:56.244347+00:00",
+        "details": {
+          "tags": [
+            "campus",
+            "dummy"
+          ],
+          "weightage": "graded"
+        }
+      },
+      {
+        "_id": "assessments:8",
+        "course_id": "courses:8",
+        "batch_id": "batches:8",
+        "trainer_id": "trainers:8",
+        "location_id": "locations:8",
+        "assessment_code": "ASM-2026-009",
+        "assessment_type": "practice",
+        "category": "Soft skills",
+        "difficulty": "hard",
+        "title": "Capstone readiness",
+        "instructions": "Complete Capstone readiness without external help. Timed sections. Review before submit.",
+        "pass_percent": 50,
+        "time_limit_minutes": 60,
+        "max_attempts": 1,
+        "total_marks": 20,
+        "shuffle_questions": true,
+        "is_published": true,
+        "status": "draft",
+        "starts_at": "2026-12-12T19:03:56.244347+00:00",
+        "ends_at": "2027-01-04T19:03:56.244347+00:00",
+        "details": {
+          "tags": [
+            "campus",
+            "dummy"
+          ],
+          "weightage": "graded"
+        }
+      },
+      {
+        "_id": "assessments:9",
+        "course_id": "courses:9",
+        "batch_id": "batches:9",
+        "trainer_id": "trainers:9",
+        "location_id": "locations:9",
+        "assessment_code": "ASM-2026-010",
+        "assessment_type": "quiz",
+        "category": "Technical",
+        "difficulty": "easy",
+        "title": "Final placement mock test",
+        "instructions": "Complete Final placement mock test without external help. Timed sections. Review before submit.",
+        "pass_percent": 55,
+        "time_limit_minutes": 70,
+        "max_attempts": 2,
+        "total_marks": 20,
+        "shuffle_questions": true,
+        "is_published": false,
+        "status": "published",
+        "starts_at": "2026-12-12T19:03:56.244347+00:00",
+        "ends_at": "2027-01-05T19:03:56.244347+00:00",
+        "details": {
+          "tags": [
+            "campus",
+            "dummy"
+          ],
+          "weightage": "graded"
+        }
+      }
+    ],
+    "assessment_questions": [
+      {
+        "_id": "assessment_questions:0",
+        "assessment_id": "assessments:0",
+        "title": "Q1",
+        "question_type": "mcq",
+        "prompt": "Dummy question 1 for Foundations checkpoint: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 1,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:1",
+        "assessment_id": "assessments:0",
+        "title": "Q2",
+        "question_type": "mcq",
+        "prompt": "Dummy question 2 for Foundations checkpoint: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 2,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:2",
+        "assessment_id": "assessments:0",
+        "title": "Q3",
+        "question_type": "mcq",
+        "prompt": "Dummy question 3 for Foundations checkpoint: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 3,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:3",
+        "assessment_id": "assessments:0",
+        "title": "Q4",
+        "question_type": "mcq",
+        "prompt": "Dummy question 4 for Foundations checkpoint: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 4,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:4",
+        "assessment_id": "assessments:1",
+        "title": "Q1",
+        "question_type": "mcq",
+        "prompt": "Dummy question 1 for SQL mid-term: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 1,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:5",
+        "assessment_id": "assessments:1",
+        "title": "Q2",
+        "question_type": "mcq",
+        "prompt": "Dummy question 2 for SQL mid-term: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 2,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:6",
+        "assessment_id": "assessments:1",
+        "title": "Q3",
+        "question_type": "mcq",
+        "prompt": "Dummy question 3 for SQL mid-term: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 3,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:7",
+        "assessment_id": "assessments:1",
+        "title": "Q4",
+        "question_type": "mcq",
+        "prompt": "Dummy question 4 for SQL mid-term: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 4,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:8",
+        "assessment_id": "assessments:2",
+        "title": "Q1",
+        "question_type": "mcq",
+        "prompt": "Dummy question 1 for Frontend UI quiz: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 1,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:9",
+        "assessment_id": "assessments:2",
+        "title": "Q2",
+        "question_type": "mcq",
+        "prompt": "Dummy question 2 for Frontend UI quiz: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 2,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:10",
+        "assessment_id": "assessments:2",
+        "title": "Q3",
+        "question_type": "mcq",
+        "prompt": "Dummy question 3 for Frontend UI quiz: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 3,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:11",
+        "assessment_id": "assessments:2",
+        "title": "Q4",
+        "question_type": "mcq",
+        "prompt": "Dummy question 4 for Frontend UI quiz: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 4,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:12",
+        "assessment_id": "assessments:3",
+        "title": "Q1",
+        "question_type": "mcq",
+        "prompt": "Dummy question 1 for Backend API test: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 1,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:13",
+        "assessment_id": "assessments:3",
+        "title": "Q2",
+        "question_type": "mcq",
+        "prompt": "Dummy question 2 for Backend API test: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 2,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:14",
+        "assessment_id": "assessments:3",
+        "title": "Q3",
+        "question_type": "mcq",
+        "prompt": "Dummy question 3 for Backend API test: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 3,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:15",
+        "assessment_id": "assessments:3",
+        "title": "Q4",
+        "question_type": "mcq",
+        "prompt": "Dummy question 4 for Backend API test: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 4,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:16",
+        "assessment_id": "assessments:4",
+        "title": "Q1",
+        "question_type": "mcq",
+        "prompt": "Dummy question 1 for Aptitude sprint: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 1,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:17",
+        "assessment_id": "assessments:4",
+        "title": "Q2",
+        "question_type": "mcq",
+        "prompt": "Dummy question 2 for Aptitude sprint: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 2,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:18",
+        "assessment_id": "assessments:4",
+        "title": "Q3",
+        "question_type": "mcq",
+        "prompt": "Dummy question 3 for Aptitude sprint: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 3,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:19",
+        "assessment_id": "assessments:4",
+        "title": "Q4",
+        "question_type": "mcq",
+        "prompt": "Dummy question 4 for Aptitude sprint: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 4,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:20",
+        "assessment_id": "assessments:5",
+        "title": "Q1",
+        "question_type": "mcq",
+        "prompt": "Dummy question 1 for Behavioral STAR quiz: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 1,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:21",
+        "assessment_id": "assessments:5",
+        "title": "Q2",
+        "question_type": "mcq",
+        "prompt": "Dummy question 2 for Behavioral STAR quiz: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 2,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:22",
+        "assessment_id": "assessments:5",
+        "title": "Q3",
+        "question_type": "mcq",
+        "prompt": "Dummy question 3 for Behavioral STAR quiz: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 3,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:23",
+        "assessment_id": "assessments:5",
+        "title": "Q4",
+        "question_type": "mcq",
+        "prompt": "Dummy question 4 for Behavioral STAR quiz: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 4,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:24",
+        "assessment_id": "assessments:6",
+        "title": "Q1",
+        "question_type": "mcq",
+        "prompt": "Dummy question 1 for Cloud basics exam: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 1,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:25",
+        "assessment_id": "assessments:6",
+        "title": "Q2",
+        "question_type": "mcq",
+        "prompt": "Dummy question 2 for Cloud basics exam: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 2,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:26",
+        "assessment_id": "assessments:6",
+        "title": "Q3",
+        "question_type": "mcq",
+        "prompt": "Dummy question 3 for Cloud basics exam: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 3,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:27",
+        "assessment_id": "assessments:6",
+        "title": "Q4",
+        "question_type": "mcq",
+        "prompt": "Dummy question 4 for Cloud basics exam: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 4,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:28",
+        "assessment_id": "assessments:7",
+        "title": "Q1",
+        "question_type": "mcq",
+        "prompt": "Dummy question 1 for QA scenario paper: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 1,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:29",
+        "assessment_id": "assessments:7",
+        "title": "Q2",
+        "question_type": "mcq",
+        "prompt": "Dummy question 2 for QA scenario paper: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 2,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:30",
+        "assessment_id": "assessments:7",
+        "title": "Q3",
+        "question_type": "mcq",
+        "prompt": "Dummy question 3 for QA scenario paper: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 3,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:31",
+        "assessment_id": "assessments:7",
+        "title": "Q4",
+        "question_type": "mcq",
+        "prompt": "Dummy question 4 for QA scenario paper: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 4,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:32",
+        "assessment_id": "assessments:8",
+        "title": "Q1",
+        "question_type": "mcq",
+        "prompt": "Dummy question 1 for Capstone readiness: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 1,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:33",
+        "assessment_id": "assessments:8",
+        "title": "Q2",
+        "question_type": "mcq",
+        "prompt": "Dummy question 2 for Capstone readiness: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 2,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:34",
+        "assessment_id": "assessments:8",
+        "title": "Q3",
+        "question_type": "mcq",
+        "prompt": "Dummy question 3 for Capstone readiness: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 3,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:35",
+        "assessment_id": "assessments:8",
+        "title": "Q4",
+        "question_type": "mcq",
+        "prompt": "Dummy question 4 for Capstone readiness: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 4,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:36",
+        "assessment_id": "assessments:9",
+        "title": "Q1",
+        "question_type": "mcq",
+        "prompt": "Dummy question 1 for Final placement mock test: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 1,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:37",
+        "assessment_id": "assessments:9",
+        "title": "Q2",
+        "question_type": "mcq",
+        "prompt": "Dummy question 2 for Final placement mock test: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 2,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:38",
+        "assessment_id": "assessments:9",
+        "title": "Q3",
+        "question_type": "mcq",
+        "prompt": "Dummy question 3 for Final placement mock test: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 3,
+        "details": {}
+      },
+      {
+        "_id": "assessment_questions:39",
+        "assessment_id": "assessments:9",
+        "title": "Q4",
+        "question_type": "mcq",
+        "prompt": "Dummy question 4 for Final placement mock test: pick the best answer.",
+        "choices": [
+          {
+            "id": "a",
+            "text": "Option A — correct conceptual answer"
+          },
+          {
+            "id": "b",
+            "text": "Option B — common distractor"
+          },
+          {
+            "id": "c",
+            "text": "Option C — incomplete answer"
+          },
+          {
+            "id": "d",
+            "text": "Option D — unrelated"
+          }
+        ],
+        "correct_choice_ids": [
+          "a"
+        ],
+        "points": 5,
+        "sort_order": 4,
+        "details": {}
+      }
+    ],
+    "live_classes": [
+      {
+        "_id": "live_classes:0",
+        "course_id": "courses:0",
+        "batch_id": "batches:0",
+        "trainer_id": "trainers:0",
+        "title": "Orientation & tooling setup",
+        "starts_at": "2026-12-14T05:03:56.244347+00:00",
+        "ends_at": "2026-12-14T06:33:56.244347+00:00",
+        "join_url": "https://zoom.example/j/100000",
+        "status": "scheduled",
+        "invitee_user_ids": [],
+        "agenda": "Full agenda for Orientation & tooling setup.\n1) Warm-up (10 min)\n2) Concept walkthrough (30 min)\n3) Hands-on (35 min)\n4) Q&A (15 min).",
+        "meeting_mode": "online"
+      },
+      {
+        "_id": "live_classes:1",
+        "course_id": "courses:1",
+        "batch_id": "batches:1",
+        "trainer_id": "trainers:1",
+        "title": "Live coding clinic",
+        "starts_at": "2026-12-15T05:03:56.244347+00:00",
+        "ends_at": "2026-12-15T06:33:56.244347+00:00",
+        "join_url": "https://zoom.example/j/100001",
+        "status": "scheduled",
+        "invitee_user_ids": [],
+        "agenda": "Full agenda for Live coding clinic.\n1) Warm-up (10 min)\n2) Concept walkthrough (30 min)\n3) Hands-on (35 min)\n4) Q&A (15 min).",
+        "meeting_mode": "offline"
+      },
+      {
+        "_id": "live_classes:2",
+        "course_id": "courses:2",
+        "batch_id": "batches:2",
+        "trainer_id": "trainers:2",
+        "title": "Resume bullet workshop",
+        "starts_at": "2026-12-16T05:03:56.244347+00:00",
+        "ends_at": "2026-12-16T06:33:56.244347+00:00",
+        "join_url": "https://zoom.example/j/100002",
+        "status": "completed",
+        "invitee_user_ids": [],
+        "agenda": "Full agenda for Resume bullet workshop.\n1) Warm-up (10 min)\n2) Concept walkthrough (30 min)\n3) Hands-on (35 min)\n4) Q&A (15 min).",
+        "meeting_mode": "hybrid"
+      },
+      {
+        "_id": "live_classes:3",
+        "course_id": "courses:3",
+        "batch_id": "batches:3",
+        "trainer_id": "trainers:3",
+        "title": "Mock interview round 1",
+        "starts_at": "2026-12-17T05:03:56.244347+00:00",
+        "ends_at": "2026-12-17T06:33:56.244347+00:00",
+        "join_url": "https://zoom.example/j/100003",
+        "status": "cancelled",
+        "invitee_user_ids": [],
+        "agenda": "Full agenda for Mock interview round 1.\n1) Warm-up (10 min)\n2) Concept walkthrough (30 min)\n3) Hands-on (35 min)\n4) Q&A (15 min).",
+        "meeting_mode": "online"
+      },
+      {
+        "_id": "live_classes:4",
+        "course_id": "courses:4",
+        "batch_id": "batches:4",
+        "trainer_id": "trainers:4",
+        "title": "System design intro",
+        "starts_at": "2026-12-18T05:03:56.244347+00:00",
+        "ends_at": "2026-12-18T06:33:56.244347+00:00",
+        "join_url": "https://zoom.example/j/100004",
+        "status": "scheduled",
+        "invitee_user_ids": [],
+        "agenda": "Full agenda for System design intro.\n1) Warm-up (10 min)\n2) Concept walkthrough (30 min)\n3) Hands-on (35 min)\n4) Q&A (15 min).",
+        "meeting_mode": "offline"
+      },
+      {
+        "_id": "live_classes:5",
+        "course_id": "courses:5",
+        "batch_id": "batches:5",
+        "trainer_id": "trainers:5",
+        "title": "SQL drills with mentors",
+        "starts_at": "2026-12-19T05:03:56.244347+00:00",
+        "ends_at": "2026-12-19T06:33:56.244347+00:00",
+        "join_url": "https://zoom.example/j/100005",
+        "status": "scheduled",
+        "invitee_user_ids": [],
+        "agenda": "Full agenda for SQL drills with mentors.\n1) Warm-up (10 min)\n2) Concept walkthrough (30 min)\n3) Hands-on (35 min)\n4) Q&A (15 min).",
+        "meeting_mode": "hybrid"
+      },
+      {
+        "_id": "live_classes:6",
+        "course_id": "courses:6",
+        "batch_id": "batches:6",
+        "trainer_id": "trainers:6",
+        "title": "Portfolio demo night",
+        "starts_at": "2026-12-20T05:03:56.244347+00:00",
+        "ends_at": "2026-12-20T06:33:56.244347+00:00",
+        "join_url": "https://zoom.example/j/100006",
+        "status": "completed",
+        "invitee_user_ids": [],
+        "agenda": "Full agenda for Portfolio demo night.\n1) Warm-up (10 min)\n2) Concept walkthrough (30 min)\n3) Hands-on (35 min)\n4) Q&A (15 min).",
+        "meeting_mode": "online"
+      },
+      {
+        "_id": "live_classes:7",
+        "course_id": "courses:7",
+        "batch_id": "batches:7",
+        "trainer_id": "trainers:7",
+        "title": "Company drive briefing",
+        "starts_at": "2026-12-21T05:03:56.244347+00:00",
+        "ends_at": "2026-12-21T06:33:56.244347+00:00",
+        "join_url": "https://zoom.example/j/100007",
+        "status": "cancelled",
+        "invitee_user_ids": [],
+        "agenda": "Full agenda for Company drive briefing.\n1) Warm-up (10 min)\n2) Concept walkthrough (30 min)\n3) Hands-on (35 min)\n4) Q&A (15 min).",
+        "meeting_mode": "offline"
+      },
+      {
+        "_id": "live_classes:8",
+        "course_id": "courses:8",
+        "batch_id": "batches:8",
+        "trainer_id": "trainers:8",
+        "title": "Soft skills circle",
+        "starts_at": "2026-12-22T05:03:56.244347+00:00",
+        "ends_at": "2026-12-22T06:33:56.244347+00:00",
+        "join_url": "https://zoom.example/j/100008",
+        "status": "scheduled",
+        "invitee_user_ids": [],
+        "agenda": "Full agenda for Soft skills circle.\n1) Warm-up (10 min)\n2) Concept walkthrough (30 min)\n3) Hands-on (35 min)\n4) Q&A (15 min).",
+        "meeting_mode": "hybrid"
+      },
+      {
+        "_id": "live_classes:9",
+        "course_id": "courses:9",
+        "batch_id": "batches:9",
+        "trainer_id": "trainers:9",
+        "title": "Capstone mid-review",
+        "starts_at": "2026-12-23T05:03:56.244347+00:00",
+        "ends_at": "2026-12-23T06:33:56.244347+00:00",
+        "join_url": "https://zoom.example/j/100009",
+        "status": "scheduled",
+        "invitee_user_ids": [],
+        "agenda": "Full agenda for Capstone mid-review.\n1) Warm-up (10 min)\n2) Concept walkthrough (30 min)\n3) Hands-on (35 min)\n4) Q&A (15 min).",
+        "meeting_mode": "online"
+      }
+    ]
+  }
+}

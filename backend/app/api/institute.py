@@ -707,6 +707,21 @@ def put_settings(body: InstituteSettingsIn, ctx=Depends(require_institute_member
     return ok(institute_service.institute_out(db, institute))
 
 
+@router.post("/demo-data", summary="Load one-time dummy campus package personalized with the institute name")
+def load_demo_data(ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
+    user, institute, member = ctx
+    institute_service.require_admin_member(member)
+    institute_service.require_active(institute)
+    from backend.app.services import campus_demo_seed_service
+
+    seed = campus_demo_seed_service.load_demo_data(db, institute)
+    db.commit()
+    db.refresh(institute)
+    out = institute_service.institute_out(db, institute)
+    out["demo_seed"] = seed
+    return ok(out)
+
+
 @router.get("/domains", summary="Campus domains registered for this institute")
 def institute_domains(ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
     _user, institute, _member = ctx

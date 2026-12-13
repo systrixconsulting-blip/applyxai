@@ -5421,6 +5421,7 @@ export function InstituteSettingsPage() {
   const [goLiveSteps, setGoLiveSteps] = useState<{ step: string; ok: boolean; detail?: string; code?: string }[]>([]);
   const [form, setForm] = useState<InstituteSettings>(emptyInstituteSettings);
   const [formReady, setFormReady] = useState(false);
+  const [confirmDemoLoad, setConfirmDemoLoad] = useState(false);
   useEffect(() => {
     if (!data) return;
     const next = settingsOf(data);
@@ -5431,6 +5432,20 @@ export function InstituteSettingsPage() {
     }
     setForm((current) => (settingsDirty(current, next) ? current : next));
   }, [data, formReady]);
+  const demoDataLoaded = Boolean(
+    String((data?.settings as { demo_data_loaded_at?: string } | undefined)?.demo_data_loaded_at || "").trim(),
+  );
+  const loadDemo = useMutation({
+    mutationFn: () => institute.loadDemoData(),
+    onSuccess: (updated) => {
+      setConfirmDemoLoad(false);
+      const saved = settingsOf(updated);
+      setForm(saved);
+      client.setQueryData(["institute", "profile"], updated);
+      toast.success("Dummy data loaded. You can edit or delete it anytime.");
+    },
+    onError: (err) => toast.error(errorMessage(err)),
+  });
   const savedSnapshot = useMemo(() => (data ? settingsOf(data) : null), [data]);
   const dirty = formReady && savedSnapshot ? settingsDirty(form, savedSnapshot) : false;
   const applyFrontendTheme = (themeId: string, accent = "") => {
@@ -5580,6 +5595,21 @@ export function InstituteSettingsPage() {
                 <ButtonLink to="/institute/cms/home" variant="secondary" size="sm">
                   Edit home page
                 </ButtonLink>
+                {demoDataLoaded ? (
+                  <Button type="button" variant="secondary" size="sm" disabled>
+                    Dummy data loaded
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    loading={loadDemo.isPending}
+                    onClick={() => setConfirmDemoLoad(true)}
+                  >
+                    <Sparkles className="h-4 w-4" aria-hidden /> Load dummy data
+                  </Button>
+                )}
                 {primarySite?.url ? (
                   <a
                     href={primarySite.url}
@@ -6369,6 +6399,22 @@ export function InstituteSettingsPage() {
           )}
         </form>
       )}
+
+      <ConfirmDialog
+        open={confirmDemoLoad}
+        onClose={() => setConfirmDemoLoad(false)}
+        title="Load dummy data?"
+        message={(
+          <>
+            This imports the full dummy campus package (home page, courses, trainers, blog, events, and more)
+            personalized for <strong>{data?.name || "this campus"}</strong>. You can edit or delete everything
+            afterward. This can only be done once.
+          </>
+        )}
+        confirmLabel="Load dummy data"
+        loading={loadDemo.isPending}
+        onConfirm={() => loadDemo.mutate()}
+      />
     </>
   );
 }
