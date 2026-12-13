@@ -3071,17 +3071,35 @@ function HomePageSettings({
               <TextInput label="Button text" value={form.site_cta_label} onChange={set("site_cta_label")} maxLength={40} placeholder="Sign in" hint="Leave blank for Sign in." />
               <Select
                 label="Button goes to"
-                value={form.site_cta_url === "/register" || form.site_cta_url === "/login" ? form.site_cta_url : form.site_cta_url ? "custom" : "/login"}
-                onChange={(value) => setForm((current) => ({ ...current, site_cta_url: value === "custom" ? "https://" : value }))}
+                value={
+                  ["/login", "/register", "/contact", "/courses"].includes(form.site_cta_url)
+                    ? form.site_cta_url
+                    : form.site_cta_url
+                      ? "custom"
+                      : "/login"
+                }
+                onChange={(value) => setForm((current) => ({
+                  ...current,
+                  site_cta_url: value === "custom" ? (current.site_cta_url.startsWith("http") ? current.site_cta_url : "https://") : value,
+                }))}
                 options={[
                   { value: "/login", label: "Sign in page" },
                   { value: "/register", label: "Create a student account" },
+                  { value: "/contact", label: "Contact page" },
+                  { value: "/courses", label: "Courses page" },
                   { value: "custom", label: "Another website" },
                 ]}
               />
             </div>
-            {form.site_cta_url !== "" && form.site_cta_url !== "/login" && form.site_cta_url !== "/register" && (
-              <TextInput label="Website address" value={form.site_cta_url} onChange={set("site_cta_url")} maxLength={512} placeholder="https://college.edu.in/admissions" hint="https address only." />
+            {form.site_cta_url !== "" && !["/login", "/register", "/contact", "/courses"].includes(form.site_cta_url) && (
+              <TextInput
+                label="Website address"
+                value={form.site_cta_url}
+                onChange={set("site_cta_url")}
+                maxLength={512}
+                placeholder="https://college.edu.in/admissions"
+                hint="Use a full https:// address, or an in-app path like /contact."
+              />
             )}
             <div className="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200/80">
               <p className="text-sm font-medium text-slate-900">Hero background image</p>
@@ -4724,6 +4742,7 @@ function CmsPagesOverviewTable({
   toggling?: boolean;
   publicBaseUrl?: string;
 }) {
+  const [preview, setPreview] = useState<{ url: string; label: string } | null>(null);
   const enabled = { ...defaultSectionsEnabled(), ...(sectionsEnabled || {}) };
   const pageRows = [
     ...HOME_PAGE_SECTIONS.map((section) => {
@@ -4859,15 +4878,14 @@ function CmsPagesOverviewTable({
                   <td className="px-4 py-3 text-right sm:px-5">
                     <div className="flex flex-wrap items-center justify-end gap-1.5">
                       {publicUrl ? (
-                        <a
-                          href={publicUrl}
-                          target="_blank"
-                          rel="noreferrer"
+                        <button
+                          type="button"
+                          onClick={() => setPreview({ url: publicUrl, label: row.label })}
                           className="inline-flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 ring-1 ring-slate-200 transition hover:bg-slate-50"
                         >
-                          <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+                          <Eye className="h-3.5 w-3.5" aria-hidden />
                           View
-                        </a>
+                        </button>
                       ) : null}
                       <Link
                         to={row.href}
@@ -4889,6 +4907,38 @@ function CmsPagesOverviewTable({
           </tbody>
         </table>
       </div>
+
+      <Modal
+        open={Boolean(preview)}
+        onClose={() => setPreview(null)}
+        title={preview ? `Preview · ${preview.label}` : "Preview"}
+        size="full"
+        bodyClassName="!max-h-none p-0 sm:p-0"
+        footer={
+          preview ? (
+            <>
+              <Button variant="secondary" onClick={() => setPreview(null)}>Close</Button>
+              <a
+                href={preview.url}
+                target="_blank"
+                rel="noreferrer"
+                className={buttonClass("primary")}
+              >
+                <ExternalLink className="h-4 w-4" aria-hidden />
+                Open in new tab
+              </a>
+            </>
+          ) : null
+        }
+      >
+        {preview ? (
+          <iframe
+            title={`Preview ${preview.label}`}
+            src={preview.url}
+            className="h-[min(75vh,44rem)] w-full border-0 bg-white"
+          />
+        ) : null}
+      </Modal>
     </section>
   );
 }
@@ -5964,7 +6014,19 @@ export function InstituteHomePageEditorPage() {
     ));
   };
   const save = useMutation({
-    mutationFn: () => institute.saveSettings({ ...form }),
+    mutationFn: () => {
+      const cleanCta = (url: string) => {
+        const text = (url || "").trim();
+        if (!text || text === "https://" || text === "http://") return "";
+        return text;
+      };
+      return institute.saveSettings({
+        ...form,
+        site_cta_url: cleanCta(form.site_cta_url),
+        site_about_cta_url: cleanCta(form.site_about_cta_url),
+        site_contact_map_url: cleanCta(form.site_contact_map_url),
+      });
+    },
     onSuccess: (updated) => {
       client.setQueryData(["institute", "profile"], updated);
       const saved = settingsOf(updated);

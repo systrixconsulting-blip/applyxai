@@ -212,7 +212,24 @@ SITE_TAGLINE_MAX = 300
 SITE_CTA_LABEL_MAX = 40
 SITE_SEO_TITLE_MAX = 200
 # In-app places the campus button may point at, besides an https address.
-SITE_CTA_PATHS = ("/login", "/register")
+SITE_CTA_PATHS = (
+    "/login",
+    "/register",
+    "/contact",
+    "/courses",
+    "/about",
+    "/gallery",
+    "/blog",
+    "/features",
+    "/how",
+    "/advantages",
+    "/interviews",
+    "/placements",
+    "/testimonials",
+    "/trainers",
+    "/certifications",
+    "/verify",
+)
 SITE_PAGE_TEXT_LIMITS = {
     "site_highlights_title": 80,
     "site_highlight_1_title": 60,
@@ -2047,13 +2064,26 @@ def _normalize_site_image_url(raw: object) -> str:
 
 def _normalize_cta_url(raw: object) -> str:
     text = str(raw or "").strip()
-    if not text:
+    if not text or text in ("http://", "https://"):
         return ""
+    if len(text) > 512 or any(ch.isspace() for ch in text):
+        raise AppError(
+            "CTA_URL_INVALID",
+            "Button link must be an https address or an in-app path like /login, /register, or /contact.",
+            422,
+        )
     if text in SITE_CTA_PATHS:
         return text
+    # Allow other safe same-site paths (/courses/slug, /blog/post, /#join, …).
+    if text.startswith("/") and not text.startswith("//") and ".." not in text:
+        return text
     parsed = urlparse(text)
-    if len(text) > 512 or parsed.scheme != "https" or not parsed.netloc or any(ch.isspace() for ch in text):
-        raise AppError("CTA_URL_INVALID", "Button link must be an https address, /login or /register.", 422)
+    if parsed.scheme != "https" or not parsed.netloc:
+        raise AppError(
+            "CTA_URL_INVALID",
+            "Button link must be an https address or an in-app path like /login, /register, or /contact.",
+            422,
+        )
     return text
 
 

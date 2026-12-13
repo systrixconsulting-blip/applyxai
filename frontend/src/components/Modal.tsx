@@ -2,11 +2,11 @@ import { X } from "lucide-react";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { Button, cx } from "./ui";
 
-export function Modal({ open, onClose, title, children, footer, wide, size }:
-  { open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; wide?: boolean; size?: "md" | "lg" | "xl" }) {
+export function Modal({ open, onClose, title, children, footer, wide, size, bodyClassName }:
+  { open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; wide?: boolean; size?: "md" | "lg" | "xl" | "full"; bodyClassName?: string }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  const width = size === "xl" ? "max-w-3xl" : wide || size === "lg" ? "max-w-2xl" : "max-w-md";
+  const width = size === "full" ? "max-w-5xl" : size === "xl" ? "max-w-3xl" : wide || size === "lg" ? "max-w-2xl" : "max-w-md";
 
   useEffect(() => {
     const dialog = ref.current;
@@ -27,7 +27,7 @@ export function Modal({ open, onClose, title, children, footer, wide, size }:
           <X className="h-5 w-5" />
         </button>
       </div>
-      <div className="max-h-[70vh] overflow-y-auto px-5 py-4 text-sm text-slate-700">{children}</div>
+      <div className={cx("max-h-[70vh] overflow-y-auto px-5 py-4 text-sm text-slate-700", bodyClassName)}>{children}</div>
       {footer && <div className="flex justify-end gap-2 border-t border-slate-100 px-5 py-3">{footer}</div>}
     </dialog>
   );
