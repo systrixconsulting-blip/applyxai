@@ -1,6 +1,6 @@
 import uuid
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Query, Response, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, File, Query, Response, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -243,6 +243,60 @@ def suspend(assignment_id: uuid.UUID, background: BackgroundTasks, ctx=Depends(r
     return ok({"assignment": institute_service.assignment_out(row, db)})
 
 
+@router.post("/students/bulk-suspend")
+def bulk_suspend_students(
+    background: BackgroundTasks,
+    body: dict = Body(...),
+    ctx=Depends(require_institute_member),
+    db: Session = Depends(get_db),
+    mailer: EmailSender = Depends(get_mailer),
+):
+    _user, institute, _member = ctx
+    sender = _sender_for(db, institute, mailer)
+    done = 0
+    for raw in (body.get("ids") or [])[:100]:
+        try:
+            aid = uuid.UUID(str(raw))
+            _row, notify_email = institute_service.suspend_assignment(db, institute, aid)
+            done += 1
+            if notify_email:
+                background.add_task(
+                    sender.send,
+                    institute_student_suspended_email(notify_email, institute.name, db),
+                )
+        except Exception:
+            continue
+    db.commit()
+    return ok({"suspended": done})
+
+
+@router.post("/students/bulk-release")
+def bulk_release_students(
+    background: BackgroundTasks,
+    body: dict = Body(...),
+    ctx=Depends(require_institute_member),
+    db: Session = Depends(get_db),
+    mailer: EmailSender = Depends(get_mailer),
+):
+    _user, institute, _member = ctx
+    sender = _sender_for(db, institute, mailer)
+    done = 0
+    for raw in (body.get("ids") or [])[:100]:
+        try:
+            aid = uuid.UUID(str(raw))
+            _row, notify_email = institute_service.release_assignment(db, institute, aid)
+            done += 1
+            if notify_email:
+                background.add_task(
+                    sender.send,
+                    institute_student_released_email(notify_email, institute.name, db),
+                )
+        except Exception:
+            continue
+    db.commit()
+    return ok({"released": done})
+
+
 @router.get("/invitations")
 def invitations(ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
     _user, institute, _member = ctx
@@ -263,49 +317,93 @@ def seats(ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
 
 @router.get("/plans")
 def plans(db: Session = Depends(get_db)):
+    from backend.app.core.campus_modules import CAMPUS_SAAS_CODES, is_campus_saas_plan
+    from backend.app.core.plans import STUDENT_PACKAGE_CODES
+
     billing_service.seed_plans(db)
     rows = db.scalars(select(Plan).where(Plan.is_active.is_(True), Plan.kind == PlanKind.INSTITUTE)
                       .order_by(Plan.sort_order, Plan.price_cents)).all()
-    if not rows:
-        items = [{"code": code, "name": p["name"], "price_cents": p["price_cents"], "currency": "INR",
-                  "interval": "month", "limits": {"seats": p.get("seats", 0),
-                                                 "applications_per_month": p.get("applications_per_month", 0),
-                                                 "resumes": p.get("resumes", 0)}}
-                 for code, p in PLAN_LIMITS.items() if p.get("kind") == "institute"]
-    else:
-        items = [{"code": p.code, "name": p.name, "price_cents": p.price_cents, "currency": p.currency,
-                  "interval": p.interval, "limits": {**PLAN_LIMITS.get(p.code, {}), **(p.limits or {})}}
-                 for p in rows]
-    return ok({"plans": items})
+    items = []
+    for p in rows:
+        limits = {**PLAN_LIMITS.get(p.code, {}), **(p.limits or {})}
+        items.append({
+            "code": p.code, "name": p.name, "price_cents": p.price_cents, "currency": p.currency,
+            "interval": p.interval, "limits": limits,
+            "campus_saas": is_campus_saas_plan(p.code) or bool(limits.get("campus_saas")),
+            "student_package": p.code in STUDENT_PACKAGE_CODES,
+        })
+    saas = [i for i in items if i["campus_saas"] or i["code"] in CAMPUS_SAAS_CODES]
+    student_packages = [i for i in items if i["student_package"]]
+    return ok({"plans": items, "saas_tiers": saas, "student_packages": student_packages})
 
 
-@router.get("/subscription", summary="Legacy campus subscription (per-student billing UI; endpoint retained)")
+@router.get("/subscription", summary="Campus SaaS subscription + entitlements")
 def subscription(ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
+    from backend.app.services import campus_entitlements_service as campus_entitlements
+
     _user, institute, _member = ctx
+    entitlements = campus_entitlements.entitlements_payload(db, institute)
+    sub = campus_entitlements._entitled_saas_subscription(db, institute.id)
     return ok({
-        "subscription": billing_service.sub_out(institute_service.current_subscription(db, institute.id)),
+        "subscription": billing_service.sub_out(sub),
+        "entitlements": entitlements,
+        "billing_model": "campus_saas",
         "seats": institute_service.seat_counts(db, institute.id),
-        "billing_model": "per_student",
-        "deprecated_ui": True,
-        "message": "Use Students + Billing for per-student advances. Subscription pack UI is retired.",
     })
 
 
-@router.post("/subscription/checkout", summary="Legacy campus subscription checkout (prefer student checkout)")
+@router.post("/subscription/checkout", summary="Upgrade Campus SaaS tier (yearly platform Razorpay)")
 def checkout(body: dict, ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
+    from backend.app.core.campus_modules import is_campus_saas_plan
+
     user, institute, member = ctx
     institute_service.require_active(institute)
     institute_service.require_admin_member(member)
+    plan_code = str(body.get("plan") or "")
+    if not is_campus_saas_plan(plan_code) or plan_code == "campus_free":
+        raise AppError("INVALID_PLAN", "Choose Campus Learning, Growth, or Commerce.", 422)
     provider = get_payment_provider(db)
-    result = billing_service.checkout(db, user, provider, str(body.get("plan") or ""), institute_id=institute.id)
+    result = billing_service.checkout(db, user, provider, plan_code, institute_id=institute.id)
     db.commit()
-    if isinstance(result, dict):
-        result = {
-            **result,
-            "billing_model": "per_student",
-            "deprecated_ui": True,
-            "message": "Prefer /institute/students checkout for per-student advances.",
-        }
+    return ok(result)
+
+
+@router.post("/subscription/downgrade", summary="Schedule Campus SaaS downgrade at period end")
+def schedule_downgrade(body: dict, ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
+    from backend.app.services import campus_entitlements_service as campus_entitlements
+
+    _user, institute, member = ctx
+    institute_service.require_active(institute)
+    institute_service.require_admin_member(member)
+    sub = campus_entitlements.schedule_downgrade(db, institute, str(body.get("plan") or "campus_free"))
+    db.commit()
+    return ok({"subscription": billing_service.sub_out(sub)})
+
+
+@router.delete("/subscription/downgrade", summary="Cancel a scheduled Campus SaaS downgrade")
+def clear_downgrade(ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
+    from backend.app.services import campus_entitlements_service as campus_entitlements
+
+    _user, institute, member = ctx
+    institute_service.require_admin_member(member)
+    sub = campus_entitlements.clear_scheduled_downgrade(db, institute)
+    db.commit()
+    return ok({"subscription": billing_service.sub_out(sub)})
+
+
+@router.post("/subscription/confirm", summary="Confirm Campus SaaS Razorpay checkout")
+def confirm_saas(body: dict, ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
+    user, institute, member = ctx
+    institute_service.require_admin_member(member)
+    provider = get_payment_provider(db)
+    result = billing_service.confirm_checkout(
+        db, user, provider,
+        payment_id=str(body.get("payment_id") or ""),
+        subscription_id=str(body.get("subscription_id") or ""),
+        signature=str(body.get("signature") or ""),
+        institute_id=institute.id,
+    )
+    db.commit()
     return ok(result)
 
 
@@ -349,13 +447,23 @@ def enquiry_market(q: str = "", ctx=Depends(require_institute_member), db: Sessi
 @router.get("/contact-requests")
 def contact_requests(
     status: str | None = Query(None),
+    q: str | None = Query(None, max_length=200),
     params: PageParams = Depends(page_params),
     ctx=Depends(require_institute_member),
     db: Session = Depends(get_db),
 ):
     """Messages submitted on this campus public contact page."""
     _user, institute, _member = ctx
-    return ok(institute_service.list_contact_requests(db, institute, params, status=status))
+    return ok(institute_service.list_contact_requests(db, institute, params, status=status, q=q))
+
+
+@router.post("/contact-requests/bulk-archive")
+def bulk_archive_contact_requests(body: dict = Body(...), ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
+    from backend.app.services import campus_list_service as campus_list
+    _user, institute, _member = ctx
+    result = campus_list.bulk_archive_contact_requests(db, institute, body.get("ids") or [])
+    db.commit()
+    return ok(result)
 
 
 @router.get("/contact-requests/summary")
@@ -594,6 +702,100 @@ def institute_domain_go_live(
     except Exception:
         db.commit()
         raise
+    db.commit()
+    return ok(result)
+
+
+@router.get("/applications")
+def institute_applications(
+    q: str | None = Query(None, max_length=200),
+    status: str | None = Query(None, max_length=40),
+    params: PageParams = Depends(page_params),
+    ctx=Depends(require_institute_member),
+    db: Session = Depends(get_db),
+):
+    _user, institute, _member = ctx
+    return ok(institute_service.list_institute_applications(db, institute, params, q=q, status=status))
+
+
+@router.delete("/applications/{application_id}")
+def delete_institute_application(
+    application_id: uuid.UUID, ctx=Depends(require_institute_member), db: Session = Depends(get_db),
+):
+    _user, institute, _member = ctx
+    result = institute_service.delete_institute_application(db, institute, application_id)
+    db.commit()
+    return ok(result)
+
+
+@router.post("/applications/bulk-delete")
+def bulk_delete_institute_applications(
+    body: dict = Body(...), ctx=Depends(require_institute_member), db: Session = Depends(get_db),
+):
+    _user, institute, _member = ctx
+    result = institute_service.bulk_delete_institute_applications(db, institute, body.get("ids") or [])
+    db.commit()
+    return ok(result)
+
+
+@router.get("/interviews")
+def institute_interviews(
+    q: str | None = Query(None, max_length=200),
+    status: str | None = Query(None, max_length=40),
+    params: PageParams = Depends(page_params),
+    ctx=Depends(require_institute_member),
+    db: Session = Depends(get_db),
+):
+    _user, institute, _member = ctx
+    return ok(institute_service.list_institute_interviews(db, institute, params, q=q, status=status))
+
+
+@router.delete("/interviews/{interview_id}")
+def delete_institute_interview(interview_id: uuid.UUID, ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
+    _user, institute, _member = ctx
+    result = institute_service.delete_institute_interview(db, institute, interview_id)
+    db.commit()
+    return ok(result)
+
+
+@router.post("/interviews/bulk-delete")
+def bulk_delete_institute_interviews(body: dict = Body(...), ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
+    _user, institute, _member = ctx
+    result = institute_service.bulk_delete_institute_interviews(db, institute, body.get("ids") or [])
+    db.commit()
+    return ok(result)
+
+
+@router.get("/offers")
+def institute_offers(
+    q: str | None = Query(None, max_length=200),
+    status: str | None = Query(None, max_length=40),
+    params: PageParams = Depends(page_params),
+    ctx=Depends(require_institute_member),
+    db: Session = Depends(get_db),
+):
+    _user, institute, _member = ctx
+    return ok(institute_service.list_institute_offers(db, institute, params, q=q, status=status))
+
+
+@router.get("/offers/{offer_id}")
+def institute_offer_detail(offer_id: uuid.UUID, ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
+    _user, institute, _member = ctx
+    return ok(institute_service.get_institute_offer(db, institute, offer_id))
+
+
+@router.delete("/offers/{offer_id}")
+def delete_institute_offer(offer_id: uuid.UUID, ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
+    _user, institute, _member = ctx
+    result = institute_service.delete_institute_offer(db, institute, offer_id)
+    db.commit()
+    return ok(result)
+
+
+@router.post("/offers/bulk-delete")
+def bulk_delete_institute_offers(body: dict = Body(...), ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
+    _user, institute, _member = ctx
+    result = institute_service.bulk_delete_institute_offers(db, institute, body.get("ids") or [])
     db.commit()
     return ok(result)
 

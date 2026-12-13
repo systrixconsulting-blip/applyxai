@@ -158,9 +158,11 @@ class PlanCreateIn(BaseModel):
     applications_per_month: int = Field(ge=0, le=1_000_000)
     mock_interviews_per_month: int = Field(ge=0, le=1_000_000)
     resumes_per_month: int | None = Field(default=None, ge=0, le=1_000_000)
-    seats: int | None = Field(default=None, ge=1, le=10_000)
+    seats: int | None = Field(default=None, ge=0, le=10_000)
     is_active: bool = True
     sort_order: int = Field(default=100, ge=0, le=1000)
+    white_label: bool | None = None
+    white_label_setup_cents: int | None = Field(default=None, ge=0, le=100_000_000)
 
     @field_validator("code")
     @classmethod
@@ -174,6 +176,18 @@ class PlanUpdateIn(BaseModel):
     applications_per_month: int = Field(ge=0, le=1_000_000)
     mock_interviews_per_month: int = Field(ge=0, le=1_000_000)
     resumes_per_month: int | None = Field(default=None, ge=0, le=1_000_000)
-    seats: int | None = Field(default=None, ge=1, le=10_000)
+    seats: int | None = Field(default=None, ge=0, le=10_000)
     is_active: bool = True
     sort_order: int = Field(default=0, ge=0, le=1000)
+    white_label: bool | None = None
+    white_label_setup_cents: int | None = Field(default=None, ge=0, le=100_000_000)
+    # Campus OS SaaS caps (optional; only applied when the plan is already campus_saas)
+    locations_max: int | None = Field(default=None, ge=0, le=100_000)
+    staff_seats_max: int | None = Field(default=None, ge=0, le=100_000)
+    courses_max: int | None = Field(default=None, ge=0, le=100_000)
+    tests_max: int | None = Field(default=None, ge=0, le=100_000)
+    certs_per_year_max: int | None = Field(default=None, ge=0, le=10_000_000)
+    blog_posts_max: int | None = Field(default=None, ge=0, le=100_000)
+    social_accounts_max: int | None = Field(default=None, ge=0, le=100_000)
+    ai_gens_per_month_max: int | None = Field(default=None, ge=0, le=10_000_000)
+    storage_mb_max: int | None = Field(default=None, ge=0, le=100_000_000)

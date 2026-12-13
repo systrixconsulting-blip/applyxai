@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Building2, Headset, MessageCircle, Send, Users } from "lucide-react";
+import { Building2, Headset, MessageCircle, Search, Send, Users } from "lucide-react";
 import { Alert, Button, Card, EmptyState, PageHeader, Spinner, cx } from "../../components/ui";
 import { formatDateTime, formatRelative } from "../../lib/format";
 import { errorMessage } from "../../services/api";
@@ -117,6 +117,7 @@ function OpsPanel({ channel }: { channel: "admin" | "agent" }) {
 
 function StudentPanel({ studentId, onSelect }: { studentId: string | null; onSelect: (id: string) => void }) {
   const client = useQueryClient();
+  const [inboxFilter, setInboxFilter] = useState("");
   const [draft, setDraft] = useState("");
   const [asSecret, setAsSecret] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
@@ -146,9 +147,25 @@ function StudentPanel({ studentId, onSelect }: { studentId: string | null; onSel
     if (node) node.scrollTop = node.scrollHeight;
   }, [messages.length]);
 
+  const filteredInbox = useMemo(() => {
+    const rows = inbox.data ?? [];
+    const needle = inboxFilter.trim().toLowerCase();
+    if (!needle) return rows;
+    return rows.filter((row) => {
+      const hay = [
+        row.candidate.name || "",
+        row.candidate.email || "",
+        row.last_message?.body || "",
+      ]
+        .join(" ")
+        .toLowerCase();
+      return hay.includes(needle);
+    });
+  }, [inbox.data, inboxFilter]);
+
   const selected = useMemo(
-    () => (inbox.data ?? []).find((row) => row.candidate.id === studentId) ?? null,
-    [inbox.data, studentId],
+    () => filteredInbox.find((row) => row.candidate.id === studentId) ?? null,
+    [filteredInbox, studentId],
   );
 
   function onSubmit(event: FormEvent) {
@@ -159,10 +176,20 @@ function StudentPanel({ studentId, onSelect }: { studentId: string | null; onSel
   return (
     <div className="grid gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
       <Card title="Student inbox">
+        <label className="relative mb-3 block">
+          <span className="sr-only">Search inbox</span>
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden />
+          <input
+            value={inboxFilter}
+            onChange={(e) => setInboxFilter(e.target.value)}
+            placeholder="Search students or messages…"
+            className="w-full rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm"
+          />
+        </label>
         {inbox.isPending ? <Spinner /> : inbox.error ? <Alert kind="error">{errorMessage(inbox.error)}</Alert> : (
-          (inbox.data?.length ?? 0) > 0 ? (
+          filteredInbox.length > 0 ? (
             <ul className="divide-y divide-slate-100">
-              {inbox.data!.map((row) => (
+              {filteredInbox.map((row) => (
                 <li key={row.candidate.id}>
                   <button
                     type="button"
@@ -185,9 +212,11 @@ function StudentPanel({ studentId, onSelect }: { studentId: string | null; onSel
                 </li>
               ))}
             </ul>
+          ) : (inbox.data?.length ?? 0) > 0 ? (
+            <p className="text-sm text-slate-500">No inbox rows match your search.</p>
           ) : (
-            <EmptyState title="No student chats yet">
-              <p>When a student messages you, or you open chat on their profile, it appears here.</p>
+            <EmptyState title="No students on roster">
+              <p>Add students, then message them here. Conversations also appear when a student writes first.</p>
               <Link to="/institute/students" className="mt-2 inline-block text-sm font-medium text-brand-700">
                 Open students
               </Link>
@@ -197,14 +226,19 @@ function StudentPanel({ studentId, onSelect }: { studentId: string | null; onSel
       </Card>
       <Card title={selected ? (selected.candidate.name || selected.candidate.email) : "Conversation"}>
         {!studentId ? (
-          <p className="text-sm text-slate-500">Choose a student conversation.</p>
+          <p className="text-sm text-slate-500">Choose a student to start or continue a conversation.</p>
         ) : chat.isPending ? <Spinner /> : chat.error ? <Alert kind="error">{errorMessage(chat.error)}</Alert> : (
           <>
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs text-slate-500">{selected?.candidate.email}</p>
-              <Link to={`/institute/students/${studentId}?tab=chat`} className="text-xs font-medium text-brand-700 hover:underline">
-                Open student profile
-              </Link>
+              {selected?.candidate.assignment_id ? (
+                <Link
+                  to={`/institute/students/${selected.candidate.assignment_id}?tab=chat`}
+                  className="text-xs font-medium text-brand-700 hover:underline"
+                >
+                  Open student profile
+                </Link>
+              ) : null}
             </div>
             <div
               ref={scroller}

@@ -44,5 +44,7 @@ class Subscription(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     current_period_start: Mapped[datetime | None] = mapped_column(UTCDateTime())
     current_period_end: Mapped[datetime | None] = mapped_column(UTCDateTime())
     cancel_at_period_end: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Campus SaaS: lower tier code to activate when this subscription ends (data retained).
+    pending_plan_code: Mapped[str] = mapped_column(String(32), default="")
 
     plan: Mapped[Plan] = relationship()

@@ -112,4 +112,16 @@ interface CareerApi {
 
     @GET("live-interviews/{id}")
     suspend fun liveInterview(@Path("id") id: String): ApiEnvelope<LiveInterviewDto>
+
+    @GET("me/campus/certificates")
+    suspend fun campusCertificates(): ApiEnvelope<CampusItemsPage>
+
+    @GET("me/campus/fees")
+    suspend fun campusFees(): ApiEnvelope<CampusItemsPage>
+
+    @GET("me/campus/live-classes")
+    suspend fun campusLiveClasses(): ApiEnvelope<CampusItemsPage>
+
+    @GET("me/campus/assessments")
+    suspend fun campusAssessments(): ApiEnvelope<CampusItemsPage>
 }

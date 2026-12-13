@@ -95,13 +95,19 @@ DEFAULT_SETTINGS = {
     "site_highlight_3_title": "",
     "site_highlight_3_body": "",
     "site_advantages_title": "",
+    "site_advantages_body": "",
     "site_advantage_1_title": "",
     "site_advantage_1_body": "",
+    "site_advantage_1_image": "",
     "site_advantage_2_title": "",
     "site_advantage_2_body": "",
+    "site_advantage_2_image": "",
     "site_advantage_3_title": "",
     "site_advantage_3_body": "",
+    "site_advantage_3_image": "",
     "site_placements_title": "",
+    "site_placements_intro": "",
+    "site_placements": [],
     "site_placement_1_role": "",
     "site_placement_1_company": "",
     "site_placement_1_student": "",
@@ -115,6 +121,8 @@ DEFAULT_SETTINGS = {
     "site_placement_3_student": "",
     "site_placement_3_year": "",
     "site_reviews_title": "",
+    "site_reviews_intro": "",
+    "site_reviews": [],
     "site_review_1_quote": "",
     "site_review_1_name": "",
     "site_review_1_detail": "",
@@ -130,7 +138,64 @@ DEFAULT_SETTINGS = {
     "site_step_3": "",
     "site_contact_title": "",
     "site_contact_note": "",
+    "site_contact_email": "",
+    "site_contact_phone": "",
+    "site_contact_address": "",
+    "site_contact_hours": "",
+    "site_contact_cta_label": "",
+    "site_contact_map_url": "",
     "site_copyright": "",
+    "site_courses_title": "",
+    "site_courses_intro": "",
+    "site_gallery_title": "",
+    "site_gallery_intro": "",
+    "site_gallery_item_ids": [],
+    "site_sections_enabled": {},
+    "site_section_layouts": {},
+    "site_section_home_counts": {},
+    "site_features_title": "",
+    "site_features_eyebrow": "",
+    "site_features_body": "",
+    "site_features": [],
+    "site_how_title": "",
+    "site_how_eyebrow": "",
+    "site_how_body": "",
+    "site_how_steps": [],
+    "site_about_title": "",
+    "site_about_eyebrow": "",
+    "site_about_body": "",
+    "site_about_mission": "",
+    "site_about_vision": "",
+    "site_about_image": "",
+    "site_about_highlights_title": "",
+    "site_about_highlights": [],
+    "site_about_stats": [],
+    "site_about_story_title": "",
+    "site_about_story_body": "",
+    "site_about_story_image": "",
+    "site_about_cta_label": "",
+    "site_about_cta_url": "",
+    "site_about_cta_body": "",
+    "site_topbar_enabled": True,
+    "site_topbar_note": "",
+    "site_topbar_show_phone": True,
+    "site_topbar_show_email": True,
+    "site_topbar_show_hours": True,
+    "site_topbar_show_social": True,
+    "site_social_links": {},
+    "site_menu": {},
+    "site_interview_title": "",
+    "site_interview_eyebrow": "",
+    "site_interview_body": "",
+    "site_interview_image": "",
+    "site_interview_visual_label": "",
+    "site_interview_mock_title": "",
+    "site_interview_mock_body": "",
+    "site_interview_mock_points": [],
+    "site_interview_live_title": "",
+    "site_interview_live_body": "",
+    "site_interview_live_points": [],
+    "site_interview_highlights": [],
     # Campus mailbox for candidate emails. The password is stored separately and never returned.
     "smtp_enabled": False,
     "smtp_host": "",
@@ -157,6 +222,7 @@ SITE_PAGE_TEXT_LIMITS = {
     "site_highlight_3_title": 60,
     "site_highlight_3_body": 180,
     "site_advantages_title": 80,
+    "site_advantages_body": 400,
     "site_advantage_1_title": 60,
     "site_advantage_1_body": 180,
     "site_advantage_2_title": 60,
@@ -164,6 +230,7 @@ SITE_PAGE_TEXT_LIMITS = {
     "site_advantage_3_title": 60,
     "site_advantage_3_body": 180,
     "site_placements_title": 80,
+    "site_placements_intro": 400,
     "site_placement_1_role": 60,
     "site_placement_1_company": 80,
     "site_placement_1_student": 60,
@@ -177,6 +244,7 @@ SITE_PAGE_TEXT_LIMITS = {
     "site_placement_3_student": 60,
     "site_placement_3_year": 20,
     "site_reviews_title": 80,
+    "site_reviews_intro": 400,
     "site_review_1_quote": 180,
     "site_review_1_name": 60,
     "site_review_1_detail": 80,
@@ -191,8 +259,41 @@ SITE_PAGE_TEXT_LIMITS = {
     "site_step_2": 180,
     "site_step_3": 180,
     "site_contact_title": 80,
-    "site_contact_note": 240,
+    "site_contact_note": 400,
+    "site_contact_phone": 40,
+    "site_contact_address": 240,
+    "site_contact_hours": 120,
+    "site_contact_cta_label": 40,
     "site_copyright": 160,
+    "site_courses_title": 80,
+    "site_courses_intro": 400,
+    "site_gallery_title": 80,
+    "site_gallery_intro": 400,
+    "site_features_title": 80,
+    "site_features_eyebrow": 40,
+    "site_features_body": 400,
+    "site_how_title": 80,
+    "site_how_eyebrow": 40,
+    "site_how_body": 400,
+    "site_interview_title": 80,
+    "site_interview_eyebrow": 40,
+    "site_interview_body": 400,
+    "site_interview_visual_label": 60,
+    "site_interview_mock_title": 80,
+    "site_interview_mock_body": 240,
+    "site_interview_live_title": 80,
+    "site_interview_live_body": 240,
+    "site_about_title": 80,
+    "site_about_eyebrow": 40,
+    "site_about_body": 6000,
+    "site_about_mission": 900,
+    "site_about_vision": 900,
+    "site_about_highlights_title": 80,
+    "site_about_story_title": 80,
+    "site_about_story_body": 4000,
+    "site_about_cta_label": 40,
+    "site_about_cta_body": 240,
+    "site_topbar_note": 160,
 }
 
 
@@ -285,6 +386,14 @@ def register(
     )
     db.add(institute)
     db.flush()
+    from backend.app.services import campus_entitlements_service as entitlements
+    staff_count = db.scalar(
+        select(func.count()).select_from(InstituteMember).where(
+            InstituteMember.institute_id == institute.id,
+            InstituteMember.status == "active",
+        )
+    ) or 0
+    entitlements.assert_cap(db, institute, "staff_seats_max", int(staff_count))
     db.add(InstituteMember(institute_id=institute.id, user_id=user.id, role=InstituteMemberRole.ADMIN))
     db.flush()
     if partner_id is not None:
@@ -339,11 +448,50 @@ def create_by_admin(
 
 def public_settings(institute: Institute) -> dict:
     """Settings safe to return. The mailbox password stays encrypted in the row."""
+    from backend.app.core.campus_site_sections import (
+        normalize_gallery_item_ids,
+        normalize_section_home_counts,
+        normalize_section_layouts,
+        normalize_sections_enabled,
+        normalize_interview_points,
+        normalize_site_features,
+        normalize_site_how_steps,
+        normalize_site_interview_highlights,
+        normalize_site_placements,
+        normalize_site_reviews,
+    )
+
     stored = {**DEFAULT_SETTINGS, **(institute.settings or {})}
     encrypted = str(stored.get("smtp_password_encrypted") or "")
     for key in _SECRET_SETTING_KEYS:
         stored.pop(key, None)
     stored["smtp_password_configured"] = bool(encrypted)
+    stored["site_sections_enabled"] = normalize_sections_enabled(stored.get("site_sections_enabled"))
+    stored["site_section_layouts"] = normalize_section_layouts(stored.get("site_section_layouts"))
+    stored["site_section_home_counts"] = normalize_section_home_counts(stored.get("site_section_home_counts"))
+    stored["site_gallery_item_ids"] = normalize_gallery_item_ids(stored.get("site_gallery_item_ids"))
+    stored["site_placements"] = normalize_site_placements(stored.get("site_placements"), legacy_stored=stored)
+    stored["site_reviews"] = normalize_site_reviews(stored.get("site_reviews"), legacy_stored=stored)
+    stored["site_features"] = normalize_site_features(stored.get("site_features"), legacy_stored=stored)
+    stored["site_how_steps"] = normalize_site_how_steps(stored.get("site_how_steps"), legacy_stored=stored)
+    stored["site_interview_mock_points"] = normalize_interview_points(stored.get("site_interview_mock_points"))
+    stored["site_interview_live_points"] = normalize_interview_points(stored.get("site_interview_live_points"))
+    stored["site_interview_highlights"] = normalize_site_interview_highlights(
+        stored.get("site_interview_highlights"), legacy_stored=stored,
+    )
+    apps = stored.get("social_apps")
+    if isinstance(apps, dict):
+        safe_apps = {}
+        for network, cfg in apps.items():
+            if not isinstance(cfg, dict):
+                continue
+            safe_apps[str(network)] = {
+                "client_id": str(cfg.get("client_id") or ""),
+                "redirect_uri": str(cfg.get("redirect_uri") or ""),
+                "client_secret_configured": bool(cfg.get("client_secret_encrypted") or cfg.get("client_secret_configured")),
+            }
+        stored["social_apps"] = safe_apps
+    stored.pop("social_oauth_pending", None)
     return stored
 
 
@@ -448,6 +596,7 @@ def admin_detail(db: Session, institute: Institute) -> dict:
         select(PartnerCommission).where(PartnerCommission.institute_id == institute.id)
         .order_by(PartnerCommission.created_at.desc()).limit(20)
     ).all()
+    from backend.app.services import campus_entitlements_service as campus_entitlements
     return {
         "institute": dash["institute"],
         "dashboard": dash,
@@ -461,6 +610,7 @@ def admin_detail(db: Session, institute: Institute) -> dict:
         "seats": {"counts": dash["seats"], "items": list_seats(db, institute)},
         "reports": reports(db, institute),
         "members": _members_out(db, institute),
+        "campus_entitlements": campus_entitlements.entitlements_payload(db, institute),
         "commissions": [{
             "id": str(row.id),
             "institute_id": str(row.institute_id) if row.institute_id else None,
@@ -529,6 +679,124 @@ def placement_stats(db: Session, institute_id: uuid.UUID, *, candidates: int | N
     }
 
 
+def _count_for_institute(db: Session, model, institute_id: uuid.UUID, *extra) -> int:
+    stmt = select(func.count()).select_from(model).where(model.institute_id == institute_id, *extra)
+    return int(db.scalar(stmt) or 0)
+
+
+def campus_package_pulse(db: Session, institute: Institute) -> dict:
+    """Live Campus OS package snapshot: tier, unlocked modules, caps, and present counts."""
+    from backend.app.models import (
+        InstituteAssessment,
+        InstituteBlogPost,
+        InstituteCertificate,
+        InstituteContactRequest,
+        InstituteCourse,
+        InstituteDocument,
+        InstituteEvent,
+        InstituteLiveClass,
+        InstituteLocation,
+        InstituteParentLink,
+        InstituteSocialAccount,
+        InstituteSocialPost,
+        InstituteStudentFee,
+        InstituteTrainer,
+    )
+    from backend.app.services import campus_entitlements_service as campus_entitlements
+
+    ent = campus_entitlements.entitlements_payload(db, institute)
+    modules = ent.get("institute_modules") or {}
+    caps = ent.get("institute_caps") or {}
+    iid = institute.id
+
+    stats: dict[str, int] = {
+        "students_active": _count_for_institute(
+            db, InstituteAssignment, iid, InstituteAssignment.status == AssignmentStatus.ACTIVE,
+        ),
+        "contact_requests": _count_for_institute(db, InstituteContactRequest, iid),
+        "contact_new": _count_for_institute(
+            db, InstituteContactRequest, iid, InstituteContactRequest.status == "new",
+        ),
+    }
+    if modules.get("courses"):
+        stats["courses"] = _count_for_institute(db, InstituteCourse, iid)
+        stats["courses_published"] = _count_for_institute(
+            db, InstituteCourse, iid, InstituteCourse.is_published.is_(True),
+        )
+    if modules.get("trainers"):
+        stats["trainers"] = _count_for_institute(db, InstituteTrainer, iid)
+    if modules.get("live_classes"):
+        stats["live_classes"] = _count_for_institute(db, InstituteLiveClass, iid)
+    if modules.get("assessments"):
+        stats["assessments"] = _count_for_institute(db, InstituteAssessment, iid)
+    if modules.get("certificates"):
+        stats["certificates"] = _count_for_institute(db, InstituteCertificate, iid)
+    if modules.get("blog"):
+        stats["blog_posts"] = _count_for_institute(db, InstituteBlogPost, iid)
+    if modules.get("social"):
+        stats["social_accounts"] = _count_for_institute(db, InstituteSocialAccount, iid)
+        stats["social_posts"] = _count_for_institute(db, InstituteSocialPost, iid)
+        stats["social_drafts"] = _count_for_institute(
+            db, InstituteSocialPost, iid, InstituteSocialPost.status.in_(("draft", "pending_approval")),
+        )
+    if modules.get("enquiry_crm"):
+        stats["enquiries"] = stats["contact_requests"]
+    if modules.get("events"):
+        stats["events"] = _count_for_institute(db, InstituteEvent, iid)
+    if modules.get("locations"):
+        stats["locations"] = _count_for_institute(db, InstituteLocation, iid)
+    if modules.get("fee_plans") or modules.get("payments_byok"):
+        stats["fees_due"] = _count_for_institute(
+            db, InstituteStudentFee, iid, InstituteStudentFee.status.in_(("due", "overdue")),
+        )
+        stats["fees_paid"] = _count_for_institute(
+            db, InstituteStudentFee, iid, InstituteStudentFee.status == "paid",
+        )
+    if modules.get("parent_portal"):
+        stats["parent_links"] = _count_for_institute(db, InstituteParentLink, iid)
+    if modules.get("document_vault"):
+        stats["documents"] = _count_for_institute(db, InstituteDocument, iid)
+
+    usage: list[dict] = []
+    cap_map = [
+        ("courses", "courses_max", "Courses"),
+        ("assessments", "tests_max", "Assessments"),
+        ("certificates", "certs_per_year_max", "Certificates / year"),
+        ("blog_posts", "blog_posts_max", "Blog posts"),
+        ("social_accounts", "social_accounts_max", "Social accounts"),
+        ("social_posts", "social_posts_per_month_max", "Social posts / month"),
+        ("locations", "locations_max", "Locations"),
+    ]
+    for stat_key, cap_key, label in cap_map:
+        if stat_key not in stats:
+            continue
+        limit = int(caps.get(cap_key) or 0)
+        if limit <= 0:
+            continue
+        used = int(stats[stat_key])
+        usage.append({
+            "key": cap_key,
+            "label": label,
+            "used": used,
+            "max": limit,
+            "pct": min(100, round(100 * used / limit)) if limit else 0,
+        })
+
+    unlocked = [key for key, on in modules.items() if on]
+    return {
+        "tier": ent.get("institute_tier") or "free",
+        "tier_rank": ent.get("institute_tier_rank") or 0,
+        "plan_code": ent.get("institute_plan_code") or "campus_free",
+        "modules": modules,
+        "caps": caps,
+        "stats": stats,
+        "usage": usage,
+        "unlocked_count": len(unlocked),
+        "period_end": ent.get("saas_period_end"),
+        "premium": int(ent.get("institute_tier_rank") or 0) >= 1,
+    }
+
+
 def dashboard(db: Session, institute: Institute) -> dict:
     counts = seat_counts(db, institute.id)
     students = db.scalar(select(func.count()).select_from(InstituteAssignment).where(
@@ -544,6 +812,7 @@ def dashboard(db: Session, institute: Institute) -> dict:
         select(InstituteAssignment).where(InstituteAssignment.institute_id == institute.id)
         .order_by(InstituteAssignment.created_at.desc()).limit(8)
     ).all()
+    package = campus_package_pulse(db, institute)
     return {
         "institute": institute_out(db, institute),
         "subscription": billing_service.sub_out(sub),
@@ -554,6 +823,7 @@ def dashboard(db: Session, institute: Institute) -> dict:
         "activity": student_activity(db, institute.id),
         "placement_stats": placement_stats(db, institute.id, candidates=students),
         "recent_assignments": [assignment_out(a, db) for a in recent],
+        "package": package,
     }
 
 
@@ -1242,6 +1512,64 @@ def managed_institute_for_user(db: Session, user_id: uuid.UUID) -> Institute | N
     return db.get(Institute, assignment.institute_id)
 
 
+# Roster statuses that may use campus ↔ candidate chat (billing entitlement not required).
+CHAT_ROSTER_STATUSES = (
+    AssignmentStatus.ACTIVE,
+    AssignmentStatus.SUSPENDED,
+    AssignmentStatus.PENDING_CANDIDATE_ACCEPTANCE,
+    AssignmentStatus.INVITED,
+)
+
+
+def roster_assignment_for_user(db: Session, user_id: uuid.UUID) -> InstituteAssignment | None:
+    """Open campus roster row for messaging, even if the institute subscription lapsed."""
+    return db.scalar(
+        select(InstituteAssignment)
+        .where(
+            InstituteAssignment.student_user_id == user_id,
+            InstituteAssignment.status.in_(CHAT_ROSTER_STATUSES),
+        )
+        .order_by(InstituteAssignment.accepted_at.desc().nullslast(), InstituteAssignment.created_at.desc())
+        .limit(1)
+    )
+
+
+def roster_institute_for_user(db: Session, user_id: uuid.UUID) -> Institute | None:
+    """Institute the candidate can message — roster membership, not paid entitlement."""
+    managed = managed_institute_for_user(db, user_id)
+    if managed is not None:
+        return managed
+    assignment = roster_assignment_for_user(db, user_id)
+    if assignment is None:
+        return None
+    return db.get(Institute, assignment.institute_id)
+
+
+def student_on_institute_roster(db: Session, institute_id: uuid.UUID, candidate_user_id: uuid.UUID) -> bool:
+    return (
+        db.scalar(
+            select(InstituteAssignment.id).where(
+                InstituteAssignment.institute_id == institute_id,
+                InstituteAssignment.student_user_id == candidate_user_id,
+                InstituteAssignment.status.in_(CHAT_ROSTER_STATUSES),
+            ).limit(1)
+        )
+        is not None
+    )
+
+
+def roster_assignment_for_student(
+    db: Session, institute_id: uuid.UUID, candidate_user_id: uuid.UUID,
+) -> InstituteAssignment | None:
+    return db.scalar(
+        select(InstituteAssignment).where(
+            InstituteAssignment.institute_id == institute_id,
+            InstituteAssignment.student_user_id == candidate_user_id,
+            InstituteAssignment.status.in_(CHAT_ROSTER_STATUSES),
+        ).order_by(InstituteAssignment.created_at.desc()).limit(1)
+    )
+
+
 def assignment_out(row: InstituteAssignment, db: Session | None = None) -> dict:
     name = ""
     phone = ""
@@ -1353,9 +1681,21 @@ def assignments_for_institute(db: Session, institute: Institute, assignment_ids:
 
 def get_assignment(db: Session, institute: Institute, assignment_id: uuid.UUID) -> InstituteAssignment:
     row = db.get(InstituteAssignment, assignment_id)
-    if row is None or row.institute_id != institute.id:
+    if row is not None and row.institute_id == institute.id:
+        return row
+    # Legacy support_message links used candidate user id in place of assignment id.
+    by_user = db.scalar(
+        select(InstituteAssignment)
+        .where(
+            InstituteAssignment.institute_id == institute.id,
+            InstituteAssignment.student_user_id == assignment_id,
+        )
+        .order_by(InstituteAssignment.created_at.desc())
+        .limit(1)
+    )
+    if by_user is None:
         raise AppError("NOT_FOUND", "Student not found.", 404)
-    return row
+    return by_user
 
 
 def student_detail(db: Session, institute: Institute, assignment_id: uuid.UUID) -> dict:
@@ -1676,6 +2016,32 @@ def _normalize_banner_url(raw: object, institute_id: uuid.UUID) -> str:
     if (len(text) > 512 or parsed.scheme != "https" or not parsed.netloc or any(ch.isspace() for ch in text)
             or any(ch in text for ch in "\"'()\\<>")):  # the banner is used as a CSS background
         raise AppError("BANNER_URL_INVALID", "Banner image must be an https address.", 422)
+    return text
+
+
+def _normalize_site_image_url(raw: object) -> str:
+    """https, /api/ media, or same-origin public asset path (e.g. /interview-prep.jpg)."""
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    if any(ch.isspace() for ch in text) or len(text) > 512 or any(ch in text for ch in "\"'()\\<>"):
+        raise AppError(
+            "SITE_IMAGE_URL_INVALID",
+            "Image must be an https, /api media, or site path like /photo.jpg.",
+            422,
+        )
+    if text.startswith("/api/"):
+        return text
+    # Public Vite assets under frontend/public — single leading slash, no protocol-relative //.
+    if text.startswith("/") and not text.startswith("//") and ".." not in text:
+        return text
+    parsed = urlparse(text)
+    if parsed.scheme != "https" or not parsed.netloc:
+        raise AppError(
+            "SITE_IMAGE_URL_INVALID",
+            "Image must be an https, /api media, or site path like /photo.jpg.",
+            422,
+        )
     return text
 
 
@@ -2005,6 +2371,100 @@ def save_settings(db: Session, institute: Institute, body: dict, actor: User | N
     for key, limit in SITE_PAGE_TEXT_LIMITS.items():
         if key in body:
             current[key] = _normalize_site_text(body.get(key), limit)
+    if "site_contact_email" in body:
+        current["site_contact_email"] = _normalize_support_email(body.get("site_contact_email"))
+    if "site_contact_map_url" in body:
+        current["site_contact_map_url"] = _normalize_cta_url(body.get("site_contact_map_url"))
+    for n in (1, 2, 3):
+        image_key = f"site_advantage_{n}_image"
+        if image_key in body:
+            current[image_key] = _normalize_site_image_url(body.get(image_key))
+    if "site_sections_enabled" in body:
+        from backend.app.core.campus_site_sections import normalize_sections_enabled
+        current["site_sections_enabled"] = normalize_sections_enabled(body.get("site_sections_enabled"))
+    if "site_section_layouts" in body:
+        from backend.app.core.campus_site_sections import normalize_section_layouts
+        current["site_section_layouts"] = normalize_section_layouts(body.get("site_section_layouts"))
+    if "site_gallery_item_ids" in body:
+        from backend.app.core.campus_site_sections import normalize_gallery_item_ids
+        current["site_gallery_item_ids"] = normalize_gallery_item_ids(body.get("site_gallery_item_ids"))
+    if "site_section_home_counts" in body:
+        from backend.app.core.campus_site_sections import normalize_section_home_counts
+        current["site_section_home_counts"] = normalize_section_home_counts(body.get("site_section_home_counts"))
+    if "site_placements" in body:
+        from backend.app.core.campus_site_sections import normalize_site_placements
+        current["site_placements"] = normalize_site_placements(body.get("site_placements"))
+    if "site_reviews" in body:
+        from backend.app.core.campus_site_sections import normalize_site_reviews
+        current["site_reviews"] = normalize_site_reviews(body.get("site_reviews"))
+    if "site_features" in body:
+        from backend.app.core.campus_site_sections import normalize_site_features
+        current["site_features"] = normalize_site_features(body.get("site_features"))
+    if "site_how_steps" in body:
+        from backend.app.core.campus_site_sections import normalize_site_how_steps
+        current["site_how_steps"] = normalize_site_how_steps(body.get("site_how_steps"))
+    if "site_interview_mock_points" in body:
+        from backend.app.core.campus_site_sections import normalize_interview_points
+        current["site_interview_mock_points"] = normalize_interview_points(body.get("site_interview_mock_points"))
+    if "site_interview_live_points" in body:
+        from backend.app.core.campus_site_sections import normalize_interview_points
+        current["site_interview_live_points"] = normalize_interview_points(body.get("site_interview_live_points"))
+    if "site_interview_highlights" in body:
+        from backend.app.core.campus_site_sections import normalize_site_interview_highlights
+        current["site_interview_highlights"] = normalize_site_interview_highlights(body.get("site_interview_highlights"))
+    if "site_interview_image" in body:
+        current["site_interview_image"] = _normalize_site_image_url(body.get("site_interview_image"))
+    if "site_about_image" in body:
+        current["site_about_image"] = _normalize_site_image_url(body.get("site_about_image"))
+    if "site_about_story_image" in body:
+        current["site_about_story_image"] = _normalize_site_image_url(body.get("site_about_story_image"))
+    if "site_about_cta_url" in body:
+        current["site_about_cta_url"] = _normalize_cta_url(body.get("site_about_cta_url"))
+    if "site_about_highlights" in body:
+        from backend.app.core.campus_site_sections import normalize_about_highlights
+        current["site_about_highlights"] = normalize_about_highlights(body.get("site_about_highlights"))
+    if "site_about_stats" in body:
+        from backend.app.core.campus_site_sections import normalize_about_stats
+        current["site_about_stats"] = normalize_about_stats(body.get("site_about_stats"))
+    if "site_topbar_enabled" in body:
+        current["site_topbar_enabled"] = bool(body.get("site_topbar_enabled"))
+    if "site_topbar_show_phone" in body:
+        current["site_topbar_show_phone"] = bool(body.get("site_topbar_show_phone"))
+    if "site_topbar_show_email" in body:
+        current["site_topbar_show_email"] = bool(body.get("site_topbar_show_email"))
+    if "site_topbar_show_hours" in body:
+        current["site_topbar_show_hours"] = bool(body.get("site_topbar_show_hours"))
+    if "site_topbar_show_social" in body:
+        current["site_topbar_show_social"] = bool(body.get("site_topbar_show_social"))
+    if "site_social_links" in body:
+        from backend.app.core.campus_site_sections import normalize_site_social_links
+        current["site_social_links"] = normalize_site_social_links(body.get("site_social_links"))
+    if "site_menu" in body:
+        from backend.app.core.campus_site_sections import normalize_site_menu
+        current["site_menu"] = normalize_site_menu(body.get("site_menu"))
+    if "social_apps" in body and isinstance(body.get("social_apps"), dict):
+        from backend.app.services.platform_settings_service import encrypt_secret
+        apps_in = dict(body.get("social_apps") or {})
+        apps_out = dict(current.get("social_apps") or {}) if isinstance(current.get("social_apps"), dict) else {}
+        for network, cfg in apps_in.items():
+            if not isinstance(cfg, dict):
+                continue
+            key = str(network).strip().lower()[:40]
+            prev = dict(apps_out.get(key) or {})
+            next_cfg = {
+                "client_id": str(cfg.get("client_id") if cfg.get("client_id") is not None else prev.get("client_id") or "")[:200],
+                "redirect_uri": str(cfg.get("redirect_uri") if cfg.get("redirect_uri") is not None else prev.get("redirect_uri") or "")[:500],
+            }
+            secret = str(cfg.get("client_secret") or "").strip()
+            if secret:
+                next_cfg["client_secret_encrypted"] = encrypt_secret(secret)
+            elif prev.get("client_secret_encrypted"):
+                next_cfg["client_secret_encrypted"] = prev["client_secret_encrypted"]
+            next_cfg["client_secret_configured"] = bool(next_cfg.get("client_secret_encrypted"))
+            apps_out[key] = next_cfg
+        current["social_apps"] = apps_out
+    if "social_sandbox" in body:
+        current["social_sandbox"] = bool(body.get("social_sandbox"))
     if "site_banner_url" in body:
         previous_banner = str(current.get("site_banner_url") or "")
         current["site_banner_url"] = _normalize_banner_url(body.get("site_banner_url"), institute.id)
@@ -2427,6 +2887,8 @@ def enquiry_market_search(db: Session, institute: Institute, query: str) -> dict
 
 
 def grant_plan(db: Session, institute: Institute, plan_code: str, months: int) -> Subscription:
+    from backend.app.core.campus_modules import is_campus_saas_plan
+
     plan = billing_service.get_plan(db, plan_code)
     if getattr(plan, "kind", PlanKind.PERSONAL) != PlanKind.INSTITUTE and PLAN_LIMITS.get(plan.code, {}).get("kind") != "institute":
         raise AppError("NOT_INSTITUTE_PLAN", "Choose a campus seat plan.", 422)
@@ -2435,7 +2897,13 @@ def grant_plan(db: Session, institute: Institute, plan_code: str, months: int) -
         Subscription.institute_id == institute.id,
         Subscription.status.in_(billing_service.ENTITLED),
     )).all():
-        old.status, old.current_period_end = SubscriptionStatus.CANCELLED, now
+        # Only end overlapping SaaS (or all institute) entitlements of the same family.
+        old_plan = old.plan
+        if is_campus_saas_plan(plan.code):
+            if old_plan and is_campus_saas_plan(old_plan.code):
+                old.status, old.current_period_end = SubscriptionStatus.CANCELLED, now
+        else:
+            old.status, old.current_period_end = SubscriptionStatus.CANCELLED, now
     admin_user_id = institute.claimed_by_user_id
     if admin_user_id is None:
         member = db.scalar(select(InstituteMember).where(InstituteMember.institute_id == institute.id)
@@ -2443,6 +2911,11 @@ def grant_plan(db: Session, institute: Institute, plan_code: str, months: int) -
         admin_user_id = member.user_id if member else None
     if admin_user_id is None:
         raise AppError("NO_ADMIN", "This institute has no admin user.", 400)
+    # Campus SaaS is yearly: months=12 → 365 days.
+    if is_campus_saas_plan(plan.code):
+        period = timedelta(days=365) if months >= 12 else timedelta(days=max(1, 30 * months))
+    else:
+        period = timedelta(days=30 * months)
     sub = Subscription(
         user_id=admin_user_id,
         institute_id=institute.id,
@@ -2451,12 +2924,13 @@ def grant_plan(db: Session, institute: Institute, plan_code: str, months: int) -
         status=SubscriptionStatus.ACTIVE,
         provider="admin",
         current_period_start=now,
-        current_period_end=now + timedelta(days=30 * months),
+        current_period_end=now + period,
         cancel_at_period_end=True,
     )
     db.add(sub)
     db.flush()
-    ensure_seats_for_subscription(db, sub)
+    if not is_campus_saas_plan(plan.code):
+        ensure_seats_for_subscription(db, sub)
     return sub
 
 
@@ -2544,6 +3018,55 @@ def campus_login_brand_for_email(db: Session, raw_email: str) -> dict | None:
     return brand
 
 
+def _public_campus_locations(
+    db: Session,
+    institute: Institute,
+    *,
+    contact_address: str = "",
+    contact_phone: str = "",
+) -> list[dict]:
+    """Active campus branches for the public site. Falls back to contact address when none exist."""
+    from backend.app.models.campus_os import InstituteLocation
+
+    rows = db.scalars(
+        select(InstituteLocation)
+        .where(
+            InstituteLocation.institute_id == institute.id,
+            InstituteLocation.status == "active",
+        )
+        .order_by(InstituteLocation.is_primary.desc(), InstituteLocation.name)
+    ).all()
+    items = [
+        {
+            "id": str(row.id),
+            "name": (row.name or "").strip(),
+            "address_line": (row.address_line or "").strip(),
+            "city": (row.city or "").strip(),
+            "state": (row.state or "").strip(),
+            "postal_code": (row.postal_code or "").strip(),
+            "phone": (row.phone or "").strip(),
+            "is_primary": bool(row.is_primary),
+        }
+        for row in rows
+    ]
+    if items:
+        return items
+    if not contact_address and not contact_phone:
+        return []
+    return [
+        {
+            "id": "contact",
+            "name": "Campus office",
+            "address_line": contact_address,
+            "city": "",
+            "state": "",
+            "postal_code": "",
+            "phone": contact_phone,
+            "is_primary": True,
+        }
+    ]
+
+
 def institute_for_public_host(db: Session, raw_host: str) -> tuple[Institute, object]:
     """Resolve the campus institute + hostname resolution for a public host."""
     from backend.app.core.config import settings as app_settings
@@ -2586,6 +3109,63 @@ def public_campus(db: Session, raw_host: str) -> dict:
         banner = ""
     cta_label = str(stored.get("site_cta_label") or "").strip()
     cta_url = str(stored.get("site_cta_url") or "").strip()
+    from backend.app.core.campus_site_sections import (
+        normalize_gallery_item_ids,
+        normalize_interview_points,
+        normalize_section_home_counts,
+        normalize_section_layouts,
+        normalize_sections_enabled,
+        normalize_site_features,
+        normalize_site_how_steps,
+        normalize_site_interview_highlights,
+        normalize_about_highlights,
+        normalize_about_stats,
+        normalize_site_menu,
+        normalize_site_social_links,
+        normalize_site_placements,
+        normalize_site_reviews,
+    )
+    home_counts = normalize_section_home_counts(stored.get("site_section_home_counts"))
+    about_image = str(stored.get("site_about_image") or "").strip()
+    if not (about_image.startswith("/api/") or about_image.startswith("https://") or about_image.startswith("/")):
+        about_image = ""
+    about_story_image = str(stored.get("site_about_story_image") or "").strip()
+    if not (
+        about_story_image.startswith("/api/")
+        or about_story_image.startswith("https://")
+        or about_story_image.startswith("/")
+    ):
+        about_story_image = ""
+    filled_features = normalize_site_features(stored.get("site_features"), legacy_stored=stored)
+    filled_how_steps = normalize_site_how_steps(stored.get("site_how_steps"), legacy_stored=stored)
+    interview_image = str(stored.get("site_interview_image") or "").strip()
+    if not (
+        interview_image.startswith("/api/")
+        or interview_image.startswith("https://")
+        or (interview_image.startswith("/") and not interview_image.startswith("//") and ".." not in interview_image)
+    ):
+        interview_image = ""
+    interview_mock_points = normalize_interview_points(stored.get("site_interview_mock_points"))
+    interview_live_points = normalize_interview_points(stored.get("site_interview_live_points"))
+    interview_highlights = normalize_site_interview_highlights(
+        stored.get("site_interview_highlights"), legacy_stored=stored,
+    )
+    advantages = [
+        {
+            "title": str(stored.get(f"site_advantage_{n}_title") or "").strip(),
+            "body": str(stored.get(f"site_advantage_{n}_body") or "").strip(),
+            "image": str(stored.get(f"site_advantage_{n}_image") or "").strip(),
+        }
+        for n in (1, 2, 3)
+    ]
+    filled_placements = normalize_site_placements(stored.get("site_placements"), legacy_stored=stored)
+    filled_reviews = normalize_site_reviews(stored.get("site_reviews"), legacy_stored=stored)
+    steps = [str(stored.get(f"site_step_{n}") or "").strip() for n in (1, 2, 3)]
+    filled_advantages = [row for row in advantages if row["title"] or row["body"]]
+    filled_steps = [step for step in steps if step]
+    from backend.app.services import campus_entitlements_service as campus_entitlements
+    ent = campus_entitlements.entitlements_payload(db, institute)
+    premium = int(ent.get("institute_tier_rank") or 0) >= 1
     return {
         "seo_title": str(stored.get("site_seo_title") or "").strip(),
         "headline": str(stored.get("site_headline") or "").strip(),
@@ -2593,6 +3173,35 @@ def public_campus(db: Session, raw_host: str) -> dict:
         "banner_url": banner,
         "cta_label": cta_label,
         "cta_url": cta_url if cta_label else "",
+        "premium": premium,
+        "courses_title": str(stored.get("site_courses_title") or stored.get("site_highlights_title") or "").strip(),
+        "courses_intro": str(stored.get("site_courses_intro") or "").strip(),
+        "gallery_title": str(stored.get("site_gallery_title") or "").strip(),
+        "gallery_intro": str(stored.get("site_gallery_intro") or "").strip(),
+        "gallery_item_ids": normalize_gallery_item_ids(stored.get("site_gallery_item_ids")),
+        "sections_enabled": normalize_sections_enabled(stored.get("site_sections_enabled")),
+        "section_layouts": normalize_section_layouts(stored.get("site_section_layouts")),
+        "section_home_counts": home_counts,
+        "features_title": str(stored.get("site_features_title") or "").strip(),
+        "features_eyebrow": str(stored.get("site_features_eyebrow") or "").strip(),
+        "features_body": str(stored.get("site_features_body") or "").strip(),
+        "features": filled_features,
+        "how_title": str(stored.get("site_how_title") or "").strip(),
+        "how_eyebrow": str(stored.get("site_how_eyebrow") or "").strip(),
+        "how_body": str(stored.get("site_how_body") or "").strip(),
+        "how_steps": filled_how_steps,
+        "interview_title": str(stored.get("site_interview_title") or "").strip(),
+        "interview_eyebrow": str(stored.get("site_interview_eyebrow") or "").strip(),
+        "interview_body": str(stored.get("site_interview_body") or "").strip(),
+        "interview_image": interview_image,
+        "interview_visual_label": str(stored.get("site_interview_visual_label") or "").strip(),
+        "interview_mock_title": str(stored.get("site_interview_mock_title") or "").strip(),
+        "interview_mock_body": str(stored.get("site_interview_mock_body") or "").strip(),
+        "interview_mock_points": interview_mock_points,
+        "interview_live_title": str(stored.get("site_interview_live_title") or "").strip(),
+        "interview_live_body": str(stored.get("site_interview_live_body") or "").strip(),
+        "interview_live_points": interview_live_points,
+        "interview_highlights": interview_highlights,
         "highlights_title": str(stored.get("site_highlights_title") or "").strip(),
         "highlights": [
             {"title": str(stored.get(f"site_highlight_{n}_title") or "").strip(),
@@ -2600,35 +3209,55 @@ def public_campus(db: Session, raw_host: str) -> dict:
             for n in (1, 2, 3)
         ],
         "advantages_title": str(stored.get("site_advantages_title") or "").strip(),
-        "advantages": [
-            {"title": str(stored.get(f"site_advantage_{n}_title") or "").strip(),
-             "body": str(stored.get(f"site_advantage_{n}_body") or "").strip()}
-            for n in (1, 2, 3)
-        ],
+        "advantages_body": str(stored.get("site_advantages_body") or "").strip(),
+        "advantages": filled_advantages,
         "placements_title": str(stored.get("site_placements_title") or "").strip(),
-        "placements": [
-            {
-                "role": str(stored.get(f"site_placement_{n}_role") or "").strip(),
-                "company": str(stored.get(f"site_placement_{n}_company") or "").strip(),
-                "student": str(stored.get(f"site_placement_{n}_student") or "").strip(),
-                "year": str(stored.get(f"site_placement_{n}_year") or "").strip(),
-            }
-            for n in (1, 2, 3)
-        ],
+        "placements": filled_placements,
+        "placements_intro": str(stored.get("site_placements_intro") or "").strip(),
         "reviews_title": str(stored.get("site_reviews_title") or "").strip(),
-        "reviews": [
-            {
-                "quote": str(stored.get(f"site_review_{n}_quote") or "").strip(),
-                "name": str(stored.get(f"site_review_{n}_name") or "").strip(),
-                "detail": str(stored.get(f"site_review_{n}_detail") or "").strip(),
-            }
-            for n in (1, 2, 3)
-        ],
+        "reviews": filled_reviews,
+        "reviews_intro": str(stored.get("site_reviews_intro") or "").strip(),
         "steps_title": str(stored.get("site_steps_title") or "").strip(),
-        "steps": [str(stored.get(f"site_step_{n}") or "").strip() for n in (1, 2, 3)],
+        "steps": filled_steps[: home_counts.get("join", 3)],
         "contact_title": str(stored.get("site_contact_title") or "").strip(),
         "contact_note": str(stored.get("site_contact_note") or "").strip(),
+        "contact_email": str(stored.get("site_contact_email") or "").strip()
+            or str(brand.get("support_email") or login.get("support_email") or "").strip(),
+        "contact_phone": str(stored.get("site_contact_phone") or "").strip() or (institute.phone or "").strip(),
+        "contact_address": str(stored.get("site_contact_address") or "").strip(),
+        "contact_hours": str(stored.get("site_contact_hours") or "").strip(),
+        "contact_cta_label": str(stored.get("site_contact_cta_label") or "").strip(),
+        "contact_map_url": str(stored.get("site_contact_map_url") or "").strip(),
+        "locations": _public_campus_locations(
+            db,
+            institute,
+            contact_address=str(stored.get("site_contact_address") or "").strip(),
+            contact_phone=str(stored.get("site_contact_phone") or "").strip() or (institute.phone or "").strip(),
+        ),
         "copyright": str(stored.get("site_copyright") or "").strip(),
+        "about_title": str(stored.get("site_about_title") or "").strip(),
+        "about_eyebrow": str(stored.get("site_about_eyebrow") or "").strip(),
+        "about_body": str(stored.get("site_about_body") or "").strip(),
+        "about_mission": str(stored.get("site_about_mission") or "").strip(),
+        "about_vision": str(stored.get("site_about_vision") or "").strip(),
+        "about_image": about_image,
+        "about_highlights_title": str(stored.get("site_about_highlights_title") or "").strip(),
+        "about_highlights": normalize_about_highlights(stored.get("site_about_highlights")),
+        "about_stats": normalize_about_stats(stored.get("site_about_stats")),
+        "about_story_title": str(stored.get("site_about_story_title") or "").strip(),
+        "about_story_body": str(stored.get("site_about_story_body") or "").strip(),
+        "about_story_image": about_story_image,
+        "about_cta_label": str(stored.get("site_about_cta_label") or "").strip(),
+        "about_cta_url": str(stored.get("site_about_cta_url") or "").strip(),
+        "about_cta_body": str(stored.get("site_about_cta_body") or "").strip(),
+        "topbar_enabled": bool(stored.get("site_topbar_enabled", True)),
+        "topbar_note": str(stored.get("site_topbar_note") or "").strip(),
+        "topbar_show_phone": bool(stored.get("site_topbar_show_phone", True)),
+        "topbar_show_email": bool(stored.get("site_topbar_show_email", True)),
+        "topbar_show_hours": bool(stored.get("site_topbar_show_hours", True)),
+        "topbar_show_social": bool(stored.get("site_topbar_show_social", True)),
+        "social_links": normalize_site_social_links(stored.get("site_social_links")),
+        "menu": normalize_site_menu(stored.get("site_menu")),
         "name": institute.name,
         "display_name": brand_name if enabled and brand_name else institute.name,
         "institute_type": institute.institute_type,
@@ -2826,7 +3455,10 @@ def list_contact_requests(
     params: PageParams,
     *,
     status: str | None = None,
+    q: str | None = None,
 ) -> dict:
+    from sqlalchemy import or_
+
     stmt = (
         select(InstituteContactRequest)
         .where(InstituteContactRequest.institute_id == institute.id)
@@ -2836,6 +3468,15 @@ def list_contact_requests(
         if status not in _CONTACT_STATUSES:
             raise AppError("VALIDATION", "Unknown status filter.", 422)
         stmt = stmt.where(InstituteContactRequest.status == status)
+    needle = (q or "").strip()
+    if needle:
+        pattern = f"%{needle}%"
+        stmt = stmt.where(or_(
+            InstituteContactRequest.name.ilike(pattern),
+            InstituteContactRequest.email.ilike(pattern),
+            InstituteContactRequest.phone.ilike(pattern),
+            InstituteContactRequest.message.ilike(pattern),
+        ))
     rows, total = paginate(db, stmt, params)
     return page_response([contact_request_out(row) for row in rows], total, params)
 
@@ -2874,3 +3515,323 @@ def contact_request_counts(db: Session, institute: Institute) -> dict:
             counts[status] = int(count)
     counts["total"] = sum(counts.values())
     return counts
+
+
+def _institute_student_user_ids(db: Session, institute: Institute) -> list:
+    rows = db.scalars(
+        select(InstituteAssignment.student_user_id).where(
+            InstituteAssignment.institute_id == institute.id,
+            InstituteAssignment.student_user_id.is_not(None),
+        )
+    ).all()
+    return [uid for uid in rows if uid]
+
+
+def list_institute_applications(
+    db: Session,
+    institute: Institute,
+    params: PageParams,
+    *,
+    q: str | None = None,
+    status: str | None = None,
+) -> dict:
+    from sqlalchemy import or_
+
+    from backend.app.models import Application, Job, User
+
+    user_ids = _institute_student_user_ids(db, institute)
+    if not user_ids:
+        return page_response([], 0, params)
+    assignment_by_user = {
+        row.student_user_id: row.id
+        for row in db.scalars(
+            select(InstituteAssignment).where(
+                InstituteAssignment.institute_id == institute.id,
+                InstituteAssignment.student_user_id.in_(user_ids),
+            )
+        ).all()
+        if row.student_user_id
+    }
+    stmt = (
+        select(Application, Job, User)
+        .join(Job, Job.id == Application.job_id)
+        .join(User, User.id == Application.user_id)
+        .where(Application.user_id.in_(user_ids))
+    )
+    if status:
+        stmt = stmt.where(Application.status == status)
+    needle = (q or "").strip()
+    if needle:
+        pattern = f"%{needle}%"
+        stmt = stmt.where(or_(
+            Job.title.ilike(pattern),
+            Job.company.ilike(pattern),
+            User.email.ilike(pattern),
+            User.first_name.ilike(pattern),
+            User.last_name.ilike(pattern),
+        ))
+    stmt = stmt.order_by(Application.updated_at.desc(), Application.id.desc())
+    total = db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())) or 0
+    rows = db.execute(stmt.limit(params.page_size).offset((params.page - 1) * params.page_size)).all()
+    items = []
+    for application, job, user in rows:
+        st = application.status.value if hasattr(application.status, "value") else str(application.status)
+        student_name = f"{getattr(user, 'first_name', '') or ''} {getattr(user, 'last_name', '') or ''}".strip()
+        assignment_id = assignment_by_user.get(application.user_id)
+        items.append({
+            "id": str(application.id),
+            "status": st,
+            "job_title": job.title if job else "",
+            "company": job.company if job else "",
+            "location": job.location if job else "",
+            "job_url": (job.job_url or job.application_url or "") if job else "",
+            "student_name": student_name,
+            "student_email": getattr(user, "email", "") or "",
+            "student_user_id": str(application.user_id),
+            "assignment_id": str(assignment_id) if assignment_id else None,
+            "failure_reason": getattr(application, "failure_reason", "") or "",
+            "applied_at": application.applied_at.isoformat() if application.applied_at else None,
+            "updated_at": application.updated_at.isoformat() if application.updated_at else None,
+        })
+    return page_response(items, int(total), params)
+
+
+def delete_institute_application(db: Session, institute: Institute, application_id: uuid.UUID) -> dict:
+    from backend.app.models import Application
+
+    user_ids = set(_institute_student_user_ids(db, institute))
+    row = db.get(Application, application_id)
+    if row is None or row.user_id not in user_ids:
+        raise AppError("NOT_FOUND", "Application not found.", 404)
+    db.delete(row)
+    db.flush()
+    return {"deleted": str(application_id)}
+
+
+def bulk_delete_institute_applications(db: Session, institute: Institute, ids: list) -> dict:
+    deleted = 0
+    for raw in ids[:100]:
+        try:
+            delete_institute_application(db, institute, uuid.UUID(str(raw)))
+            deleted += 1
+        except Exception:
+            continue
+    return {"deleted": deleted}
+
+
+def list_institute_interviews(
+    db: Session,
+    institute: Institute,
+    params: PageParams,
+    *,
+    q: str | None = None,
+    status: str | None = None,
+) -> dict:
+    from sqlalchemy import or_
+
+    from backend.app.models import CandidateInterview, User
+
+    user_ids = _institute_student_user_ids(db, institute)
+    if not user_ids:
+        return page_response([], 0, params)
+    assignment_by_user = {
+        row.student_user_id: row.id
+        for row in db.scalars(
+            select(InstituteAssignment).where(
+                InstituteAssignment.institute_id == institute.id,
+                InstituteAssignment.student_user_id.in_(user_ids),
+            )
+        ).all()
+        if row.student_user_id
+    }
+    stmt = (
+        select(CandidateInterview, User)
+        .join(User, User.id == CandidateInterview.user_id)
+        .where(CandidateInterview.user_id.in_(user_ids))
+    )
+    if status:
+        stmt = stmt.where(CandidateInterview.status == status)
+    needle = (q or "").strip()
+    if needle:
+        pattern = f"%{needle}%"
+        stmt = stmt.where(or_(
+            CandidateInterview.job_title.ilike(pattern),
+            CandidateInterview.company.ilike(pattern),
+            User.email.ilike(pattern),
+            User.first_name.ilike(pattern),
+            User.last_name.ilike(pattern),
+        ))
+    stmt = stmt.order_by(CandidateInterview.scheduled_at.desc().nullslast(), CandidateInterview.created_at.desc())
+    total = db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())) or 0
+    rows = db.execute(stmt.limit(params.page_size).offset((params.page - 1) * params.page_size)).all()
+    items = []
+    for row, user in rows:
+        student_name = f"{getattr(user, 'first_name', '') or ''} {getattr(user, 'last_name', '') or ''}".strip()
+        assignment_id = assignment_by_user.get(row.user_id)
+        items.append({
+            "id": str(row.id),
+            "status": row.status,
+            "job_title": row.job_title,
+            "company": row.company,
+            "mode": row.mode,
+            "round_name": row.round_name,
+            "scheduled_at": row.scheduled_at.isoformat() if row.scheduled_at else None,
+            "student_name": student_name,
+            "student_email": getattr(user, "email", "") or "",
+            "student_user_id": str(row.user_id),
+            "assignment_id": str(assignment_id) if assignment_id else None,
+        })
+    return page_response(items, int(total), params)
+
+
+def list_institute_offers(
+    db: Session,
+    institute: Institute,
+    params: PageParams,
+    *,
+    q: str | None = None,
+    status: str | None = None,
+) -> dict:
+    from sqlalchemy import or_
+
+    from backend.app.models import CandidateOffer, User
+
+    user_ids = _institute_student_user_ids(db, institute)
+    if not user_ids:
+        return page_response([], 0, params)
+    assignment_by_user = {
+        row.student_user_id: row.id
+        for row in db.scalars(
+            select(InstituteAssignment).where(
+                InstituteAssignment.institute_id == institute.id,
+                InstituteAssignment.student_user_id.in_(user_ids),
+            )
+        ).all()
+        if row.student_user_id
+    }
+    stmt = (
+        select(CandidateOffer, User)
+        .join(User, User.id == CandidateOffer.user_id)
+        .where(CandidateOffer.user_id.in_(user_ids))
+    )
+    if status:
+        stmt = stmt.where(CandidateOffer.status == status)
+    needle = (q or "").strip()
+    if needle:
+        pattern = f"%{needle}%"
+        stmt = stmt.where(or_(
+            CandidateOffer.job_title.ilike(pattern),
+            CandidateOffer.company.ilike(pattern),
+            User.email.ilike(pattern),
+            User.first_name.ilike(pattern),
+            User.last_name.ilike(pattern),
+        ))
+    stmt = stmt.order_by(CandidateOffer.created_at.desc())
+    total = db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())) or 0
+    rows = db.execute(stmt.limit(params.page_size).offset((params.page - 1) * params.page_size)).all()
+    items = []
+    for row, user in rows:
+        student_name = f"{getattr(user, 'first_name', '') or ''} {getattr(user, 'last_name', '') or ''}".strip()
+        assignment_id = assignment_by_user.get(row.user_id)
+        items.append({
+            "id": str(row.id),
+            "status": row.status,
+            "job_title": row.job_title,
+            "company": row.company,
+            "compensation": row.compensation,
+            "student_name": student_name,
+            "student_email": getattr(user, "email", "") or "",
+            "student_user_id": str(row.user_id),
+            "assignment_id": str(assignment_id) if assignment_id else None,
+            "offered_on": row.offered_on.isoformat() if row.offered_on else None,
+        })
+    return page_response(items, int(total), params)
+
+
+def delete_institute_interview(db: Session, institute: Institute, interview_id: uuid.UUID) -> dict:
+    from backend.app.models import CandidateInterview
+
+    user_ids = set(_institute_student_user_ids(db, institute))
+    row = db.get(CandidateInterview, interview_id)
+    if row is None or row.user_id not in user_ids:
+        raise AppError("NOT_FOUND", "Interview not found.", 404)
+    db.delete(row)
+    db.flush()
+    return {"deleted": str(interview_id)}
+
+
+def get_institute_offer(db: Session, institute: Institute, offer_id: uuid.UUID) -> dict:
+    from backend.app.models import CandidateOffer, User
+
+    user_ids = set(_institute_student_user_ids(db, institute))
+    row = db.get(CandidateOffer, offer_id)
+    if row is None or row.user_id not in user_ids:
+        raise AppError("NOT_FOUND", "Offer not found.", 404)
+    user = db.get(User, row.user_id)
+    student_name = ""
+    student_email = ""
+    student_phone = ""
+    if user is not None:
+        student_name = f"{getattr(user, 'first_name', '') or ''} {getattr(user, 'last_name', '') or ''}".strip()
+        student_email = getattr(user, "email", "") or ""
+        profile = db.scalar(select(UserProfile).where(UserProfile.user_id == user.id))
+        if profile is not None:
+            student_phone = profile.phone or ""
+    assignment = db.scalars(
+        select(InstituteAssignment).where(
+            InstituteAssignment.institute_id == institute.id,
+            InstituteAssignment.student_user_id == row.user_id,
+        ).limit(1)
+    ).first()
+    return {
+        "id": str(row.id),
+        "status": row.status,
+        "job_title": row.job_title or "",
+        "company": row.company or "",
+        "compensation": row.compensation or "",
+        "offered_on": row.offered_on.isoformat() if row.offered_on else None,
+        "joining_on": row.joining_on.isoformat() if row.joining_on else None,
+        "notes": row.notes or "",
+        "application_id": str(row.application_id) if row.application_id else None,
+        "student_name": student_name,
+        "student_email": student_email,
+        "student_phone": student_phone,
+        "student_user_id": str(row.user_id),
+        "assignment_id": str(assignment.id) if assignment else None,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+def delete_institute_offer(db: Session, institute: Institute, offer_id: uuid.UUID) -> dict:
+    from backend.app.models import CandidateOffer
+
+    user_ids = set(_institute_student_user_ids(db, institute))
+    row = db.get(CandidateOffer, offer_id)
+    if row is None or row.user_id not in user_ids:
+        raise AppError("NOT_FOUND", "Offer not found.", 404)
+    db.delete(row)
+    db.flush()
+    return {"deleted": str(offer_id)}
+
+
+def bulk_delete_institute_interviews(db: Session, institute: Institute, ids: list) -> dict:
+    deleted = 0
+    for raw in ids[:100]:
+        try:
+            delete_institute_interview(db, institute, uuid.UUID(str(raw)))
+            deleted += 1
+        except Exception:
+            continue
+    return {"deleted": deleted}
+
+
+def bulk_delete_institute_offers(db: Session, institute: Institute, ids: list) -> dict:
+    deleted = 0
+    for raw in ids[:100]:
+        try:
+            delete_institute_offer(db, institute, uuid.UUID(str(raw)))
+            deleted += 1
+        except Exception:
+            continue
+    return {"deleted": deleted}

@@ -109,10 +109,11 @@ class RazorpayProvider:
 
     def create_plan(self, plan: Plan) -> str:
         from backend.app.services.billing_service import charge_cents
+        period = "yearly" if str(getattr(plan, "interval", "") or "").lower() in ("year", "yearly", "annual") else "monthly"
         data = self._call("POST", "/plans", {
-            "period": "monthly", "interval": 1,
+            "period": period, "interval": 1,
             "item": {"name": f"ApplyXAI {plan.name}", "amount": charge_cents(plan), "currency": plan.currency},
-            "notes": {"applyxai_plan": plan.code},
+            "notes": {"applyxai_plan": plan.code, "applyxai_interval": period},
         })
         return str(data["id"])
 
@@ -222,7 +223,9 @@ class RazorpayProvider:
                 notes = {}
             order_id = str(notes.get("order_id") or "") or None
             purpose = str(notes.get("purpose") or "")
-            known_purpose = purpose in ("live_interview", "campus_student_advance")
+            known_purpose = purpose in (
+                "live_interview", "campus_student_advance", "campus_course_fee",
+            )
             if not known_purpose:
                 order_id = order_id if link.get("id") else None
             return WebhookEvent(

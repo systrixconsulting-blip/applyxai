@@ -57,6 +57,10 @@ class InstituteStatus(str, enum.Enum):
 class InstituteMemberRole(str, enum.Enum):
     ADMIN = "admin"
     STAFF = "staff"
+    TRAINER = "trainer"
+    COUNSELOR = "counselor"
+    EDITOR = "editor"
+    ACCOUNTANT = "accountant"
 
 
 class SeatStatus(str, enum.Enum):

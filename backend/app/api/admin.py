@@ -998,6 +998,44 @@ def institute_login_as(institute_id: uuid.UUID, response: Response, admin: User 
     return ok({"user": user_payload(db, user)})
 
 
+@router.post("/institutes/{institute_id}/grant-saas", summary="Complimentary Campus OS SaaS tier (yearly)")
+def institute_grant_saas(
+    institute_id: uuid.UUID,
+    body: GrantPlanIn,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    from backend.app.core.campus_modules import CAMPUS_SAAS_CODES
+    from backend.app.services import billing_service, institute_service
+
+    if body.plan not in CAMPUS_SAAS_CODES:
+        raise AppError("INVALID_PLAN", "Choose campus_free, campus_learning, campus_growth, or campus_commerce.", 422)
+    institute = institute_service.get_institute(db, institute_id)
+    months = max(1, int(body.months or 12))
+    if body.plan == "campus_free":
+        # End paid SaaS entitlements; Free is the default with no row required.
+        from backend.app.models import Subscription, SubscriptionStatus
+        from sqlalchemy import select
+        now = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
+        for old in db.scalars(select(Subscription).where(
+            Subscription.institute_id == institute.id,
+            Subscription.status.in_(billing_service.ENTITLED),
+        )).all():
+            plan = old.plan
+            if plan and plan.code in CAMPUS_SAAS_CODES:
+                old.status, old.current_period_end = SubscriptionStatus.CANCELLED, now
+        admin_service._audit(db, admin, "institute.saas_grant", None, target_label=institute.name, plan="campus_free", note=(body.note or "")[:500])
+        db.commit()
+        return ok({"subscription": None, "plan": "campus_free"})
+    sub = institute_service.grant_plan(db, institute, body.plan, months=months)
+    admin_service._audit(
+        db, admin, "institute.saas_grant", None,
+        target_label=institute.name, plan=body.plan, months=months, note=(body.note or "")[:500],
+    )
+    db.commit()
+    return ok({"subscription": billing_service.sub_out(sub)})
+
+
 @router.get("/partners")
 def partners(q: str | None = Query(None, max_length=200), status: str | None = None,
              params: PageParams = Depends(page_params), db: Session = Depends(get_db)):

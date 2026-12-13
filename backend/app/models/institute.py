@@ -40,6 +40,9 @@ class InstituteMember(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     role: Mapped[InstituteMemberRole] = mapped_column(
         str_enum(InstituteMemberRole, "institute_member_role"), default=InstituteMemberRole.ADMIN
     )
+    custom_role_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("institute_roles.id", ondelete="SET NULL"), index=True, nullable=True,
+    )
     status: Mapped[str] = mapped_column(String(16), default="active")
 
     institute: Mapped[Institute] = relationship(back_populates="members")

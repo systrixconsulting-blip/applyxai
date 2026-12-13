@@ -115,6 +115,7 @@ class UserOut(BaseModel):
     partner_status: str | None = None
     totp_enabled: bool = False
     institute_managed: bool = False
+    institute_chat_available: bool = False
     institute_name: str | None = None
     frontend_theme: str | None = None
     frontend_accent: str | None = None

@@ -49,6 +49,34 @@ from backend.app.models.institute import (
     Institute, InstituteAssignment, InstituteInvite, InstituteMember, InstituteSeat, InstituteStudentOrder,
 )
 from backend.app.models.institute_contact import InstituteContactRequest
+from backend.app.models.campus_os import (  # noqa: F401 — register metadata
+    InstituteAssessment,
+    InstituteAssessmentAttempt,
+    InstituteAssessmentQuestion,
+    InstituteAttendance,
+    InstituteAuditEvent,
+    InstituteBatch,
+    InstituteBatchEnrollment,
+    InstituteBlogPost,
+    InstituteCertificate,
+    InstituteCertificateTemplate,
+    InstituteCourse,
+    InstituteDocument,
+    InstituteEvent,
+    InstituteFeePlan,
+    InstituteLegalPage,
+    InstituteLiveClass,
+    InstituteLocation,
+    InstituteMediaAsset,
+    InstituteParentLink,
+    InstituteReferralCode,
+    InstituteRole,
+    InstituteSocialAccount,
+    InstituteSocialDelivery,
+    InstituteSocialPost,
+    InstituteStudentFee,
+    InstituteTrainer,
+)
 from backend.app.models.domain import (
     InstituteDomain, InstituteDomainCertificate, InstituteDomainChallenge, InstituteDomainEvent,
 )

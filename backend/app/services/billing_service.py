@@ -53,13 +53,14 @@ def seed_plans(db: Session) -> int:
     for order, (code, plan) in enumerate(PLAN_LIMITS.items()):
         kind = PlanKind.INSTITUTE if plan.get("kind") == "institute" else PlanKind.PERSONAL
         limits = {k: v for k, v in plan.items() if k in PLAN_LIMIT_KEYS}
+        interval = str(plan.get("interval") or "month")
         # free stays available as a legacy entitlement; unlimited is admin-grant only.
         active = True
         row = existing.get(code)
         if row is None:
             db.add(Plan(
                 code=code, name=plan["name"], kind=kind, price_cents=plan["price_cents"], currency="INR",
-                interval="month", limits=limits, sort_order=order, is_active=active,
+                interval=interval, limits=limits, sort_order=order, is_active=active,
             ))
             changed += 1
             continue
@@ -72,6 +73,12 @@ def seed_plans(db: Session) -> int:
             dirty = True
         if int(row.price_cents or 0) != int(plan["price_cents"]):
             row.price_cents = int(plan["price_cents"])
+            dirty = True
+        if (row.interval or "month") != interval:
+            row.interval = interval
+            # Force re-sync to Razorpay when billing period changes.
+            if row.provider_plan_id:
+                row.provider_plan_id = ""
             dirty = True
         if dict(row.limits or {}) != limits:
             row.limits = limits
@@ -134,12 +141,17 @@ def charge_cents(plan: Plan, db: Session | None = None) -> int:
     from backend.app.models.enums import PlanKind
     from backend.app.services import gst_service
 
-    seats = int((plan.limits or {}).get("seats") or PLAN_LIMITS.get(plan.code, {}).get("seats") or 1)
-    kind = getattr(plan, "kind", None)
-    institute = kind == PlanKind.INSTITUTE or getattr(kind, "value", kind) == "institute"
-    if not institute:
-        institute = PLAN_LIMITS.get(plan.code, {}).get("kind") == "institute"
-    base = int(plan.price_cents) * seats if institute and seats > 0 else int(plan.price_cents)
+    merged = {**(PLAN_LIMITS.get(plan.code) or {}), **(plan.limits or {})}
+    # Campus OS SaaS tiers are flat yearly — never multiply by seats.
+    if merged.get("campus_saas") or merged.get("campus_tier"):
+        base = int(plan.price_cents)
+    else:
+        seats = int(merged.get("seats") or 1)
+        kind = getattr(plan, "kind", None)
+        institute = kind == PlanKind.INSTITUTE or getattr(kind, "value", kind) == "institute"
+        if not institute:
+            institute = PLAN_LIMITS.get(plan.code, {}).get("kind") == "institute"
+        base = int(plan.price_cents) * seats if institute and seats > 0 else int(plan.price_cents)
 
     if db is not None:
         return int(gst_service.apply_exclusive_gst(db, base)["total_cents"])
@@ -308,10 +320,24 @@ def apply_remote(db: Session, provider: PaymentProvider, sub: Subscription, remo
             },
         )
     elif sub.status in ENDED and before in ENTITLED + (SubscriptionStatus.PAST_DUE,):
-        notification_service.notify_event(
-            db, sub.user_id, "plan_ended", link="/billing",
-            variables={"plan_name": name, "message": "You're on the Free plan now. You can subscribe again at any time."},
-        )
+        if sub.institute_id:
+            from backend.app.models import Institute
+            from backend.app.services import campus_entitlements_service
+            institute = db.get(Institute, sub.institute_id)
+            if institute is not None:
+                campus_entitlements_service.apply_due_downgrades(db, institute)
+            notification_service.notify_event(
+                db, sub.user_id, "plan_ended", link="/institute/billing",
+                variables={
+                    "plan_name": name,
+                    "message": "Campus paid features are locked; all data is kept. Renew under Billing anytime.",
+                },
+            )
+        else:
+            notification_service.notify_event(
+                db, sub.user_id, "plan_ended", link="/billing",
+                variables={"plan_name": name, "message": "You're on the Free plan now. You can subscribe again at any time."},
+            )
 
 
 def record_payment(db: Session, provider: PaymentProvider, user_id: uuid.UUID, sub: Subscription | None,
@@ -425,13 +451,55 @@ def _own_subscription(db: Session, user_id: uuid.UUID, provider_subscription_id:
 
 
 def confirm_checkout(db: Session, user: User, provider: PaymentProvider, *,
-                     payment_id: str, subscription_id: str, signature: str) -> dict:
-    require_personal_billing(db, user)
+                     payment_id: str, subscription_id: str, signature: str,
+                     institute_id: uuid.UUID | None = None) -> dict:
+    if institute_id is None:
+        require_personal_billing(db, user)
     confirmed = provider.verify_checkout(payment_id, subscription_id, signature)
     sub = _own_subscription(db, user.id, confirmed.subscription_id)
+    if institute_id is not None and sub.institute_id != institute_id:
+        raise AppError("NOT_FOUND", "Subscription not found", 404)
     apply_remote(db, provider, sub, provider.fetch_subscription(confirmed.subscription_id))
     record_payment(db, provider, user.id, sub, provider.fetch_payment(confirmed.payment_id))
     return {"subscription": sub_out(sub)}
+
+
+def process_expired_campus_saas(db: Session) -> int:
+    """Mark overdue campus SaaS subs ended and apply scheduled downgrades (data retained)."""
+    from backend.app.core.campus_modules import is_campus_saas_plan
+    from backend.app.models import Institute, Plan
+    from backend.app.services import campus_entitlements_service
+
+    now = _now()
+    count = 0
+    rows = db.scalars(
+        select(Subscription).where(
+            Subscription.institute_id.is_not(None),
+            Subscription.status.in_(ENTITLED),
+            Subscription.current_period_end.is_not(None),
+            Subscription.current_period_end <= now,
+        ).limit(200)
+    ).all()
+    for sub in rows:
+        plan = sub.plan or db.get(Plan, sub.plan_id)
+        if plan is None or not is_campus_saas_plan(plan.code):
+            continue
+        before = sub.status
+        sub.status = SubscriptionStatus.EXPIRED
+        db.flush()
+        institute = db.get(Institute, sub.institute_id)
+        if institute is not None:
+            campus_entitlements_service.apply_due_downgrades(db, institute)
+        if before in ENTITLED:
+            notification_service.notify_event(
+                db, sub.user_id, "plan_ended", link="/institute/billing",
+                variables={
+                    "plan_name": plan.name,
+                    "message": "Campus paid year ended. Data kept; Free features remain until you renew.",
+                },
+            )
+        count += 1
+    return count
 
 
 def cancel(db: Session, user: User, provider: PaymentProvider) -> dict:

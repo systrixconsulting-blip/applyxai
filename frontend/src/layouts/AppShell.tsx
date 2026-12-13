@@ -1,6 +1,6 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
-  Bot, Briefcase, Building, Building2, CalendarCheck, ClipboardCheck, CreditCard, Database, FileText, Handshake, Inbox, KeyRound, LayoutDashboard, LayoutGrid, Link2, ListChecks, LogOut, MessageCircle, MessageSquare,
+  BookOpen, Bot, Briefcase, Building, Building2, CalendarCheck, ClipboardCheck, CreditCard, Database, FileText, GraduationCap, Handshake, Image as ImageIcon, Inbox, KeyRound, LayoutDashboard, LayoutGrid, LayoutTemplate, Link2, ListChecks, Lock, LogOut, MapPin, MessageCircle, MessageSquare,
   Megaphone, Menu, Package, Play, QrCode, Receipt, Search, Send, ServerCog, Settings, Share2, Shield,
   Trophy, UserRound, Users, Wallet, X,
   type LucideIcon,
@@ -12,7 +12,7 @@ import { Logo } from "../components/Logo";
 import { NotificationBell } from "../components/NotificationBell";
 import { cx, UserAvatar } from "../components/ui";
 import { instituteThemeStyle } from "../lib/instituteThemes";
-import { auth } from "../services/endpoints";
+import { auth, instituteChat } from "../services/endpoints";
 import type { InstituteWhiteLabel } from "../types";
 import { CandidateWorkspaceShell } from "./CandidateWorkspaceShell";
 
@@ -50,7 +50,17 @@ const ADMIN_NAV = [
   { to: "/admin/system", label: "Settings", icon: ServerCog, group: "Platform" },
 ];
 
-const INSTITUTE_NAV = [
+type NavItem = {
+  to: string;
+  label: string;
+  icon: LucideIcon;
+  end?: boolean;
+  group?: string;
+  /** Campus OS module gate. When locked, still shown with upgrade affordance. */
+  module?: string;
+};
+
+const INSTITUTE_NAV: NavItem[] = [
   { to: "/institute", label: "Dashboard", icon: LayoutDashboard, end: true, group: "Overview" },
   { to: "/institute/students", label: "Students", icon: Users, group: "Overview" },
   { to: "/institute/messages", label: "Messages", icon: MessageCircle, group: "Overview" },
@@ -60,8 +70,26 @@ const INSTITUTE_NAV = [
   { to: "/institute/applications", label: "Applications", icon: Send, group: "Pipeline" },
   { to: "/institute/interviews", label: "Interviews", icon: CalendarCheck, group: "Pipeline" },
   { to: "/institute/offers", label: "Offers", icon: Trophy, group: "Pipeline" },
+  { to: "/institute/courses", label: "Courses", icon: BookOpen, group: "Learning", module: "courses" },
+  { to: "/institute/trainers", label: "Trainers", icon: GraduationCap, group: "Learning", module: "trainers" },
+  { to: "/institute/live-classes", label: "Live classes", icon: Play, group: "Learning", module: "live_classes" },
+  { to: "/institute/assessments", label: "Tests", icon: ClipboardCheck, group: "Learning", module: "assessments" },
+  { to: "/institute/attendance", label: "Attendance", icon: CalendarCheck, group: "Learning", module: "attendance" },
+  { to: "/institute/certificates", label: "Certificates", icon: FileText, group: "Learning", module: "certificates" },
+  { to: "/institute/social", label: "Social Studio", icon: Share2, group: "Growth", module: "social" },
+  { to: "/institute/enquiries", label: "Enquiry CRM", icon: Inbox, group: "Growth", module: "enquiry_crm" },
+  { to: "/institute/events", label: "Events", icon: Megaphone, group: "Growth", module: "events" },
+  { to: "/institute/analytics", label: "Analytics", icon: LayoutGrid, group: "Growth", module: "analytics" },
+  { to: "/institute/referrals", label: "Referrals", icon: Link2, group: "Growth", module: "referrals" },
+  { to: "/institute/locations", label: "Locations", icon: MapPin, group: "Commerce", module: "locations" },
+  { to: "/institute/fees", label: "Payments", icon: CreditCard, group: "Commerce", module: "fee_plans" },
+  { to: "/institute/parents-docs", label: "Parents & docs", icon: FileText, group: "Commerce", module: "parent_portal" },
   { to: "/institute/billing", label: "Billing & Usage", icon: Wallet, group: "Account" },
+  { to: "/institute/profile", label: "Profile", icon: UserRound, group: "Account" },
+  { to: "/institute/media", label: "Media & Gallery", icon: ImageIcon, group: "Account" },
+  { to: "/institute/team", label: "Team & roles", icon: Users, group: "Account", module: "rbac" },
   { to: "/institute/settings", label: "Institute Settings", icon: Settings, group: "Account" },
+  { to: "/institute/cms", label: "CMS Settings", icon: LayoutTemplate, group: "Account", module: "white_label_site" },
 ];
 
 const INTERNAL_NAV = [
@@ -89,14 +117,6 @@ const PARTNER_NAV = [
 
 type Variant = "app" | "admin" | "institute" | "partner" | "internal";
 
-type NavItem = {
-  to: string;
-  label: string;
-  icon: LucideIcon;
-  end?: boolean;
-  group?: string;
-};
-
 function navFor(variant: Variant): NavItem[] {
   if (variant === "admin") return ADMIN_NAV;
   if (variant === "internal") return INTERNAL_NAV;
@@ -106,13 +126,17 @@ function navFor(variant: Variant): NavItem[] {
 }
 
 function SidebarNav({ variant, onNavigate }: { variant: Variant; onNavigate?: () => void }) {
+  const session = useSession();
   const adminNav = variant === "admin";
   const instituteNav = variant === "institute";
+  const modules = session.data?.institute_modules;
   const items = navFor(variant);
   let lastGroup = "";
   return (
     <nav className="flex flex-col gap-0.5 px-3 py-4" aria-label="Main">
-      {items.map(({ to, label, icon: Icon, end, group }) => {
+      {items.map(({ to, label, icon: Icon, end, group, module }) => {
+        const locked = Boolean(module && instituteNav && !modules?.[module]);
+        const href = locked ? "/institute/billing" : to;
         const showGroup = Boolean(group && group !== lastGroup);
         const firstGroup = showGroup && !lastGroup;
         if (group) lastGroup = group;
@@ -127,37 +151,29 @@ function SidebarNav({ variant, onNavigate }: { variant: Variant; onNavigate?: ()
                 {group}
               </p>
             ) : null}
-            <NavLink to={to} end={end} onClick={onNavigate}
-                     className={({ isActive }) => cx(
-                       "relative flex items-center gap-3 rounded-lg py-2.5 pl-3 pr-3 text-sm font-medium transition-colors",
-                       instituteNav && "ax-inst-nav-link",
-                       isActive && instituteNav && "is-active",
-                       isActive && adminNav && "bg-slate-100 pl-4 text-slate-900 before:absolute before:inset-y-1.5 before:left-0 before:w-1 before:rounded-full before:bg-slate-900",
-                       isActive && !adminNav && !instituteNav && "bg-brand-50 text-brand-700",
-                       !isActive && !instituteNav && "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
-                     )}>
+            <NavLink
+              to={href}
+              end={end && !locked}
+              onClick={onNavigate}
+              title={locked ? "Included in a higher Campus OS plan — open Billing to upgrade" : undefined}
+              className={({ isActive }) => cx(
+                "relative flex items-center gap-3 rounded-lg py-2.5 pl-3 pr-3 text-sm font-medium transition-colors",
+                instituteNav && "ax-inst-nav-link",
+                isActive && !locked && instituteNav && "is-active",
+                isActive && adminNav && "bg-slate-100 pl-4 text-slate-900 before:absolute before:inset-y-1.5 before:left-0 before:w-1 before:rounded-full before:bg-slate-900",
+                isActive && !adminNav && !instituteNav && "bg-brand-50 text-brand-700",
+                !isActive && !instituteNav && "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
+                locked && "opacity-70",
+              )}
+            >
               <Icon className="h-5 w-5 shrink-0" aria-hidden />
-              {label}
+              <span className="min-w-0 flex-1 truncate">{label}</span>
+              {locked ? <Lock className="h-3.5 w-3.5 shrink-0 opacity-70" aria-label="Upgrade required" /> : null}
             </NavLink>
           </div>
         );
       })}
     </nav>
-  );
-}
-
-function InstituteSidebarFooter({ supportEmail }: { supportEmail?: string }) {
-  return (
-    <div className="ax-inst-footer-card mx-3 mb-4 rounded-xl p-4">
-      <p className="ax-inst-footer-title text-sm">Pay per student</p>
-      <p className="mt-1 text-xs leading-relaxed">
-        You pay the student-type advance online when you add someone. Personal billing stays locked while they are assigned.
-      </p>
-      {supportEmail ? (
-        <p className="mt-2 text-xs">Support: {supportEmail}</p>
-      ) : null}
-      <Link to="/institute/billing" className="ax-inst-footer-btn">View Billing</Link>
-    </div>
   );
 }
 
@@ -266,6 +282,16 @@ function StaffAppShell({ variant }: { variant: Exclude<Variant, "app"> }) {
 
   useEffect(() => setDrawer(false), [location.pathname]);
 
+  const instituteShell = variant === "institute";
+  const onMessages = location.pathname.startsWith("/institute/messages");
+  const unreadQ = useQuery({
+    queryKey: ["institute", "chat", "unread"],
+    queryFn: () => instituteChat.unreadCount(),
+    enabled: instituteShell && !onMessages,
+    refetchInterval: 15_000,
+  });
+  const unread = Number(unreadQ.data || 0);
+
   useEffect(() => {
     let el = document.head.querySelector('meta[name="robots"]') as HTMLMetaElement | null;
     if (!el) {
@@ -278,8 +304,6 @@ function StaffAppShell({ variant }: { variant: Exclude<Variant, "app"> }) {
 
   const name = user ? [user.first_name, user.last_name].filter(Boolean).join(" ") || user.email : "";
   const campusBrand = variant === "institute" ? user?.white_label : null;
-  const supportEmail = campusBrand?.enabled ? campusBrand.support_email.trim() : "";
-  const instituteShell = variant === "institute";
   const campusName = (
     campusBrand?.enabled && campusBrand.brand_name?.trim()
       ? campusBrand.brand_name.trim()
@@ -307,14 +331,14 @@ function StaffAppShell({ variant }: { variant: Exclude<Variant, "app"> }) {
         )}>
           <Brand variant={variant} whiteLabel={campusBrand} campusName={campusName} />
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain [-webkit-overflow-scrolling:touch]">
+        <div
+          className={cx(
+            "min-h-0 flex-1 overflow-y-auto overscroll-y-contain [-webkit-overflow-scrolling:touch]",
+            instituteShell && "ax-inst-nav-scroll",
+          )}
+        >
           <SidebarNav variant={variant} />
         </div>
-        {instituteShell && (
-          <div className="shrink-0 border-t border-white/10">
-            <InstituteSidebarFooter supportEmail={supportEmail} />
-          </div>
-        )}
       </aside>
 
       {drawer && (
@@ -338,14 +362,14 @@ function StaffAppShell({ variant }: { variant: Exclude<Variant, "app"> }) {
                 <X className="h-5 w-5" />
               </button>
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain [-webkit-overflow-scrolling:touch]">
+            <div
+              className={cx(
+                "min-h-0 flex-1 overflow-y-auto overscroll-y-contain [-webkit-overflow-scrolling:touch]",
+                instituteShell && "ax-inst-nav-scroll",
+              )}
+            >
               <SidebarNav variant={variant} onNavigate={() => setDrawer(false)} />
             </div>
-            {instituteShell && (
-              <div className="shrink-0 border-t border-white/10">
-                <InstituteSidebarFooter supportEmail={supportEmail} />
-              </div>
-            )}
           </aside>
         </div>
       )}
@@ -392,6 +416,20 @@ function StaffAppShell({ variant }: { variant: Exclude<Variant, "app"> }) {
           <Outlet />
         </main>
       </div>
+      {instituteShell && !onMessages ? (
+        <Link
+          to="/institute/messages"
+          aria-label={unread ? `Messages, ${unread} unread` : "Messages"}
+          className="fixed bottom-4 right-4 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-brand-600 text-white shadow-lg ring-2 ring-white transition hover:scale-105 hover:bg-brand-700"
+        >
+          <MessageCircle className="h-6 w-6" aria-hidden />
+          {unread > 0 ? (
+            <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white">
+              {unread > 99 ? "99+" : unread}
+            </span>
+          ) : null}
+        </Link>
+      ) : null}
     </div>
   );
 }

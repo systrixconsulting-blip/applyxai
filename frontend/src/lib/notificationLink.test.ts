@@ -22,4 +22,15 @@ describe("notificationLink", () => {
     expect(notificationLink("//evil.example")).toBe("/app/notifications");
     expect(notificationLink("https://evil.example")).toBe("/app/notifications");
   });
+
+  it("rewrites legacy support_message student profile links to Messages", () => {
+    const id = "125d63cd-265c-4235-9c96-4d2addfa7bdb";
+    expect(notificationLink(`/institute/students/${id}`, { type: "support_message" })).toBe(
+      `/institute/messages?channel=students&student=${id}`,
+    );
+    expect(notificationLink(`/institute/students/${id}`)).toBe(`/institute/students/${id}`);
+    expect(
+      notificationLink(`/institute/messages?channel=students&student=${id}`, { type: "support_message" }),
+    ).toBe(`/institute/messages?channel=students&student=${id}`);
+  });
 });

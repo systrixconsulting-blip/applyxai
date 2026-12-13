@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { formatRelative } from "../lib/format";
 import { notificationLink } from "../lib/notificationLink";
 import { formatNotificationType } from "../lib/notificationLabel";
@@ -18,6 +18,7 @@ export function NotificationBell({ basePath = "/app" }: { basePath?: string } = 
   const allPath = `${basePath}/notifications`;
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const navigate = useNavigate();
   const client = useQueryClient();
   const { data: prefs } = useQuery({
     queryKey: ["notifications", "preferences"],
@@ -76,19 +77,41 @@ export function NotificationBell({ basePath = "/app" }: { basePath?: string } = 
           </div>
           <ul className="max-h-96 divide-y divide-slate-100 overflow-y-auto">
             {data?.items.length ? data.items.map((n) => {
-              const href = n.link ? notificationLink(n.link) : allPath;
+              const href = n.link ? notificationLink(n.link, { type: n.type }) : allPath;
               return (
                 <li key={n.id} className={cx("px-4 py-3 text-sm", !n.read_at && "bg-brand-50/50")}>
-                  <Link
-                    to={href}
-                    onClick={() => { if (!n.read_at) readOne.mutate(n.id); setOpen(false); }}
-                    className="block"
-                  >
-                    <p className="text-xs font-medium text-slate-500">{typeLabel(n.type)}</p>
-                    <p className="font-medium text-slate-900">{n.title}</p>
-                    {n.body && <p className="mt-0.5 text-slate-600">{n.body}</p>}
-                    <p className="mt-1 text-xs text-slate-400">{formatRelative(n.created_at)}</p>
-                  </Link>
+                  <div className="flex items-start gap-2">
+                    <button
+                      type="button"
+                      className="min-w-0 flex-1 text-left"
+                      onClick={async () => {
+                        if (!n.read_at) {
+                          try {
+                            await readOne.mutateAsync(n.id);
+                          } catch {
+                            /* still open the link */
+                          }
+                        }
+                        setOpen(false);
+                        navigate(href);
+                      }}
+                    >
+                      <p className="text-xs font-medium text-slate-500">{typeLabel(n.type)}</p>
+                      <p className="font-medium text-slate-900">{n.title}</p>
+                      {n.body && <p className="mt-0.5 text-slate-600">{n.body}</p>}
+                      <p className="mt-1 text-xs text-slate-400">{formatRelative(n.created_at)}</p>
+                    </button>
+                    {!n.read_at && (
+                      <button
+                        type="button"
+                        className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-brand-700 hover:bg-brand-50"
+                        disabled={readOne.isPending}
+                        onClick={() => readOne.mutate(n.id)}
+                      >
+                        Mark read
+                      </button>
+                    )}
+                  </div>
                 </li>
               );
             }) : <li className="px-4 py-8 text-center text-sm text-slate-500">You're all caught up.</li>}

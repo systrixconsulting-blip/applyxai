@@ -21,7 +21,7 @@ from backend.app.api import (
     catalogue,
     connect,
     dashboard, health,
-    institute, institute_chat, internal_outreach, internal_telegram, job_brief, job_logins, jobs, live_interviews, me, mock_interviews, notifications, orders, partner,
+    campus_os, institute, institute_chat, internal_outreach, internal_telegram, job_brief, job_logins, jobs, live_interviews, me, mock_interviews, notifications, orders, partner,
     pipeline,
     plans, profile, staff,
     profile_linkedin, questions, referrals, resumes, settings_automation, site, staff_portals, support,
@@ -151,6 +151,9 @@ def create_app() -> FastAPI:
     app.include_router(internal_telegram.router, prefix="/api")
     app.include_router(institute.router, prefix="/api")
     app.include_router(institute.invites, prefix="/api")
+    app.include_router(campus_os.router, prefix="/api")
+    app.include_router(campus_os.public_router, prefix="/api")
+    app.include_router(campus_os.student_router, prefix="/api")
     app.include_router(partner.router, prefix="/api")
     app.include_router(referrals.router, prefix="/api")
     app.include_router(site.router, prefix="/api")

@@ -37,7 +37,11 @@ data class UserDto(
     @SerialName("first_name") val firstName: String = "",
     @SerialName("last_name") val lastName: String = "",
     @SerialName("institute_managed") val instituteManaged: Boolean = false,
+    @SerialName("institute_chat_available") val instituteChatAvailable: Boolean = false,
     @SerialName("institute_name") val instituteName: String? = null,
+    @SerialName("institute_tier") val instituteTier: String? = null,
+    @SerialName("institute_plan_code") val institutePlanCode: String? = null,
+    @SerialName("institute_modules") val instituteModules: Map<String, Boolean> = emptyMap(),
     @SerialName("away_mode") val awayMode: Boolean = false,
     @SerialName("created_at") val createdAt: String? = null,
     @SerialName("last_login_at") val lastLoginAt: String? = null,
@@ -284,4 +288,24 @@ data class NotificationDto(
 data class DeviceBody(
     @SerialName("fcm_token") val fcmToken: String,
     val platform: String = "android",
+)
+
+@Serializable
+data class CampusItemsPage(
+    val items: List<CampusItemDto> = emptyList(),
+)
+
+@Serializable
+data class CampusItemDto(
+    val id: String? = null,
+    val title: String? = null,
+    val label: String? = null,
+    val status: String? = null,
+    @SerialName("course_title") val courseTitle: String? = null,
+    @SerialName("public_code") val publicCode: String? = null,
+    @SerialName("join_url") val joinUrl: String? = null,
+    @SerialName("amount_cents") val amountCents: Int? = null,
+    val currency: String? = null,
+    @SerialName("student_name") val studentName: String? = null,
+    val instructions: String? = null,
 )

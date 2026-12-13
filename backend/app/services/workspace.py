@@ -89,11 +89,14 @@ def user_payload(db: Session, user: User) -> dict:
     theme_institute = None
     if ws["workspace"] == "app":
         campus = institute_service.managed_institute_for_user(db, user.id)
+        roster_campus = campus or institute_service.roster_institute_for_user(db, user.id)
         base["institute_managed"] = campus is not None
-        base["institute_name"] = campus.name if campus is not None else None
-        theme_institute = campus
+        base["institute_chat_available"] = roster_campus is not None
+        base["institute_name"] = (campus or roster_campus).name if (campus or roster_campus) is not None else None
+        theme_institute = campus or roster_campus
     else:
         base["institute_managed"] = False
+        base["institute_chat_available"] = False
         base["institute_name"] = None
         if ws["workspace"] == "institute" and institute_uuid is not None:
             theme_institute = db.get(Institute, institute_uuid)
@@ -103,4 +106,11 @@ def user_payload(db: Session, user: User) -> dict:
     base["white_label"] = institute_service.white_label_of(
         theme_institute, for_managed_student=managed and ws["workspace"] == "app",
     )
+    # Campus OS tier + module flags (Free when no SaaS sub / expired — data retained).
+    from backend.app.services import campus_entitlements_service as campus_entitlements
+    campus_institute = theme_institute
+    if ws["workspace"] == "institute" and institute_uuid is not None and campus_institute is None:
+        campus_institute = db.get(Institute, institute_uuid)
+    entitlements = campus_entitlements.entitlements_payload(db, campus_institute)
+    base.update(entitlements)
     return base

@@ -1,14 +1,96 @@
 import { lazy, Suspense, useEffect, type ReactNode } from "react";
-import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
+
+function InstituteLegalEditRedirect() {
+  const { pageKey } = useParams();
+  return <Navigate to={`/institute/cms/legal/${encodeURIComponent(pageKey || "")}/edit`} replace />;
+}
 import { Spinner } from "./components/ui";
-import { GuestOnly, RequireAdmin, RequireAuth, RequireInstitute, RequireInternalAgent, RequireOnboarded, RequirePartner } from "./auth/session";
+import {
+  GuestOnly,
+  RequireAdmin,
+  RequireAuth,
+  RequireCampusModule,
+  RequireInstitute,
+  RequireInternalAgent,
+  RequireOnboarded,
+  RequirePartner,
+} from "./auth/session";
 import { AppShell } from "./layouts/AppShell";
 import { DesktopPublicIndex, DesktopPublicLayout } from "./layouts/DesktopPublicLayout";
+import { CampusAboutPage } from "./pages/campus/CampusAbout";
+import { CampusCertificationsPage } from "./pages/campus/CampusCertifications";
 import { CampusContactPage } from "./pages/campus/CampusContact";
+import { CampusLegalPage } from "./pages/campus/CampusLegal";
+import {
+  CampusAdvantagesPage,
+  CampusFeaturesPage,
+  CampusHowPage,
+  CampusInterviewsPage,
+  CampusPlacementsPage,
+  CampusTestimonialsPage,
+} from "./pages/campus/CampusMarketingPages";
+import { CampusCourseRegisterPage } from "./pages/campus/CampusRegister";
 import { PublicChrome, PublicIndex } from "./pages/campus/CampusSite";
+import {
+  CampusStudentCertificatesPage,
+  CampusStudentCoursesPage,
+  CampusStudentFeesPage,
+  CampusStudentLivePage,
+  CampusStudentTestsPage,
+} from "./pages/app/CampusStudent";
+import { CampusVerifyPage } from "./pages/campus/CampusVerify";
+import {
+  CampusBlogPage,
+  CampusBlogPostPage,
+  CampusCourseDetailPage,
+  CampusCoursesPage,
+  CampusGalleryPage,
+  CampusTrainerDetailPage,
+  CampusTrainersPage,
+} from "./pages/campus/CampusPublicCatalogue";
 import { isDesktopApp } from "./lib/desktop";
 import { AdminCompanyPage } from "./pages/admin/Company";
 import { InstituteBillingPage } from "./pages/institute/Billing";
+import {
+  InstituteAnalyticsPage,
+  InstituteAssessmentCreatePage,
+  InstituteAssessmentEditPage,
+  InstituteAssessmentsPage,
+  InstituteAttendancePage,
+  InstituteBlogCreatePage,
+  InstituteBlogEditPage,
+  InstituteBlogPage,
+  InstituteCertificateCreatePage,
+  InstituteCertificatesPage,
+  InstituteCourseCreatePage,
+  InstituteCourseEditPage,
+  InstituteCoursesPage,
+  InstituteDocumentCreatePage,
+  InstituteEnquiriesPage,
+  InstituteEventCreatePage,
+  InstituteEventEditPage,
+  InstituteEventsPage,
+  InstituteFeesPage,
+  InstituteLegalCreatePage,
+  InstituteLegalEditPage,
+  InstituteLegalPage,
+  InstituteLiveClassCreatePage,
+  InstituteLiveClassEditPage,
+  InstituteLiveClassesPage,
+  InstituteLocationCreatePage,
+  InstituteLocationEditPage,
+  InstituteLocationsPage,
+  InstituteParentCreatePage,
+  InstituteParentsDocsPage,
+  InstituteReferralsPage,
+  InstituteSocialCreatePage,
+  InstituteSocialEditPage,
+  InstituteSocialPage,
+  InstituteTrainerCreatePage,
+  InstituteTrainerEditPage,
+  InstituteTrainersPage,
+} from "./pages/institute/CampusOs";
 import { AdminEntitlementsPage } from "./pages/admin/Entitlements";
 import { AdminJobsPage } from "./pages/admin/Jobs";
 import { AdminApplicationsPage, AdminCompaniesPage, AdminPaymentsPage, AdminRunsPage, AdminSubscriptionsPage } from "./pages/admin/Lists";
@@ -38,17 +120,22 @@ import {
 import { AdminCandidatesPage, AdminUserPage, AdminUsersPage } from "./pages/admin/Users";
 import { AdminUserLiveInterviewPage } from "./pages/admin/UserCandidate";
 import {
+  InstituteCmsAiSitePage,
+  InstituteCmsLayout,
   InstituteDashboardPage, InstituteHomePageEditorPage, InstitutePlacementsPage, InstituteProfilePage,
   InstituteReportsPage, InstituteSettingsPage, InstituteStudentsPage,
 } from "./pages/institute/Pages";
 import {
   InstituteApplicationsPage,
   InstituteInterviewsPage,
+  InstituteOfferPage,
   InstituteOffersPage,
 } from "./pages/institute/Pipeline";
 import { InstituteContactRequestsPage } from "./pages/institute/ContactRequests";
+import { InstituteMediaGalleryPage } from "./pages/institute/MediaGallery";
 import { InstituteMessagesPage } from "./pages/institute/Messages";
 import { InstituteStudentPage } from "./pages/institute/Student";
+import { InstituteTeamRolesPage } from "./pages/institute/TeamRoles";
 import {
   PartnerCampaignsPage, PartnerCommissionsPage, PartnerDashboardPage, PartnerInstitutesPage,
   PartnerKycPage, PartnerLinksPage, PartnerMarketingPage, PartnerPayoutsPage, PartnerProfilePage,
@@ -96,7 +183,6 @@ import {
 import {
   CheckEmailPage, ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage, VerifyEmailPage,
 } from "./pages/auth";
-import { PrivacyPage, RefundPage, TermsPage } from "./pages/Legal";
 import { OnboardingPage } from "./pages/Onboarding";
 import {
   InternalCandidatePage, InternalCandidatesPage, InternalDashboardPage, InternalExecutionsPage, InternalMessagesPage, InternalPreparationsPage,
@@ -189,10 +275,29 @@ export function App() {
           <Route path="verify-email" element={<VerifyEmailPage />} />
           <Route path="forgot-password" element={<ForgotPasswordPage />} />
           <Route path="reset-password" element={<ResetPasswordPage />} />
+          <Route path="about" element={<CampusAboutPage />} />
           <Route path="contact" element={<CampusContactPage />} />
-          <Route path="privacy" element={<PrivacyPage />} />
-          <Route path="terms" element={<TermsPage />} />
-          <Route path="refund-policy" element={<RefundPage />} />
+          <Route path="features" element={<CampusFeaturesPage />} />
+          <Route path="how" element={<CampusHowPage />} />
+          <Route path="advantages" element={<CampusAdvantagesPage />} />
+          <Route path="interviews" element={<CampusInterviewsPage />} />
+          <Route path="placements" element={<CampusPlacementsPage />} />
+          <Route path="testimonials" element={<CampusTestimonialsPage />} />
+          <Route path="courses" element={<CampusCoursesPage />} />
+          <Route path="courses/register" element={<CampusCourseRegisterPage />} />
+          <Route path="courses/:slugOrId" element={<CampusCourseDetailPage />} />
+          <Route path="trainers" element={<CampusTrainersPage />} />
+          <Route path="trainers/:id" element={<CampusTrainerDetailPage />} />
+          <Route path="certifications" element={<CampusCertificationsPage />} />
+          <Route path="blog" element={<CampusBlogPage />} />
+          <Route path="blog/:slugOrId" element={<CampusBlogPostPage />} />
+          <Route path="gallery" element={<CampusGalleryPage />} />
+          <Route path="verify" element={<CampusVerifyPage />} />
+          <Route path="verify/:code" element={<CampusVerifyPage />} />
+          <Route path="legal/:pageKey" element={<CampusLegalPage />} />
+          <Route path="privacy" element={<CampusLegalPage />} />
+          <Route path="terms" element={<CampusLegalPage />} />
+          <Route path="refund-policy" element={<CampusLegalPage />} />
           <Route path="pricing" element={<Navigate to="/#pricing" replace />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
@@ -325,6 +430,11 @@ export function App() {
         <Route path="payment-history" element={<PaymentHistoryPage />} />
         <Route path="support" element={<SupportPage />} />
         <Route path="messages" element={<CandidateMessagesPage />} />
+        <Route path="campus-courses" element={<CampusStudentCoursesPage />} />
+        <Route path="campus-certificates" element={<CampusStudentCertificatesPage />} />
+        <Route path="campus-fees" element={<CampusStudentFeesPage />} />
+        <Route path="campus-live" element={<CampusStudentLivePage />} />
+        <Route path="campus-tests" element={<CampusStudentTestsPage />} />
         <Route path="live-interviews" element={<LiveInterviewsPage />} />
         <Route path="live-interviews/:id/report" element={<LiveInterviewReportPage />} />
         <Route path="settings" element={<SettingsPage />} />
@@ -407,9 +517,9 @@ export function App() {
           path="subscription"
           element={
             <MovedRoute
-              to="/institute/students"
-              title="Subscription retired"
-              description="Campus subscription husks were removed; manage students and billing from Students."
+              to="/institute/billing"
+              title="Campus plans moved"
+              description="Upgrade Learning, Growth, or Commerce under Billing."
             />
           }
         />
@@ -418,9 +528,62 @@ export function App() {
         <Route path="applications" element={<InstituteApplicationsPage />} />
         <Route path="interviews" element={<InstituteInterviewsPage />} />
         <Route path="offers" element={<InstituteOffersPage />} />
+        <Route path="offers/:id" element={<InstituteOfferPage />} />
+        <Route path="courses" element={<RequireCampusModule module="courses"><InstituteCoursesPage /></RequireCampusModule>} />
+        <Route path="courses/new" element={<RequireCampusModule module="courses"><InstituteCourseCreatePage /></RequireCampusModule>} />
+        <Route path="courses/:id/edit" element={<RequireCampusModule module="courses"><InstituteCourseEditPage /></RequireCampusModule>} />
+        <Route path="trainers" element={<RequireCampusModule module="trainers"><InstituteTrainersPage /></RequireCampusModule>} />
+        <Route path="trainers/new" element={<RequireCampusModule module="trainers"><InstituteTrainerCreatePage /></RequireCampusModule>} />
+        <Route path="trainers/:id/edit" element={<RequireCampusModule module="trainers"><InstituteTrainerEditPage /></RequireCampusModule>} />
+        <Route path="live-classes" element={<RequireCampusModule module="live_classes"><InstituteLiveClassesPage /></RequireCampusModule>} />
+        <Route path="live-classes/new" element={<RequireCampusModule module="live_classes"><InstituteLiveClassCreatePage /></RequireCampusModule>} />
+        <Route path="live-classes/:id/edit" element={<RequireCampusModule module="live_classes"><InstituteLiveClassEditPage /></RequireCampusModule>} />
+        <Route path="assessments" element={<RequireCampusModule module="assessments"><InstituteAssessmentsPage /></RequireCampusModule>} />
+        <Route path="assessments/new" element={<RequireCampusModule module="assessments"><InstituteAssessmentCreatePage /></RequireCampusModule>} />
+        <Route path="assessments/:id/edit" element={<RequireCampusModule module="assessments"><InstituteAssessmentEditPage /></RequireCampusModule>} />
+        <Route path="attendance" element={<RequireCampusModule module="attendance"><InstituteAttendancePage /></RequireCampusModule>} />
+        <Route path="certificates" element={<RequireCampusModule module="certificates"><InstituteCertificatesPage /></RequireCampusModule>} />
+        <Route path="certificates/new" element={<RequireCampusModule module="certificates"><InstituteCertificateCreatePage /></RequireCampusModule>} />
+        <Route path="blog" element={<Navigate to="/institute/cms/blog" replace />} />
+        <Route path="blog/new" element={<Navigate to="/institute/cms/blog/new" replace />} />
+        <Route path="legal" element={<Navigate to="/institute/cms/legal" replace />} />
+        <Route path="legal/new" element={<Navigate to="/institute/cms/legal/new" replace />} />
+        <Route path="legal/:pageKey/edit" element={<InstituteLegalEditRedirect />} />
+        <Route path="social" element={<RequireCampusModule module="social"><InstituteSocialPage /></RequireCampusModule>} />
+        <Route path="social/new" element={<RequireCampusModule module="social"><InstituteSocialCreatePage /></RequireCampusModule>} />
+        <Route path="social/:id/edit" element={<RequireCampusModule module="social"><InstituteSocialEditPage /></RequireCampusModule>} />
+        <Route path="whatsapp" element={<Navigate to="/institute/settings?section=whatsapp" replace />} />
+        <Route path="enquiries" element={<RequireCampusModule module="enquiry_crm"><InstituteEnquiriesPage /></RequireCampusModule>} />
+        <Route path="analytics" element={<RequireCampusModule module="analytics"><InstituteAnalyticsPage /></RequireCampusModule>} />
+        <Route path="referrals" element={<RequireCampusModule module="referrals"><InstituteReferralsPage /></RequireCampusModule>} />
+        <Route path="ai-site" element={<Navigate to="/institute/cms/ai-site" replace />} />
+        <Route path="events" element={<RequireCampusModule module="events"><InstituteEventsPage /></RequireCampusModule>} />
+        <Route path="events/new" element={<RequireCampusModule module="events"><InstituteEventCreatePage /></RequireCampusModule>} />
+        <Route path="events/:id/edit" element={<RequireCampusModule module="events"><InstituteEventEditPage /></RequireCampusModule>} />
+        <Route path="locations" element={<RequireCampusModule module="locations"><InstituteLocationsPage /></RequireCampusModule>} />
+        <Route path="locations/new" element={<RequireCampusModule module="locations"><InstituteLocationCreatePage /></RequireCampusModule>} />
+        <Route path="locations/:id/edit" element={<RequireCampusModule module="locations"><InstituteLocationEditPage /></RequireCampusModule>} />
+        <Route path="fees" element={<RequireCampusModule module="fee_plans"><InstituteFeesPage /></RequireCampusModule>} />
+        <Route path="fees/new" element={<Navigate to="/institute/courses/new" replace />} />
+        <Route path="parents-docs" element={<RequireCampusModule module="parent_portal"><InstituteParentsDocsPage /></RequireCampusModule>} />
+        <Route path="parents-docs/new-document" element={<RequireCampusModule module="document_vault"><InstituteDocumentCreatePage /></RequireCampusModule>} />
+        <Route path="parents-docs/new-parent" element={<RequireCampusModule module="parent_portal"><InstituteParentCreatePage /></RequireCampusModule>} />
         <Route path="profile" element={<InstituteProfilePage />} />
+        <Route path="media" element={<RequireCampusModule module="white_label_site"><InstituteMediaGalleryPage /></RequireCampusModule>} />
+        <Route path="team" element={<RequireCampusModule module="rbac"><InstituteTeamRolesPage /></RequireCampusModule>} />
         <Route path="settings" element={<InstituteSettingsPage />} />
-        <Route path="home-page" element={<InstituteHomePageEditorPage />} />
+        <Route path="cms" element={<RequireCampusModule module="white_label_site"><InstituteCmsLayout /></RequireCampusModule>}>
+          <Route index element={<Navigate to="home" replace />} />
+          <Route path="home" element={<InstituteHomePageEditorPage />} />
+          <Route path="blog" element={<RequireCampusModule module="blog"><InstituteBlogPage /></RequireCampusModule>} />
+          <Route path="blog/new" element={<RequireCampusModule module="blog"><InstituteBlogCreatePage /></RequireCampusModule>} />
+          <Route path="blog/:id/edit" element={<RequireCampusModule module="blog"><InstituteBlogEditPage /></RequireCampusModule>} />
+          <Route path="legal" element={<RequireCampusModule module="legal_pages"><InstituteLegalPage /></RequireCampusModule>} />
+          <Route path="legal/new" element={<RequireCampusModule module="legal_pages"><InstituteLegalCreatePage /></RequireCampusModule>} />
+          <Route path="legal/:pageKey/edit" element={<RequireCampusModule module="legal_pages"><InstituteLegalEditPage /></RequireCampusModule>} />
+          <Route path="ai-site" element={<RequireCampusModule module="ai_site"><InstituteCmsAiSitePage /></RequireCampusModule>} />
+        </Route>
+        <Route path="home-page" element={<Navigate to="/institute/cms/home" replace />} />
         <Route path="billing" element={<InstituteBillingPage />} />
         <Route path="notifications" element={<NotificationsPage />} />
         <Route path="*" element={<NotFoundPage />} />

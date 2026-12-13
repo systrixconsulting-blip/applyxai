@@ -137,6 +137,17 @@ export function RequireInstitute({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+/** Campus OS module gate — redirect to Billing when the institute plan lacks the module. */
+export function RequireCampusModule({ module, children }: { module: string; children: ReactNode }) {
+  const { data: user, isLoading } = useSession();
+  if (isLoading) return <Spinner />;
+  if (user?.workspace !== "institute") return <Navigate to={user ? homeFor(user) : "/login"} replace />;
+  if (!user?.institute_modules?.[module]) {
+    return <Navigate to="/institute/billing" replace />;
+  }
+  return <>{children}</>;
+}
+
 export function RequirePartner({ children }: { children: ReactNode }) {
   const { data: user, isLoading } = useSession();
   if (isLoading) return <Spinner />;

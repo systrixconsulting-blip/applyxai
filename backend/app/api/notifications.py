@@ -1,3 +1,4 @@
+import re
 import uuid
 
 from fastapi import APIRouter, Depends
@@ -13,9 +14,20 @@ from backend.app.services import notification_service, preferences_service
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
 
+_LEGACY_SUPPORT_STUDENT = re.compile(
+    r"^/institute/students/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/?$",
+    re.I,
+)
+
 
 def _out(note) -> dict:
-    return NotificationOut.model_validate(note).model_dump(mode="json")
+    data = NotificationOut.model_validate(note).model_dump(mode="json")
+    # Early campus chat notifies pointed at /institute/students/{userId} (404). Prefer Messages.
+    if data.get("type") == "support_message" and isinstance(data.get("link"), str):
+        match = _LEGACY_SUPPORT_STUDENT.match(data["link"].split("?", 1)[0])
+        if match:
+            data["link"] = f"/institute/messages?channel=students&student={match.group(1)}"
+    return data
 
 
 @router.get("", summary="Your notifications, newest first")

@@ -11,6 +11,9 @@ const LEGACY_APP_PATHS = [
   "/dashboard",
 ] as const;
 
+/** Early campus chat notifies used /institute/students/{userId}; messages use the user id as `student`. */
+const LEGACY_SUPPORT_STUDENT = /^\/institute\/students\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/i;
+
 function isLegacyAppPath(link: string): boolean {
   const path = link.split("?")[0];
   return LEGACY_APP_PATHS.some((p) => path === p || path.startsWith(`${p}/`));
@@ -18,10 +21,17 @@ function isLegacyAppPath(link: string): boolean {
 
 /**
  * Resolve a notification `link` from the API to a client route.
+ * Pass `type` so legacy support_message student-profile links open Messages instead.
  */
-export function notificationLink(link: string): string {
+export function notificationLink(link: string, opts?: { type?: string }): string {
   if (!link || !link.startsWith("/") || link.startsWith("//")) {
     return "/app/notifications";
+  }
+  if (opts?.type === "support_message") {
+    const legacy = link.split("?")[0].match(LEGACY_SUPPORT_STUDENT);
+    if (legacy) {
+      return `/institute/messages?channel=students&student=${legacy[1]}`;
+    }
   }
   if (link.startsWith("/app")) {
     return link;

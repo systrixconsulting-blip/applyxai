@@ -19,6 +19,8 @@ export interface User {
   totp_enabled?: boolean;
   /** True when an active campus seat supplies the plan; personal billing is locked. */
   institute_managed?: boolean;
+  /** True when the candidate is on a campus roster and can use institute chat. */
+  institute_chat_available?: boolean;
   away_mode?: boolean;
   away_changed_at?: string | null;
   institute_name?: string | null;
@@ -29,6 +31,15 @@ export interface User {
   /** Campus brand shown in place of ApplyXAI when white label is on. */
   white_label?: InstituteWhiteLabel | null;
   referral_code?: string | null;
+  /** Campus OS SaaS tier: free | learning | growth | commerce */
+  institute_tier?: string;
+  institute_tier_rank?: number;
+  institute_plan_code?: string;
+  institute_modules?: Record<string, boolean>;
+  institute_caps?: Record<string, number>;
+  saas_period_end?: string | null;
+  saas_cancel_at_period_end?: boolean;
+  saas_pending_plan_code?: string | null;
 }
 
 /** Training-center identity shown on candidate login (campus host, remembered, or seat email). */
@@ -42,6 +53,50 @@ export interface CampusLoginBrand {
   institute_type?: string;
   hostname?: string;
 }
+
+export type CampusMenuTarget =
+  | "home"
+  | "about"
+  | "courses"
+  | "trainers"
+  | "certifications"
+  | "blog"
+  | "gallery"
+  | "contact"
+  | "verify"
+  | "features"
+  | "how"
+  | "interview"
+  | "advantage"
+  | "placements"
+  | "reviews"
+  | "join"
+  | "custom";
+
+export type CampusMenuChild = {
+  id: string;
+  label: string;
+  target: CampusMenuTarget;
+  href?: string;
+  enabled: boolean;
+};
+
+export type CampusMenuItem =
+  | {
+      id: string;
+      kind: "link";
+      label: string;
+      target: CampusMenuTarget;
+      href?: string;
+      enabled: boolean;
+    }
+  | {
+      id: string;
+      kind: "group";
+      label: string;
+      enabled: boolean;
+      children: CampusMenuChild[];
+    };
 
 /** Public brochure for one campus hostname. No seats, billing, or private settings. */
 export interface CampusPublic {
@@ -66,19 +121,107 @@ export interface CampusPublic {
   banner_url: string;
   cta_label: string;
   cta_url: string;
+  /** True when campus SaaS tier is Learning+ (paid). Join CTA uses /register; free uses /login. */
+  premium?: boolean;
   highlights_title?: string;
   highlights?: { title: string; body: string }[];
   advantages_title?: string;
-  advantages?: { title: string; body: string }[];
+  advantages_body?: string;
+  advantages?: { title: string; body: string; image?: string }[];
   placements_title?: string;
-  placements?: { role: string; company: string; student: string; year: string }[];
+  placements_intro?: string;
+  placements?: {
+    name: string;
+    photo: string;
+    company: string;
+    location: string;
+    package: string;
+    designation: string;
+  }[];
   reviews_title?: string;
-  reviews?: { quote: string; name: string; detail: string }[];
+  reviews_intro?: string;
+  reviews?: { quote: string; name: string; detail: string; photo: string }[];
   steps_title?: string;
   steps?: string[];
   contact_title?: string;
   contact_note?: string;
+  contact_email?: string;
+  contact_phone?: string;
+  contact_address?: string;
+  contact_hours?: string;
+  contact_cta_label?: string;
+  contact_map_url?: string;
+  /** Active campus branches. One item when a single office; multiple when multi-branch. */
+  locations?: {
+    id: string;
+    name: string;
+    address_line: string;
+    city: string;
+    state: string;
+    postal_code: string;
+    phone: string;
+    is_primary?: boolean;
+  }[];
   copyright?: string;
+  courses_title?: string;
+  courses_intro?: string;
+  gallery_title?: string;
+  gallery_intro?: string;
+  gallery_item_ids?: string[];
+  sections_enabled?: Record<string, boolean>;
+  section_layouts?: Record<string, string>;
+  section_home_counts?: Record<string, number>;
+  features_title?: string;
+  features_eyebrow?: string;
+  features_body?: string;
+  features?: { title: string; body: string; icon: string }[];
+  how_title?: string;
+  how_eyebrow?: string;
+  how_body?: string;
+  how_steps?: { title: string; body: string; icon: string; image: string }[];
+  interview_title?: string;
+  interview_eyebrow?: string;
+  interview_body?: string;
+  interview_image?: string;
+  interview_visual_label?: string;
+  interview_mock_title?: string;
+  interview_mock_body?: string;
+  interview_mock_points?: string[];
+  interview_live_title?: string;
+  interview_live_body?: string;
+  interview_live_points?: string[];
+  interview_highlights?: { label: string; text: string }[];
+  about_title?: string;
+  about_eyebrow?: string;
+  about_body?: string;
+  about_mission?: string;
+  about_vision?: string;
+  about_image?: string;
+  about_highlights_title?: string;
+  about_highlights?: { title: string; body: string }[];
+  about_stats?: { value: string; label: string }[];
+  about_story_title?: string;
+  about_story_body?: string;
+  about_story_image?: string;
+  about_cta_label?: string;
+  about_cta_url?: string;
+  about_cta_body?: string;
+  topbar_enabled?: boolean;
+  topbar_note?: string;
+  topbar_show_phone?: boolean;
+  topbar_show_email?: boolean;
+  topbar_show_hours?: boolean;
+  topbar_show_social?: boolean;
+  /** Public profile URLs for top-bar icons (https only). */
+  social_links?: {
+    facebook?: string;
+    instagram?: string;
+    linkedin?: string;
+    youtube?: string;
+    x?: string;
+  };
+  /** Editable public header menu (links + dropdown groups). */
+  menu?: CampusMenuItem[];
   support_email: string;
   phone: string;
   hide_platform_name: boolean;
@@ -469,9 +612,9 @@ export interface Plan {
   interval: string;
   kind?: PlanKind;
   limits: {
-    applications_per_month: number;
-    mock_interviews_per_month: number;
-    resumes: number;
+    applications_per_month?: number;
+    mock_interviews_per_month?: number;
+    resumes?: number;
     resumes_unlimited?: boolean;
     resumes_per_month?: number;
     live_interviews_per_month?: number;
@@ -480,6 +623,10 @@ export interface Plan {
     white_label_setup_cents?: number;
     gst_percent?: number;
     advance_percent?: number;
+    campus_saas?: boolean;
+    campus_tier?: string;
+    modules?: string[];
+    [key: string]: unknown;
   };
 }
 
@@ -1723,6 +1870,17 @@ export interface PlanUpdate {
   advance_percent?: number;
   is_active: boolean;
   sort_order: number;
+  white_label?: boolean;
+  white_label_setup_cents?: number;
+  locations_max?: number;
+  staff_seats_max?: number;
+  courses_max?: number;
+  tests_max?: number;
+  certs_per_year_max?: number;
+  blog_posts_max?: number;
+  social_accounts_max?: number;
+  ai_gens_per_month_max?: number;
+  storage_mb_max?: number;
 }
 
 export interface PlanCreate extends PlanUpdate {
@@ -1803,42 +1961,101 @@ export interface InstituteSettings {
   site_highlight_3_title: string;
   site_highlight_3_body: string;
   site_advantages_title: string;
+  site_advantages_body: string;
   site_advantage_1_title: string;
   site_advantage_1_body: string;
+  site_advantage_1_image: string;
   site_advantage_2_title: string;
   site_advantage_2_body: string;
+  site_advantage_2_image: string;
   site_advantage_3_title: string;
   site_advantage_3_body: string;
+  site_advantage_3_image: string;
   site_placements_title: string;
-  site_placement_1_role: string;
-  site_placement_1_company: string;
-  site_placement_1_student: string;
-  site_placement_1_year: string;
-  site_placement_2_role: string;
-  site_placement_2_company: string;
-  site_placement_2_student: string;
-  site_placement_2_year: string;
-  site_placement_3_role: string;
-  site_placement_3_company: string;
-  site_placement_3_student: string;
-  site_placement_3_year: string;
+  site_placements_intro: string;
+  site_placements: Array<{
+    name: string;
+    photo: string;
+    company: string;
+    location: string;
+    package: string;
+    designation: string;
+  }>;
   site_reviews_title: string;
-  site_review_1_quote: string;
-  site_review_1_name: string;
-  site_review_1_detail: string;
-  site_review_2_quote: string;
-  site_review_2_name: string;
-  site_review_2_detail: string;
-  site_review_3_quote: string;
-  site_review_3_name: string;
-  site_review_3_detail: string;
+  site_reviews_intro: string;
+  site_reviews: Array<{ quote: string; name: string; detail: string; photo: string }>;
   site_steps_title: string;
   site_step_1: string;
   site_step_2: string;
   site_step_3: string;
   site_contact_title: string;
   site_contact_note: string;
+  site_contact_email: string;
+  site_contact_phone: string;
+  site_contact_address: string;
+  site_contact_hours: string;
+  site_contact_cta_label: string;
+  site_contact_map_url: string;
   site_copyright: string;
+  site_courses_title: string;
+  site_courses_intro: string;
+  site_gallery_title: string;
+  site_gallery_intro: string;
+  site_gallery_item_ids: string[];
+  site_sections_enabled: Record<string, boolean>;
+  site_section_layouts: Record<string, string>;
+  site_section_home_counts: Record<string, number>;
+  site_features_title: string;
+  site_features_eyebrow: string;
+  site_features_body: string;
+  site_features: Array<{ title: string; body: string; icon: string }>;
+  site_how_title: string;
+  site_how_eyebrow: string;
+  site_how_body: string;
+  site_how_steps: Array<{ title: string; body: string; icon: string; image: string }>;
+  site_interview_title: string;
+  site_interview_eyebrow: string;
+  site_interview_body: string;
+  site_interview_image: string;
+  site_interview_visual_label: string;
+  site_interview_mock_title: string;
+  site_interview_mock_body: string;
+  site_interview_mock_points: string[];
+  site_interview_live_title: string;
+  site_interview_live_body: string;
+  site_interview_live_points: string[];
+  site_interview_highlights: Array<{ label: string; text: string }>;
+  site_about_title: string;
+  site_about_eyebrow: string;
+  site_about_body: string;
+  site_about_mission: string;
+  site_about_vision: string;
+  site_about_image: string;
+  site_about_highlights_title: string;
+  site_about_highlights: Array<{ title: string; body: string }>;
+  site_about_stats: Array<{ value: string; label: string }>;
+  site_about_story_title: string;
+  site_about_story_body: string;
+  site_about_story_image: string;
+  site_about_cta_label: string;
+  site_about_cta_url: string;
+  site_about_cta_body: string;
+  site_topbar_enabled: boolean;
+  site_topbar_note: string;
+  site_topbar_show_phone: boolean;
+  site_topbar_show_email: boolean;
+  site_topbar_show_hours: boolean;
+  site_topbar_show_social: boolean;
+  site_social_links: {
+    facebook: string;
+    instagram: string;
+    linkedin: string;
+    youtube: string;
+    x: string;
+  };
+  site_menu: CampusMenuItem[];
+  social_apps?: Record<string, { client_id?: string; redirect_uri?: string; client_secret_configured?: boolean }>;
+  social_sandbox?: boolean;
   smtp_enabled: boolean;
   smtp_host: string;
   smtp_port: number;
@@ -1989,6 +2206,12 @@ export interface AdminInstituteDetail {
   reports: InstituteReports;
   members: InstituteMember[];
   commissions: PartnerCommission[];
+  campus_entitlements?: {
+    institute_tier?: string;
+    institute_plan_code?: string;
+    institute_modules?: Record<string, boolean>;
+    saas_period_end?: string | null;
+  };
 }
 
 /** What the institute recorded about a candidate. Every key is optional. */
@@ -2145,6 +2368,27 @@ export interface InstitutePlacementStats {
   job_offers: number;
 }
 
+export interface InstitutePackageUsage {
+  key: string;
+  label: string;
+  used: number;
+  max: number;
+  pct: number;
+}
+
+export interface InstitutePackagePulse {
+  tier: string;
+  tier_rank: number;
+  plan_code: string;
+  modules: Record<string, boolean>;
+  caps: Record<string, number>;
+  stats: Record<string, number>;
+  usage: InstitutePackageUsage[];
+  unlocked_count: number;
+  period_end?: string | null;
+  premium: boolean;
+}
+
 export interface InstituteDashboard {
   institute: Institute;
   subscription: Subscription | null;
@@ -2155,6 +2399,7 @@ export interface InstituteDashboard {
   activity: InstituteStudentActivity;
   placement_stats?: InstitutePlacementStats;
   recent_assignments: InstituteAssignment[];
+  package?: InstitutePackagePulse;
 }
 
 export interface InstitutePlacementStudent {

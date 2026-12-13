@@ -39,6 +39,7 @@ import com.applyxai.careerconnect.data.api.JobDto
 import com.applyxai.careerconnect.data.api.ResumeDto
 import com.applyxai.careerconnect.data.api.UserDto
 import com.applyxai.careerconnect.ui.screens.ActivityScreen
+import com.applyxai.careerconnect.ui.screens.CampusHubScreen
 import com.applyxai.careerconnect.ui.screens.CareerPreferencesScreen
 import com.applyxai.careerconnect.ui.screens.ChatHubScreen
 import com.applyxai.careerconnect.ui.screens.ChatThreadScreen
@@ -185,6 +186,7 @@ private fun MainTabs(
                     onOpenDiscover = { tabNav.navigate("jobs") },
                     onOpenMockInterviews = { tabNav.navigate("mockList") },
                     onOpenLiveInterviews = { tabNav.navigate("liveList") },
+                    onOpenCampus = { tabNav.navigate("campus") },
                     onRefreshUser = {
                         runCatching {
                             ApiFactory.api.me().data?.user?.let(onUserUpdated)
@@ -192,9 +194,12 @@ private fun MainTabs(
                     },
                 )
             }
+            composable("campus") {
+                CampusHubScreen(user = user, onBack = { tabNav.popBackStack() })
+            }
             composable("chat") {
                 ChatHubScreen(
-                    instituteManaged = user?.instituteManaged == true,
+                    instituteManaged = user?.instituteManaged == true || user?.instituteChatAvailable == true,
                     instituteName = user?.instituteName,
                     onOpenAgent = { tabNav.navigate("chat/agent") },
                     onOpenInstitute = { tabNav.navigate("chat/institute") },
@@ -244,7 +249,7 @@ private fun MainTabs(
             composable("privacy") {
                 PrivacyDataScreen(
                     email = user?.email,
-                    instituteManaged = user?.instituteManaged == true,
+                    instituteManaged = user?.instituteManaged == true || user?.instituteChatAvailable == true,
                     onBack = { tabNav.popBackStack() },
                     onResetPassword = {
                         val email = user?.email ?: return@PrivacyDataScreen

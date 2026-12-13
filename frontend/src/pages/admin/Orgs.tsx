@@ -1,15 +1,28 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Building2, GraduationCap, Layers, Mail, MousePointerClick, Percent, Search, Users, Wallet } from "lucide-react";
+import {
+  ArrowLeft, Building2, Globe, GraduationCap, Layers, Mail, MousePointerClick, Percent,
+  Phone, Search, Sparkles, UserRound, Users, Wallet,
+} from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { forgetUser, homeFor, useSetSession } from "../../auth/session";
+import { forgetUser, homeFor, ME_KEY, useSetSession } from "../../auth/session";
 import { Select, TextInput, Toggle } from "../../components/form";
 import { ConfirmDialog, Modal } from "../../components/Modal";
 import { Pagination } from "../../components/Pagination";
 import { useToast } from "../../components/Toast";
 import { Alert, Badge, Button, ButtonLink, Card, EmptyState, PageHeader, Spinner, cx } from "../../components/ui";
 import { formatDate, formatDateTime, formatMoney, formatRelative } from "../../lib/format";
-import { sitePageFields } from "../../lib/campusPage";
+import {
+  normalizeFeaturesList,
+  normalizeHowStepsList,
+  normalizeInterviewHighlightsList,
+  normalizeInterviewPoints,
+  normalizePlacementsList,
+  normalizeReviewsList,
+  normalizeSiteMenu,
+  normalizeSiteSocialLinks,
+  sitePageFields,
+} from "../../lib/campusPage";
 import { instituteTheme } from "../../lib/instituteThemes";
 import { siteLayout } from "../../lib/siteLayouts";
 import { useDebounced } from "../../lib/useDebounced";
@@ -107,6 +120,47 @@ function settingsOf(institute: Institute): InstituteSettings {
     site_cta_label: String(s.site_cta_label || ""),
     site_cta_url: String(s.site_cta_url || ""),
     ...sitePageFields(s),
+    site_gallery_item_ids: Array.isArray(s.site_gallery_item_ids) ? s.site_gallery_item_ids.map(String) : [],
+    site_placements: normalizePlacementsList(s.site_placements, s as Partial<Record<string, string>>),
+    site_reviews: normalizeReviewsList(s.site_reviews, s as Partial<Record<string, string>>),
+    site_features: normalizeFeaturesList(s.site_features, s as Partial<Record<string, string>>),
+    site_how_steps: normalizeHowStepsList(s.site_how_steps, s as Partial<Record<string, string>>),
+    site_interview_mock_points: normalizeInterviewPoints(s.site_interview_mock_points),
+    site_interview_live_points: normalizeInterviewPoints(s.site_interview_live_points),
+    site_interview_highlights: normalizeInterviewHighlightsList(
+      s.site_interview_highlights,
+      s as Partial<Record<string, string>>,
+    ),
+    site_about_highlights: Array.isArray(s.site_about_highlights)
+      ? s.site_about_highlights.map((row) => ({
+        title: String((row as { title?: string }).title || ""),
+        body: String((row as { body?: string }).body || ""),
+      }))
+      : [],
+    site_about_stats: Array.isArray(s.site_about_stats)
+      ? s.site_about_stats.map((row) => ({
+        value: String((row as { value?: string }).value || ""),
+        label: String((row as { label?: string }).label || ""),
+      }))
+      : [],
+    site_topbar_enabled: s.site_topbar_enabled !== false,
+    site_topbar_show_phone: s.site_topbar_show_phone !== false,
+    site_topbar_show_email: s.site_topbar_show_email !== false,
+    site_topbar_show_hours: s.site_topbar_show_hours !== false,
+    site_topbar_show_social: s.site_topbar_show_social !== false,
+    site_social_links: normalizeSiteSocialLinks(s.site_social_links),
+    site_menu: normalizeSiteMenu(s.site_menu),
+    site_sections_enabled: (typeof s.site_sections_enabled === "object" && s.site_sections_enabled
+      ? s.site_sections_enabled
+      : {}) as InstituteSettings["site_sections_enabled"],
+    site_section_layouts: (typeof s.site_section_layouts === "object" && s.site_section_layouts
+      ? s.site_section_layouts
+      : {}) as InstituteSettings["site_section_layouts"],
+    site_section_home_counts: (typeof s.site_section_home_counts === "object" && s.site_section_home_counts
+      ? s.site_section_home_counts
+      : {}) as InstituteSettings["site_section_home_counts"],
+    social_apps: (typeof s.social_apps === "object" && s.social_apps ? s.social_apps : {}) as InstituteSettings["social_apps"],
+    social_sandbox: Boolean(s.social_sandbox),
     smtp_enabled: Boolean(s.smtp_enabled),
     smtp_host: String(s.smtp_host || ""),
     smtp_port: Number(s.smtp_port ?? 587) || 587,
@@ -372,6 +426,9 @@ export function AdminInstitutePage() {
   const client = useQueryClient();
   const [confirm, setConfirm] = useState<Pending | null>(null);
   const [resetting, setResetting] = useState(false);
+  const [saasPlan, setSaasPlan] = useState("campus_learning");
+  const [saasMonths, setSaasMonths] = useState("12");
+  const [saasNote, setSaasNote] = useState("");
   const key = ["admin", "institute", id];
   const { data, isLoading, error } = useQuery({ queryKey: key, queryFn: () => admin.institute(id) });
   const status = useMutation({
@@ -393,6 +450,19 @@ export function AdminInstitutePage() {
     },
     onError: (e) => toast.error(errorMessage(e)),
   });
+  const grantSaas = useMutation({
+    mutationFn: () => admin.grantInstituteSaas(id, {
+      plan: saasPlan,
+      months: Number(saasMonths) || 12,
+      note: saasNote,
+    }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: key });
+      void client.invalidateQueries({ queryKey: ME_KEY });
+      toast.success(saasPlan === "campus_free" ? "Campus set to Free." : "Campus OS SaaS granted. Institute must refresh / re-login to unlock sidebar.");
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
 
   if (isLoading) return <Spinner />;
   if (error || !data) return <Alert kind="error">{errorMessage(error)}</Alert>;
@@ -402,197 +472,314 @@ export function AdminInstitutePage() {
   const settings = settingsOf(inst);
   const loginName = [data.login?.first_name, data.login?.last_name].filter(Boolean).join(" ");
   const byStatus = data.reports.assignments_by_status;
-  const perStudentBilling = !data.subscription || data.subscription.provider === "per_student" || data.subscription.provider === "admin";
+  const campusEnt = data.campus_entitlements;
+  const saasCode = String(campusEnt?.institute_plan_code || "campus_free");
+  const perStudentBilling = !data.subscription || data.subscription.provider === "per_student"
+    || (data.subscription.provider === "admin" && !String(data.subscription.plan?.code || "").startsWith("campus_"));
+
+  const initials = inst.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "IN";
+  const logo = (settings.logo_url || "").trim();
+  const unlockedModules = campusEnt?.institute_modules
+    ? Object.entries(campusEnt.institute_modules).filter(([, on]) => on).map(([k]) => k)
+    : [];
+  const tierLabel = String(campusEnt?.institute_tier || "free");
 
   return (
     <>
-      <Link to="/admin/institutes" className="mb-4 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700">
+      <Link to="/admin/institutes" className="mb-4 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800">
         <ArrowLeft className="h-4 w-4" aria-hidden /> All institutes
       </Link>
-      <PageHeader
-        title={inst.name}
-        description={[
-          inst.email,
-          INSTITUTE_TYPE_LABELS[inst.institute_type] ?? inst.institute_type,
-          SOURCE_LABELS[inst.source] ?? inst.source,
-          `joined ${formatDate(inst.created_at)}`,
-        ].filter(Boolean).join(" · ")}
-        actions={statusBadge(inst.status)}
-      />
 
-      <div className="mb-6 flex flex-wrap gap-2">
-        {inst.status !== "active" && (
-          <Button onClick={() => status.mutate("active")} loading={status.isPending}>
-            {inst.status === "pending" ? "Approve" : "Reactivate"}
-          </Button>
-        )}
-        {inst.status === "active" && (
-          <Button variant="secondary" onClick={() => setConfirm({
-            title: "Suspend this campus?",
-            danger: true,
-            confirm: "Suspend",
-            message: `Open invitations and active student seats for ${inst.name} are closed. They cannot invite students until you reactivate the campus.`,
-            run: () => status.mutate("suspended"),
-          })}>Suspend</Button>
-        )}
-        {inst.status !== "closed" && (
-          <Button variant="ghost" onClick={() => setConfirm({
-            title: "Close this campus?",
-            danger: true,
-            confirm: "Close campus",
-            message: `${inst.name} is marked closed and open assignments are cancelled. Use this only if the campus should no longer operate.`,
-            run: () => status.mutate("closed"),
-          })}>Close</Button>
-        )}
-        <Button variant="secondary" onClick={() => loginAs.mutate()} loading={loginAs.isPending}>Log in as</Button>
-        <Button variant="ghost" onClick={() => setResetting(true)}>Reset password</Button>
-      </div>
+      {/* Profile hero */}
+      <section className="relative mb-6 overflow-hidden rounded-2xl bg-slate-900 text-white shadow-sm">
+        <div
+          className="pointer-events-none absolute inset-0 opacity-90"
+          style={{
+            background: `linear-gradient(135deg, ${instituteTheme(settings.frontend_theme).swatch} 0%, #0f172a 55%, #020617 100%)`,
+          }}
+          aria-hidden
+        />
+        <div className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-white/10 blur-2xl" aria-hidden />
+        <div className="relative z-[1] flex flex-col gap-5 p-5 sm:p-7 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex min-w-0 items-start gap-4">
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-white/15 ring-1 ring-white/25 sm:h-20 sm:w-20">
+              {logo ? (
+                <img src={logo} alt="" className="h-full w-full object-cover" />
+              ) : (
+                <span className="text-xl font-semibold tracking-wide sm:text-2xl">{initials}</span>
+              )}
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="truncate text-2xl font-semibold tracking-tight sm:text-3xl">{inst.name}</h1>
+                {statusBadge(inst.status)}
+              </div>
+              <p className="mt-1 truncate text-sm text-white/80">{inst.email}</p>
+              <div className="mt-3 flex flex-wrap gap-2 text-xs">
+                <span className="rounded-full bg-white/10 px-2.5 py-1 ring-1 ring-white/15">
+                  {INSTITUTE_TYPE_LABELS[inst.institute_type] ?? inst.institute_type}
+                </span>
+                <span className="rounded-full bg-white/10 px-2.5 py-1 ring-1 ring-white/15">
+                  {SOURCE_LABELS[inst.source] ?? inst.source}
+                </span>
+                <span className="rounded-full bg-white/10 px-2.5 py-1 ring-1 ring-white/15">
+                  Joined {formatDate(inst.created_at)}
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/20 px-2.5 py-1 text-emerald-100 ring-1 ring-emerald-300/30">
+                  <Sparkles className="h-3 w-3" aria-hidden />
+                  Campus OS · {tierLabel}
+                </span>
+              </div>
+            </div>
+          </div>
+          <div className="flex shrink-0 flex-wrap gap-2">
+            {inst.status !== "active" && (
+              <Button onClick={() => status.mutate("active")} loading={status.isPending}>
+                {inst.status === "pending" ? "Approve" : "Reactivate"}
+              </Button>
+            )}
+            {inst.status === "active" && (
+              <Button variant="secondary" className="!bg-white/15 !text-white !ring-white/30 hover:!bg-white/25" onClick={() => setConfirm({
+                title: "Suspend this campus?",
+                danger: true,
+                confirm: "Suspend",
+                message: `Open invitations and active student seats for ${inst.name} are closed. They cannot invite students until you reactivate the campus.`,
+                run: () => status.mutate("suspended"),
+              })}>Suspend</Button>
+            )}
+            {inst.status !== "closed" && (
+              <Button variant="ghost" className="!text-white/90 hover:!bg-white/10" onClick={() => setConfirm({
+                title: "Close this campus?",
+                danger: true,
+                confirm: "Close campus",
+                message: `${inst.name} is marked closed and open assignments are cancelled. Use this only if the campus should no longer operate.`,
+                run: () => status.mutate("closed"),
+              })}>Close</Button>
+            )}
+            <Button variant="secondary" className="!bg-white !text-slate-900 hover:!bg-slate-100" onClick={() => loginAs.mutate()} loading={loginAs.isPending}>
+              Log in as
+            </Button>
+            <Button variant="ghost" className="!text-white/90 hover:!bg-white/10" onClick={() => setResetting(true)}>
+              Reset password
+            </Button>
+          </div>
+        </div>
+      </section>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat icon={<Users className="h-4 w-4" />} label="Active students" value={data.dashboard.students}
               sub={`${data.dashboard.pending_invites} open invitation${data.dashboard.pending_invites === 1 ? "" : "s"}`} />
         <Stat icon={<Layers className="h-4 w-4" />} label="Candidates billed" value={seats.assigned}
               sub="Pay per candidate · no seat cap" />
-        <Stat icon={<GraduationCap className="h-4 w-4" />} label="Billing"
-              value={data.subscription?.plan.name ?? "Per candidate"}
-              sub={data.subscription
-                ? (perStudentBilling
-                  ? `${providerLabel(data.subscription.provider)} · pay as students are added`
-                  : `${providerLabel(data.subscription.provider)} · ${data.subscription.cancel_at_period_end ? "ends" : "renews"} ${formatDate(data.subscription.current_period_end)}`)
-                : "Add candidates from the campus Students page"} />
+        <Stat icon={<GraduationCap className="h-4 w-4" />} label="Campus OS"
+              value={<span className="capitalize">{tierLabel}</span>}
+              sub={campusEnt?.saas_period_end ? `Until ${formatDate(campusEnt.saas_period_end)}` : saasCode} />
         <Stat icon={<Mail className="h-4 w-4" />} label="Login"
               value={data.login ? (data.login.is_active ? "Active" : "Disabled") : "Missing"}
-              sub={data.login?.last_login_at ? `Last signed in ${formatRelative(data.login.last_login_at)}` : "Never signed in"} />
+              sub={data.login?.last_login_at ? `Last ${formatRelative(data.login.last_login_at)}` : "Never signed in"} />
       </div>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-3">
-        <Card title="Campus">
-          <dl className="space-y-3 text-sm">
-            <Row label="Status">{statusBadge(inst.status)}</Row>
-            <Row label="Contact">{inst.contact_name || "—"}</Row>
-            <Row label="Phone">{inst.phone || "—"}</Row>
-            <Row label="GSTIN">{inst.gstin || "—"}</Row>
-            <Row label="PAN">{inst.pan_number || "—"}</Row>
-          </dl>
-        </Card>
-
-        <Card title="Billing">
-          {data.subscription ? (
-            <>
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xl font-semibold">{data.subscription.plan.name}</p>
-                {data.subscription.provider === "admin"
-                  ? <Badge tone="brand">Complimentary</Badge>
-                  : data.subscription.provider === "per_student"
-                    ? <Badge tone="brand">Per candidate</Badge>
-                    : <SubBadge sub={data.subscription} />}
+      <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
+        <div className="space-y-6">
+          <Card title="Profile">
+            <div className="grid gap-6 sm:grid-cols-2">
+              <dl className="space-y-3 text-sm">
+                <Row label="Contact">{inst.contact_name || "—"}</Row>
+                <Row label="Phone">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Phone className="h-3.5 w-3.5 text-slate-400" aria-hidden />
+                    {inst.phone || "—"}
+                  </span>
+                </Row>
+                <Row label="GSTIN">{inst.gstin || "—"}</Row>
+                <Row label="PAN">{inst.pan_number || "—"}</Row>
+              </dl>
+              <dl className="space-y-3 text-sm">
+                <Row label="Theme">{instituteTheme(settings.frontend_theme).label}</Row>
+                <Row label="Home layout">{siteLayout(settings.site_layout).label}</Row>
+                <Row label="White label">{settings.white_label_enabled ? "On" : "Off"}</Row>
+                <Row label="Brand">{settings.brand_name || inst.name}</Row>
+                <Row label="Support">{settings.support_email || "Not set"}</Row>
+              </dl>
+            </div>
+            {(settings.custom_domain || settings.custom_subdomain) && (
+              <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-4 text-sm">
+                {settings.custom_subdomain ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-50 px-2.5 py-1.5 text-slate-700 ring-1 ring-slate-200">
+                    <Globe className="h-3.5 w-3.5" aria-hidden /> {settings.custom_subdomain}
+                  </span>
+                ) : null}
+                {settings.custom_domain ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-50 px-2.5 py-1.5 text-slate-700 ring-1 ring-slate-200">
+                    <Globe className="h-3.5 w-3.5" aria-hidden /> {settings.custom_domain}
+                  </span>
+                ) : null}
               </div>
-              <p className="mt-1 text-sm text-slate-600">
-                {formatMoney(data.subscription.plan.price_cents, data.subscription.plan.currency)} per candidate / {data.subscription.plan.interval}
-                {" · "}{providerLabel(data.subscription.provider)}
-              </p>
-              {perStudentBilling ? (
-                <p className="mt-2 text-sm text-slate-600">
-                  No fixed seat package. The campus can add candidates as needed and pays per candidate.
-                </p>
-              ) : (
-                <p className="mt-2 text-sm text-slate-600">
-                  {data.subscription.cancel_at_period_end
-                    ? `Ends ${formatDate(data.subscription.current_period_end)}.`
-                    : `Renews ${formatDate(data.subscription.current_period_end)}.`}
-                </p>
-              )}
-            </>
-          ) : (
-            <p className="text-sm text-slate-500">
-              Per-candidate billing. Students are added from the campus Students page; there is no seat inventory to buy in advance.
-            </p>
-          )}
-        </Card>
-
-        <Card title="Candidates">
-          <p className="text-2xl font-semibold tabular-nums text-slate-900">{seats.assigned}</p>
-          <p className="mt-1 text-sm text-slate-600">
-            On the campus roster. Institutes add as many candidates as they need and pay per candidate — no seat inventory limit.
-          </p>
-          {seats.assigned > 0 && (
-            <div className="mt-4 flex flex-wrap gap-1">
-              {Object.entries(seats.by_status).filter(([, n]) => n > 0).map(([s, n]) => (
-                <Badge key={s} tone={SEAT_TONES[s] ?? "slate"}>{SEAT_LABELS[s] ?? s}: {n}</Badge>
-              ))}
-            </div>
-          )}
-        </Card>
-      </div>
-
-      <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        <Card title="Login account">
-          {!data.login ? <p className="text-sm text-slate-500">No campus admin user is linked.</p> : (
-            <dl className="space-y-3 text-sm">
-              <Row label="Email"><UserLink id={data.login.id} email={data.login.email} /></Row>
-              {loginName && <Row label="Name">{loginName}</Row>}
-              <Row label="Verified">{data.login.is_verified ? "Yes" : "No"}</Row>
-              <Row label="Can sign in">{data.login.is_active ? "Yes" : "No"}</Row>
-              <Row label="Last sign-in">
-                {data.login.last_login_at
-                  ? `${formatRelative(data.login.last_login_at)} · ${formatDateTime(data.login.last_login_at)}`
-                  : "Never"}
-              </Row>
-            </dl>
-          )}
-        </Card>
-
-        <Card title="Partner">
-          {!data.partner ? (
-            <p className="text-sm text-slate-500">Not attributed to a partner.</p>
-          ) : (
-            <dl className="space-y-3 text-sm">
-              <Row label="Organisation">
-                <Link to={`/admin/partners/${data.partner.id}`} className="font-medium text-brand-700 hover:underline">
-                  {data.partner.organization}
-                </Link>
-              </Row>
-              <Row label="Code">{data.partner.referral_code}</Row>
-              <Row label="Status"><Badge>{data.partner.status}</Badge></Row>
-              <Row label="KYC"><Badge>{data.partner.kyc_status}</Badge></Row>
-            </dl>
-          )}
-        </Card>
-
-        <Card title="Invite settings">
-          <dl className="space-y-3 text-sm">
-            <Row label="Timezone">{settings.timezone}</Row>
-            <Row label="Custom domain">{settings.custom_domain || "Not added"}</Row>
-            <Row label="Custom subdomain">{settings.custom_subdomain || "Not added"}</Row>
-            <Row label="Frontend theme">{instituteTheme(settings.frontend_theme).label}</Row>
-            <Row label="Home layout">{siteLayout(settings.site_layout).label}</Row>
-            <Row label="White label">{settings.white_label_enabled ? "On" : "Off"}</Row>
-            {settings.white_label_enabled && (
-              <>
-                <Row label="Brand name">{settings.brand_name || "Campus name"}</Row>
-                <Row label="Logo URL">{settings.logo_url || "Default mark"}</Row>
-                <Row label="Support email">{settings.support_email || "Not set"}</Row>
-                <Row label="Platform badge">{settings.hide_platform_name ? "Hidden" : "Shown"}</Row>
-              </>
             )}
-            <Row label="Invite expiry">{settings.invite_expiry_days} days</Row>
-            <Row label="Email on invite">{settings.notify_invites ? "On" : "Off"}</Row>
-            <Row label="Email on accept">{settings.notify_acceptances ? "On" : "Off"}</Row>
-            {settings.invite_note && <Row label="Invite note">{settings.invite_note}</Row>}
-          </dl>
-        </Card>
+          </Card>
 
-        <Card title="Assignments by status">
-          {Object.values(byStatus).every((n) => n === 0) ? (
-            <p className="text-sm text-slate-500">No invitations yet.</p>
-          ) : (
-            <div className="flex flex-wrap gap-1">
-              {Object.entries(byStatus).filter(([, n]) => n > 0).map(([s, n]) => (
-                <Badge key={s} tone={ASSIGNMENT_TONES[s] ?? "slate"}>{ASSIGNMENT_LABELS[s] ?? s}: {n}</Badge>
+          <Card
+            title="Campus OS SaaS"
+            actions={<Badge tone="brand"><span className="capitalize">{tierLabel}</span></Badge>}
+          >
+            <p className="text-sm text-slate-600">
+              Complimentary yearly platform tier. Unlocks Learning / Growth / Commerce modules for this campus.
+              {campusEnt?.saas_period_end ? ` Current period ends ${formatDate(campusEnt.saas_period_end)}.` : ""}
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {[
+                { value: "campus_free", label: "Free" },
+                { value: "campus_learning", label: "Learning" },
+                { value: "campus_growth", label: "Growth" },
+                { value: "campus_commerce", label: "Commerce" },
+              ].map((t) => (
+                <button
+                  key={t.value}
+                  type="button"
+                  onClick={() => setSaasPlan(t.value)}
+                  className={cx(
+                    "rounded-full px-3 py-1.5 text-sm font-medium ring-1 transition-colors",
+                    saasPlan === t.value
+                      ? "bg-brand-600 text-white ring-brand-600"
+                      : "bg-white text-slate-700 ring-slate-200 hover:bg-slate-50",
+                    saasCode === t.value && saasPlan !== t.value && "ring-emerald-300",
+                  )}
+                >
+                  {t.label}
+                  {saasCode === t.value ? " · current" : ""}
+                </button>
               ))}
             </div>
-          )}
-        </Card>
+            <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
+              <TextInput label="Months" value={saasMonths} onChange={setSaasMonths} />
+              <TextInput label="Note" value={saasNote} onChange={setSaasNote} />
+              <div className="flex items-end">
+                <Button onClick={() => grantSaas.mutate()} loading={grantSaas.isPending} className="w-full sm:w-auto">
+                  Grant {saasPlan.replace("campus_", "")}
+                </Button>
+              </div>
+            </div>
+            {unlockedModules.length > 0 ? (
+              <div className="mt-4 flex flex-wrap gap-1.5 border-t border-slate-100 pt-4">
+                {unlockedModules.map((m) => (
+                  <Badge key={m} tone="slate">{m.replace(/_/g, " ")}</Badge>
+                ))}
+              </div>
+            ) : null}
+          </Card>
+
+          <Card title="Student billing">
+            {data.subscription && perStudentBilling ? (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-lg font-semibold text-slate-900">{data.subscription.plan.name}</p>
+                  {data.subscription.provider === "admin"
+                    ? <Badge tone="brand">Complimentary</Badge>
+                    : data.subscription.provider === "per_student"
+                      ? <Badge tone="brand">Per candidate</Badge>
+                      : <SubBadge sub={data.subscription} />}
+                </div>
+                <p className="mt-1 text-sm text-slate-600">
+                  {formatMoney(data.subscription.plan.price_cents, data.subscription.plan.currency)} per candidate / {data.subscription.plan.interval}
+                  {" · "}{providerLabel(data.subscription.provider)}
+                </p>
+              </>
+            ) : (
+              <p className="text-sm text-slate-500">
+                Per-candidate billing. No seat inventory — campus pays as students are added.
+              </p>
+            )}
+            {seats.assigned > 0 && (
+              <div className="mt-4 flex flex-wrap gap-1">
+                {Object.entries(seats.by_status).filter(([, n]) => n > 0).map(([s, n]) => (
+                  <Badge key={s} tone={SEAT_TONES[s] ?? "slate"}>{SEAT_LABELS[s] ?? s}: {n}</Badge>
+                ))}
+              </div>
+            )}
+          </Card>
+        </div>
+
+        <div className="space-y-6">
+          <Card title="Login account">
+            {!data.login ? (
+              <p className="text-sm text-slate-500">No campus admin user is linked.</p>
+            ) : (
+              <div className="space-y-4">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-600">
+                    <UserRound className="h-5 w-5" aria-hidden />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate font-medium text-slate-900">{loginName || "Campus admin"}</p>
+                    <UserLink id={data.login.id} email={data.login.email} />
+                  </div>
+                </div>
+                <dl className="space-y-3 text-sm">
+                  <Row label="Verified">{data.login.is_verified ? "Yes" : "No"}</Row>
+                  <Row label="Can sign in">{data.login.is_active ? "Yes" : "No"}</Row>
+                  <Row label="Last sign-in">
+                    {data.login.last_login_at
+                      ? `${formatRelative(data.login.last_login_at)} · ${formatDateTime(data.login.last_login_at)}`
+                      : "Never"}
+                  </Row>
+                </dl>
+              </div>
+            )}
+          </Card>
+
+          <Card title="Partner">
+            {!data.partner ? (
+              <p className="text-sm text-slate-500">Not attributed to a partner.</p>
+            ) : (
+              <dl className="space-y-3 text-sm">
+                <Row label="Organisation">
+                  <Link to={`/admin/partners/${data.partner.id}`} className="font-medium text-brand-700 hover:underline">
+                    {data.partner.organization}
+                  </Link>
+                </Row>
+                <Row label="Code">{data.partner.referral_code}</Row>
+                <Row label="Status"><Badge>{data.partner.status}</Badge></Row>
+                <Row label="KYC"><Badge>{data.partner.kyc_status}</Badge></Row>
+              </dl>
+            )}
+          </Card>
+
+          <Card title="Invites & assignments">
+            <dl className="mb-4 space-y-3 text-sm">
+              <Row label="Invite expiry">{settings.invite_expiry_days} days</Row>
+              <Row label="Email on invite">{settings.notify_invites ? "On" : "Off"}</Row>
+              <Row label="Email on accept">{settings.notify_acceptances ? "On" : "Off"}</Row>
+              {settings.invite_note ? <Row label="Invite note">{settings.invite_note}</Row> : null}
+            </dl>
+            {Object.values(byStatus).every((n) => n === 0) ? (
+              <p className="text-sm text-slate-500">No invitations yet.</p>
+            ) : (
+              <div className="flex flex-wrap gap-1">
+                {Object.entries(byStatus).filter(([, n]) => n > 0).map(([s, n]) => (
+                  <Badge key={s} tone={ASSIGNMENT_TONES[s] ?? "slate"}>{ASSIGNMENT_LABELS[s] ?? s}: {n}</Badge>
+                ))}
+              </div>
+            )}
+          </Card>
+
+          <Card title="Staff" actions={<Badge tone="slate">{data.members.length}</Badge>}>
+            {data.members.length === 0 ? (
+              <p className="text-sm text-slate-500">No campus staff linked.</p>
+            ) : (
+              <ul className="divide-y divide-slate-100 text-sm">
+                {data.members.slice(0, 6).map((m) => (
+                  <li key={m.id} className="flex items-center justify-between gap-3 py-2.5">
+                    <span className="min-w-0 truncate">
+                      <UserLink id={m.user_id} email={m.email || "Unknown"} />
+                      {m.name ? <span className="ml-2 text-slate-500">{m.name}</span> : null}
+                    </span>
+                    <Badge>{m.role}</Badge>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </div>
       </div>
 
       <div className="mt-6">
@@ -633,22 +820,6 @@ export function AdminInstitutePage() {
                   <span className="font-medium text-slate-800">{a.candidate_email}</span>
                   <span className="text-slate-500">{formatDate(a.created_at)}</span>
                   {assignmentBadge(a.status)}
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-
-        <Card title="Staff">
-          {data.members.length === 0 ? <p className="text-sm text-slate-500">No campus staff linked.</p> : (
-            <ul className="divide-y divide-slate-100 text-sm">
-              {data.members.map((m) => (
-                <li key={m.id} className="flex items-center justify-between gap-3 py-2">
-                  <span>
-                    <UserLink id={m.user_id} email={m.email || "Unknown"} />
-                    {m.name && <span className="ml-2 text-slate-500">{m.name}</span>}
-                  </span>
-                  <Badge>{m.role}</Badge>
                 </li>
               ))}
             </ul>

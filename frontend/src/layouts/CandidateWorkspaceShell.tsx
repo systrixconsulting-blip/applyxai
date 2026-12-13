@@ -16,7 +16,7 @@ import { instituteThemeStyle } from "../lib/instituteThemes";
 import { auth } from "../services/endpoints";
 import type { InstituteWhiteLabel } from "../types";
 
-const PRIMARY_NAV: { to: string; label: string; icon: LucideIcon; end?: boolean }[] = [
+const PRIMARY_NAV: { to: string; label: string; icon: LucideIcon; end?: boolean; module?: string }[] = [
   { to: "/app", label: "Dashboard", icon: LayoutDashboard, end: true },
   { to: "/app/jobs", label: "Discover Jobs", icon: Briefcase },
   { to: "/app/job-setup", label: "AI Job Match", icon: Sparkles },
@@ -27,6 +27,11 @@ const PRIMARY_NAV: { to: string; label: string; icon: LucideIcon; end?: boolean 
   { to: "/app/mock-interview", label: "Interview Prep", icon: Mic },
   { to: "/app/live-interviews", label: "Live Interviews", icon: Headphones },
   { to: "/app/messages", label: "Messages", icon: MessageCircle },
+  { to: "/app/campus-courses", label: "My courses", icon: GraduationCap, module: "courses" },
+  { to: "/app/campus-certificates", label: "Certificates", icon: FileText, module: "certificates" },
+  { to: "/app/campus-fees", label: "Campus fees", icon: Wallet, module: "fee_plans" },
+  { to: "/app/campus-live", label: "Live classes", icon: Headphones, module: "live_classes" },
+  { to: "/app/campus-tests", label: "Tests", icon: ListChecks, module: "assessments" },
 ];
 
 const FOOTER_NAV: { to: string; label: string; icon: LucideIcon }[] = [
@@ -65,16 +70,19 @@ function SideNav({
   onNavigate,
   whiteLabel,
   hideBilling,
+  modules,
 }: {
   onNavigate?: () => void;
   whiteLabel?: InstituteWhiteLabel | null;
   hideBilling?: boolean;
+  modules?: Record<string, boolean> | null;
 }) {
   const branded = Boolean(whiteLabel?.enabled);
   const brandName = whiteLabel?.brand_name?.trim() || "Institute";
   const footerNav = hideBilling
     ? FOOTER_NAV.filter((item) => item.to !== "/app/billing")
     : FOOTER_NAV;
+  const primaryNav = PRIMARY_NAV.filter((item) => !item.module || Boolean(modules?.[item.module]));
   return (
     <>
       <p className="ax-workspace__badge">
@@ -82,7 +90,7 @@ function SideNav({
         {branded ? `${brandName} Career Partner` : "Institute Career Partner"}
       </p>
       <nav className="ax-workspace__nav" aria-label="Main">
-        {PRIMARY_NAV.map(({ to, label, icon: Icon, end }) => (
+        {primaryNav.map(({ to, label, icon: Icon, end }) => (
           <NavLink
             key={to}
             to={to}
@@ -168,7 +176,7 @@ export function CandidateWorkspaceShell() {
   return (
     <div className="ax-workspace" style={themeStyle}>
       <aside className="ax-workspace__sidebar" aria-label="Workspace">
-        <SideNav whiteLabel={whiteLabel} hideBilling={hideBilling} />
+        <SideNav whiteLabel={whiteLabel} hideBilling={hideBilling} modules={user?.institute_modules} />
       </aside>
 
       {drawer ? (
@@ -182,7 +190,7 @@ export function CandidateWorkspaceShell() {
               </button>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto">
-              <SideNav whiteLabel={whiteLabel} hideBilling={hideBilling} onNavigate={() => setDrawer(false)} />
+              <SideNav whiteLabel={whiteLabel} hideBilling={hideBilling} modules={user?.institute_modules} onNavigate={() => setDrawer(false)} />
             </div>
           </aside>
         </div>

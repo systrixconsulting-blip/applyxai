@@ -103,6 +103,18 @@ celery_app.conf.update(
             "task": "applyxai.career_automation_tick",
             "schedule": 60.0,
         },
+        "campus-social-publish-tick": {
+            "task": "applyxai.campus_social_publish_tick",
+            "schedule": 60.0,
+        },
+        "campus-fee-reminder-tick": {
+            "task": "applyxai.campus_fee_reminder_tick",
+            "schedule": 3600.0,
+        },
+        "campus-saas-period-tick": {
+            "task": "applyxai.campus_saas_period_tick",
+            "schedule": 300.0,
+        },
     },
 )
 
@@ -385,3 +397,33 @@ def send_institute_outreach(lead_id: str, channels: list[str]) -> str:
         institute_outreach_service.send_outreach(db, lead, channels, mailer=mailer)
         db.commit()
     return lead_id
+
+
+@celery_app.task(name="applyxai.campus_social_publish_tick")
+def campus_social_publish_tick() -> int:
+    from backend.app.services import campus_os_service
+
+    with SessionLocal() as db:
+        count = campus_os_service.publish_due_social_posts(db)
+        db.commit()
+    return count
+
+
+@celery_app.task(name="applyxai.campus_fee_reminder_tick")
+def campus_fee_reminder_tick() -> int:
+    from backend.app.services import campus_os_service
+
+    with SessionLocal() as db:
+        count = campus_os_service.send_due_fee_reminders(db)
+        db.commit()
+    return count
+
+
+@celery_app.task(name="applyxai.campus_saas_period_tick")
+def campus_saas_period_tick() -> int:
+    from backend.app.services import billing_service
+
+    with SessionLocal() as db:
+        count = billing_service.process_expired_campus_saas(db)
+        db.commit()
+    return count

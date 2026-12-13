@@ -242,7 +242,7 @@ function AgentChatPanel() {
 
 export function CandidateMessagesPage() {
   const { data: user } = useSession();
-  const campusStudent = Boolean(user?.institute_managed);
+  const campusStudent = Boolean(user?.institute_chat_available || user?.institute_managed);
   const [params, setParams] = useSearchParams();
   const raw = params.get("channel");
   const channel: Channel =

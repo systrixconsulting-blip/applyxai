@@ -70,6 +70,40 @@ export function Card({ title, actions, children, className, ...rest }:
   );
 }
 
+/** Institute settings / CMS-style panel with gradient header. */
+export function InstSettingsPanel({
+  title,
+  description,
+  actions,
+  children,
+  className,
+  bodyClassName,
+}: {
+  title?: ReactNode;
+  description?: ReactNode;
+  actions?: ReactNode;
+  children: ReactNode;
+  className?: string;
+  bodyClassName?: string;
+}) {
+  return (
+    <section className={cx("ax-inst-panel overflow-hidden", className)}>
+      {(title || actions || description) ? (
+        <div className="border-b border-slate-100 bg-gradient-to-r from-slate-50/90 via-white to-white px-4 py-4 sm:px-5">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0">
+              {title ? <h2 className="text-base font-semibold text-slate-900">{title}</h2> : null}
+              {description ? <div className="mt-0.5 text-sm text-slate-500">{description}</div> : null}
+            </div>
+            {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
+          </div>
+        </div>
+      ) : null}
+      <div className={cx("p-4 sm:p-5", bodyClassName)}>{children}</div>
+    </section>
+  );
+}
+
 const TONES = {
   green: "bg-emerald-50 text-emerald-700 ring-emerald-600/20",
   red: "bg-red-50 text-red-700 ring-red-600/20",

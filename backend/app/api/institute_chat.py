@@ -75,6 +75,21 @@ def candidate_download(
     return FileResponse(path, filename=filename, media_type=str((msg.meta or {}).get("mime") or "application/octet-stream"))
 
 
+@institute_router.get("/unread-count", summary="Unread / awaiting-reply student chats for institute FAB")
+def institute_unread(ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
+    _user, institute, _member = ctx
+    items = institute_chat_service.inbox_for_institute(db, institute)
+    count = sum(1 for row in items if row.get("awaiting_reply"))
+    if count == 0:
+        # Fallback: threads whose last message is from the student.
+        count = sum(
+            1
+            for row in items
+            if (row.get("last_message") or {}).get("sender") in ("user", "student", "candidate")
+        )
+    return ok({"count": int(count)})
+
+
 @institute_router.get("/inbox", summary="Institute inbox of student chats")
 def institute_inbox(ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
     _user, institute, _member = ctx
@@ -90,8 +105,7 @@ def institute_student_thread(
     _user, institute, _member = ctx
     from backend.app.services import institute_service
 
-    campus = institute_service.managed_institute_for_user(db, candidate_id)
-    if campus is None or campus.id != institute.id:
+    if not institute_service.student_on_institute_roster(db, institute.id, candidate_id):
         raise AppError("FORBIDDEN", "That student is not on your campus roster.", 403)
     thread = institute_chat_service.ensure_thread(db, candidate_id, institute.id)
     db.commit()

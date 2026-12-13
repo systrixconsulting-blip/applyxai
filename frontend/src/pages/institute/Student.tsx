@@ -108,6 +108,7 @@ function InstituteStudentChat({ candidateUserId }: { candidateUserId: string }) 
       setDraft("");
       setAsSecret(false);
       await client.invalidateQueries({ queryKey: ["institute", "chat", candidateUserId] });
+      await client.invalidateQueries({ queryKey: ["institute", "chat", "inbox"] });
     },
   });
   const messages = chat.data?.messages ?? [];
@@ -191,6 +192,13 @@ export function InstituteStudentPage() {
     },
     onError: (e) => { setConfirm(null); toast.error(errorMessage(e)); },
   });
+
+  const query = params.toString();
+  useEffect(() => {
+    const assignmentId = data?.assignment?.id;
+    if (!id || !assignmentId || id === assignmentId) return;
+    navigate(`/institute/students/${assignmentId}${query ? `?${query}` : ""}`, { replace: true });
+  }, [data?.assignment?.id, id, navigate, query]);
 
   if (isLoading) return <Spinner />;
   if (error || !data) return <Alert kind="error">{errorMessage(error)}</Alert>;

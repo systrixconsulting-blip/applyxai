@@ -461,8 +461,14 @@ export const meApi = {
 };
 
 export type InstituteChatInboxItem = {
-  thread: SupportThread & { candidate_user_id?: string; institute_id?: string };
-  candidate: { id: string; email: string; name: string };
+  thread: SupportThread & { candidate_user_id?: string; institute_id?: string; last_message_at?: string | null };
+  candidate: {
+    id: string;
+    email: string;
+    name: string;
+    assignment_id?: string | null;
+    assignment_status?: string | null;
+  };
   last_message: SupportMessage | null;
 };
 
@@ -487,6 +493,8 @@ export const instituteChat = {
     }),
   inbox: () =>
     request<{ items: InstituteChatInboxItem[] }>("/institute/chat/inbox").then((d) => d.items),
+  unreadCount: () =>
+    request<{ count: number }>("/institute/chat/unread-count").then((d) => Number(d.count || 0)),
   staffThread: (candidateId: string) =>
     request<{ thread: SupportThread; messages: SupportMessage[] }>(`/institute/chat/students/${candidateId}`),
   staffSend: (candidateId: string, body: string, opts?: { secret?: boolean }) =>
@@ -1049,6 +1057,11 @@ export const admin = {
   institutePassword: (id: string, password: string) =>
     request<{ ok: true }>(`/admin/institutes/${id}/password`, { method: "POST", body: { password } }),
   instituteLoginAs: (id: string) => request<{ user: User }>(`/admin/institutes/${id}/login-as`, { method: "POST" }),
+  grantInstituteSaas: (id: string, body: { plan: string; months?: number; note?: string }) =>
+    request<{ subscription: Subscription | null; plan?: string }>(`/admin/institutes/${id}/grant-saas`, {
+      method: "POST",
+      body: { plan: body.plan, months: body.months ?? 12, note: body.note || "" },
+    }),
   instituteDomains: (id: string, query: Paged = {}) =>
     request<Page<InstituteDomain>>(`/admin/institutes/${id}/domains`, { query }),
   registerInstituteDomain: (id: string, body: { hostname: string; domain_type: InstituteDomainType }) =>
@@ -1311,6 +1324,30 @@ export const institute = {
   },
   release: (id: string) => request<{ assignment: InstituteAssignment }>(`/institute/students/${id}/release`, { method: "POST" }),
   suspend: (id: string) => request<{ assignment: InstituteAssignment }>(`/institute/students/${id}/suspend`, { method: "POST" }),
+  bulkSuspendStudents: (ids: string[]) =>
+    request<{ suspended: number }>("/institute/students/bulk-suspend", { method: "POST", body: { ids } }),
+  bulkReleaseStudents: (ids: string[]) =>
+    request<{ released: number }>("/institute/students/bulk-release", { method: "POST", body: { ids } }),
+  applications: (query: Paged & { q?: string; status?: string } = {}) =>
+    request<Page<Record<string, unknown>>>("/institute/applications", { query }),
+  deleteApplication: (id: string) =>
+    request<{ deleted: string }>(`/institute/applications/${id}`, { method: "DELETE" }),
+  bulkDeleteApplications: (ids: string[]) =>
+    request<{ deleted: number }>("/institute/applications/bulk-delete", { method: "POST", body: { ids } }),
+  interviews: (query: Paged & { q?: string; status?: string } = {}) =>
+    request<Page<Record<string, unknown>>>("/institute/interviews", { query }),
+  deleteInterview: (id: string) =>
+    request<{ deleted: string }>(`/institute/interviews/${id}`, { method: "DELETE" }),
+  bulkDeleteInterviews: (ids: string[]) =>
+    request<{ deleted: number }>("/institute/interviews/bulk-delete", { method: "POST", body: { ids } }),
+  offers: (query: Paged & { q?: string; status?: string } = {}) =>
+    request<Page<Record<string, unknown>>>("/institute/offers", { query }),
+  offer: (id: string) =>
+    request<Record<string, unknown>>(`/institute/offers/${id}`),
+  deleteOffer: (id: string) =>
+    request<{ deleted: string }>(`/institute/offers/${id}`, { method: "DELETE" }),
+  bulkDeleteOffers: (ids: string[]) =>
+    request<{ deleted: number }>("/institute/offers/bulk-delete", { method: "POST", body: { ids } }),
   /** @deprecated Prefer Students + Billing (per-student). Seat rows retained for bookkeeping. */
   seats: () => request<{
     items: InstituteSeat[];
@@ -1319,22 +1356,383 @@ export const institute = {
     deprecated_ui?: boolean;
     message?: string;
   }>("/institute/seats"),
-  plans: () => request<{ plans: Plan[] }>("/institute/plans").then((d) => d.plans),
-  /** @deprecated Prefer Students + Billing. Pack subscription UI is retired. */
+  plans: () => request<{
+    plans: Plan[];
+    saas_tiers?: Plan[];
+    student_packages?: Plan[];
+  }>("/institute/plans"),
   subscription: () => request<{
     subscription: Subscription | null;
     seats: SeatCounts;
     billing_model?: string;
+    entitlements?: Record<string, unknown>;
     deprecated_ui?: boolean;
     message?: string;
   }>("/institute/subscription"),
-  /** @deprecated Prefer institute.studentCheckout for per-student advances. */
   checkout: (plan: string) => request<CheckoutResult>("/institute/subscription/checkout", { method: "POST", body: { plan } }),
+  scheduleDowngrade: (plan: string) =>
+    request<{ subscription: Subscription | null }>("/institute/subscription/downgrade", { method: "POST", body: { plan } }),
+  clearDowngrade: () =>
+    request<{ subscription: Subscription | null }>("/institute/subscription/downgrade", { method: "DELETE" }),
+  campus: {
+    entitlements: () => request<Record<string, unknown>>("/institute/campus/entitlements"),
+    analytics: () => request<Record<string, number>>("/institute/campus/analytics"),
+    trainers: (query: Paged & { q?: string; status?: string; specialty?: string; visibility?: string } = {}) =>
+      request<Page<Record<string, unknown>>>("/institute/campus/trainers", { query }),
+    saveTrainer: (body: Record<string, unknown>, id?: string) =>
+      id
+        ? request<Record<string, unknown>>(`/institute/campus/trainers/${id}`, { method: "PUT", body })
+        : request<Record<string, unknown>>("/institute/campus/trainers", { method: "POST", body }),
+    getTrainer: (id: string) => request<Record<string, unknown>>(`/institute/campus/trainers/${id}`),
+    deleteTrainer: (id: string) =>
+      request<{ deleted: string }>(`/institute/campus/trainers/${id}`, { method: "DELETE" }),
+    bulkDeleteTrainers: (ids: string[]) =>
+      request<{ deleted: number }>("/institute/campus/trainers/bulk-delete", { method: "POST", body: { ids } }),
+    courses: (query: Paged & { q?: string; status?: string; category?: string } = {}) =>
+      request<Page<Record<string, unknown>>>("/institute/campus/courses", { query }),
+    getCourse: (id: string) => request<Record<string, unknown>>(`/institute/campus/courses/${id}`),
+    saveCourse: (body: Record<string, unknown>, id?: string) =>
+      id
+        ? request<Record<string, unknown>>(`/institute/campus/courses/${id}`, { method: "PUT", body })
+        : request<Record<string, unknown>>("/institute/campus/courses", { method: "POST", body }),
+    deleteCourse: (id: string) =>
+      request<{ deleted: string }>(`/institute/campus/courses/${id}`, { method: "DELETE" }),
+    bulkDeleteCourses: (ids: string[]) =>
+      request<{ deleted: number }>("/institute/campus/courses/bulk-delete", { method: "POST", body: { ids } }),
+    uploadCourseMedia: (file: File, kind: "image" | "video" | "pdf") => {
+      const form = new FormData();
+      form.append("file", file);
+      return request<{ url: string; kind: string; ext: string; bytes: number }>(
+        `/institute/campus/uploads?kind=${encodeURIComponent(kind)}`,
+        { method: "POST", form },
+      );
+    },
+    batches: (course_id?: string) =>
+      request<{ items: Record<string, unknown>[] }>("/institute/campus/batches", { query: { course_id } }),
+    createBatch: (body: Record<string, unknown>) =>
+      request<Record<string, unknown>>("/institute/campus/batches", { method: "POST", body }),
+    batchEnrollments: (query: { course_id?: string; batch_id?: string } = {}) =>
+      request<{ items: Record<string, unknown>[] }>("/institute/campus/batch-enrollments", { query }),
+    enrollBatchStudents: (body: Record<string, unknown>) =>
+      request<Record<string, unknown>>("/institute/campus/batch-enrollments", { method: "POST", body }),
+    courseStudents: (query: { course_id?: string; batch_id?: string } = {}) =>
+      request<{ items: Record<string, unknown>[] }>("/institute/campus/course-students", { query }),
+    attendance: (query: Paged & { q?: string; present?: string; batch_id?: string } = {}) =>
+      request<Page<Record<string, unknown>>>("/institute/campus/attendance", { query }),
+    markAttendance: (body: Record<string, unknown>) =>
+      request<Record<string, unknown>>("/institute/campus/attendance", { method: "POST", body }),
+    deleteAttendance: (id: string) =>
+      request<{ deleted: string }>(`/institute/campus/attendance/${id}`, { method: "DELETE" }),
+    bulkDeleteAttendance: (ids: string[]) =>
+      request<{ deleted: number }>("/institute/campus/attendance/bulk-delete", { method: "POST", body: { ids } }),
+    liveClasses: (query: Paged & { q?: string; status?: string } = {}) =>
+      request<Page<Record<string, unknown>>>("/institute/campus/live-classes", { query }),
+    getLiveClass: (id: string) => request<Record<string, unknown>>(`/institute/campus/live-classes/${id}`),
+    createLiveClass: (body: Record<string, unknown>) =>
+      request<Record<string, unknown>>("/institute/campus/live-classes", { method: "POST", body }),
+    saveLiveClass: (body: Record<string, unknown>, id?: string) =>
+      id
+        ? request<Record<string, unknown>>(`/institute/campus/live-classes/${id}`, { method: "PUT", body })
+        : request<Record<string, unknown>>("/institute/campus/live-classes", { method: "POST", body }),
+    deleteLiveClass: (id: string) =>
+      request<{ deleted: string }>(`/institute/campus/live-classes/${id}`, { method: "DELETE" }),
+    bulkDeleteLiveClasses: (ids: string[]) =>
+      request<{ deleted: number }>("/institute/campus/live-classes/bulk-delete", { method: "POST", body: { ids } }),
+    zoom: () => request<Record<string, unknown>>("/institute/campus/zoom"),
+    saveZoom: (body: Record<string, unknown>) =>
+      request<Record<string, unknown>>("/institute/campus/zoom", { method: "PUT", body }),
+    assessments: (query: Paged & { q?: string; status?: string } = {}) =>
+      request<Page<Record<string, unknown>>>("/institute/campus/assessments", { query }),
+    getAssessment: (id: string) => request<Record<string, unknown>>(`/institute/campus/assessments/${id}`),
+    saveAssessment: (body: Record<string, unknown>, id?: string) =>
+      id
+        ? request<Record<string, unknown>>(`/institute/campus/assessments/${id}`, { method: "PUT", body })
+        : request<Record<string, unknown>>("/institute/campus/assessments", { method: "POST", body }),
+    deleteAssessment: (id: string) =>
+      request<{ deleted: string }>(`/institute/campus/assessments/${id}`, { method: "DELETE" }),
+    bulkDeleteAssessments: (ids: string[]) =>
+      request<{ deleted: number }>("/institute/campus/assessments/bulk-delete", { method: "POST", body: { ids } }),
+    addQuestion: (id: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/institute/campus/assessments/${id}/questions`, { method: "POST", body }),
+    certificateTemplates: () =>
+      request<{ items: Record<string, unknown>[] }>("/institute/campus/certificate-templates"),
+    saveCertificateTemplate: (body: Record<string, unknown>, id?: string) =>
+      id
+        ? request<Record<string, unknown>>(`/institute/campus/certificate-templates/${id}`, { method: "PUT", body })
+        : request<Record<string, unknown>>("/institute/campus/certificate-templates", { method: "POST", body }),
+    certificates: (query: Paged & { q?: string; status?: string } = {}) =>
+      request<Page<Record<string, unknown>>>("/institute/campus/certificates", { query }),
+    issueCertificate: (body: Record<string, unknown>) =>
+      request<Record<string, unknown>>("/institute/campus/certificates", { method: "POST", body }),
+    revokeCertificate: (id: string, reason?: string) =>
+      request<Record<string, unknown>>(`/institute/campus/certificates/${id}/revoke`, { method: "POST", body: { reason } }),
+    bulkRevokeCertificates: (ids: string[], reason?: string) =>
+      request<{ revoked: number }>("/institute/campus/certificates/bulk-revoke", { method: "POST", body: { ids, reason } }),
+    blog: (query: Paged & { q?: string; status?: string } = {}) =>
+      request<Page<Record<string, unknown>>>("/institute/campus/blog", { query }),
+    getBlog: (id: string) => request<Record<string, unknown>>(`/institute/campus/blog/${id}`),
+    saveBlog: (body: Record<string, unknown>, id?: string) =>
+      id
+        ? request<Record<string, unknown>>(`/institute/campus/blog/${id}`, { method: "PUT", body })
+        : request<Record<string, unknown>>("/institute/campus/blog", { method: "POST", body }),
+    deleteBlog: (id: string) =>
+      request<{ deleted: string }>(`/institute/campus/blog/${id}`, { method: "DELETE" }),
+    bulkDeleteBlog: (ids: string[]) =>
+      request<{ deleted: number }>("/institute/campus/blog/bulk-delete", { method: "POST", body: { ids } }),
+    legal: (query: Paged & { q?: string; status?: string } = {}) =>
+      request<Page<Record<string, unknown>>>("/institute/campus/legal", { query }),
+    legalPage: (pageKey: string) =>
+      request<Record<string, unknown>>(`/institute/campus/legal/${encodeURIComponent(pageKey)}`),
+    saveLegal: (pageKey: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/institute/campus/legal/${encodeURIComponent(pageKey)}`, { method: "PUT", body }),
+    aiLegalDraft: (pageKey: string, body: Record<string, unknown> = {}) =>
+      request<{
+        ai: boolean;
+        title: string;
+        summary: string;
+        body_html: string;
+        seo_title: string;
+        seo_description: string;
+        governing_law: string;
+        retention_note: string;
+        complaint_process: string;
+      }>(`/institute/campus/legal/${encodeURIComponent(pageKey)}/ai-draft`, { method: "POST", body }),
+    deleteLegal: (pageKey: string) =>
+      request<{ deleted: string }>(`/institute/campus/legal/${encodeURIComponent(pageKey)}`, { method: "DELETE" }),
+    bulkDeleteLegal: (ids: string[]) =>
+      request<{ deleted: number }>("/institute/campus/legal/bulk-delete", { method: "POST", body: { ids } }),
+    socialAccounts: () => request<{ items: Record<string, unknown>[] }>("/institute/campus/social/accounts"),
+    connectSocial: (body: Record<string, unknown>) =>
+      request<Record<string, unknown>>("/institute/campus/social/accounts", { method: "POST", body }),
+    autoConnectSocial: (body: Record<string, unknown> = {}) =>
+      request<{ created: Record<string, unknown>[]; skipped: string[]; items: Record<string, unknown>[] }>(
+        "/institute/campus/social/accounts/auto-connect",
+        { method: "POST", body },
+      ),
+    socialAiDraft: (body: Record<string, unknown>) =>
+      request<{ variants: Record<string, unknown>; ai: boolean }>("/institute/campus/social/ai-draft", { method: "POST", body }),
+    socialPosts: (query: Paged & { q?: string; status?: string } = {}) =>
+      request<Page<Record<string, unknown>>>("/institute/campus/social/posts", { query }),
+    getSocialPost: (id: string) =>
+      request<Record<string, unknown>>(`/institute/campus/social/posts/${id}`),
+    createSocialPost: (body: Record<string, unknown>) =>
+      request<Record<string, unknown>>("/institute/campus/social/posts", { method: "POST", body }),
+    updateSocialPost: (id: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/institute/campus/social/posts/${id}`, { method: "PUT", body }),
+    approveSocialPost: (id: string, body: Record<string, unknown> = {}) =>
+      request<Record<string, unknown>>(`/institute/campus/social/posts/${id}/approve`, { method: "POST", body }),
+    publishSocialPost: (id: string, account_ids: string[]) =>
+      request<Record<string, unknown>>(`/institute/campus/social/posts/${id}/publish`, { method: "POST", body: { account_ids } }),
+    deleteSocialPost: (id: string) =>
+      request<{ deleted: string }>(`/institute/campus/social/posts/${id}`, { method: "DELETE" }),
+    bulkDeleteSocialPosts: (ids: string[]) =>
+      request<{ deleted: number }>("/institute/campus/social/posts/bulk-delete", { method: "POST", body: { ids } }),
+    events: (query: Paged & { q?: string; status?: string } = {}) =>
+      request<Page<Record<string, unknown>>>("/institute/campus/events", { query }),
+    getEvent: (id: string) => request<Record<string, unknown>>(`/institute/campus/events/${id}`),
+    saveEvent: (body: Record<string, unknown>, id?: string) =>
+      id
+        ? request<Record<string, unknown>>(`/institute/campus/events/${id}`, { method: "PUT", body })
+        : request<Record<string, unknown>>("/institute/campus/events", { method: "POST", body }),
+    deleteEvent: (id: string) =>
+      request<{ deleted: string }>(`/institute/campus/events/${id}`, { method: "DELETE" }),
+    bulkDeleteEvents: (ids: string[]) =>
+      request<{ deleted: number }>("/institute/campus/events/bulk-delete", { method: "POST", body: { ids } }),
+    referrals: (query: Paged & { q?: string; status?: string } = {}) =>
+      request<Page<Record<string, unknown>>>("/institute/campus/referrals", { query }),
+    createReferral: (body: Record<string, unknown>) =>
+      request<Record<string, unknown>>("/institute/campus/referrals", { method: "POST", body }),
+    deleteReferral: (id: string) =>
+      request<{ deleted: string }>(`/institute/campus/referrals/${id}`, { method: "DELETE" }),
+    bulkDeleteReferrals: (ids: string[]) =>
+      request<{ deleted: number }>("/institute/campus/referrals/bulk-delete", { method: "POST", body: { ids } }),
+    whatsapp: () => request<Record<string, unknown>>("/institute/campus/whatsapp"),
+    saveWhatsapp: (body: Record<string, unknown>) =>
+      request<Record<string, unknown>>("/institute/campus/whatsapp", { method: "PUT", body }),
+    locations: (query: Paged & { q?: string; status?: string } = {}) =>
+      request<Page<Record<string, unknown>>>("/institute/campus/locations", { query }),
+    getLocation: (id: string) => request<Record<string, unknown>>(`/institute/campus/locations/${id}`),
+    createLocation: (body: Record<string, unknown>) =>
+      request<Record<string, unknown>>("/institute/campus/locations", { method: "POST", body }),
+    saveLocation: (body: Record<string, unknown>, id?: string) =>
+      id
+        ? request<Record<string, unknown>>(`/institute/campus/locations/${id}`, { method: "PUT", body })
+        : request<Record<string, unknown>>("/institute/campus/locations", { method: "POST", body }),
+    deleteLocation: (id: string) =>
+      request<{ deleted: string }>(`/institute/campus/locations/${id}`, { method: "DELETE" }),
+    bulkDeleteLocations: (ids: string[]) =>
+      request<{ deleted: number }>("/institute/campus/locations/bulk-delete", { method: "POST", body: { ids } }),
+    paymentsByok: () => request<Record<string, unknown>>("/institute/campus/payments-byok"),
+    savePaymentsByok: (body: Record<string, unknown>) =>
+      request<Record<string, unknown>>("/institute/campus/payments-byok", { method: "PUT", body }),
+    feePlans: () => request<{ items: Record<string, unknown>[] }>("/institute/campus/fee-plans"),
+    createFeePlan: (body: Record<string, unknown>) =>
+      request<Record<string, unknown>>("/institute/campus/fee-plans", { method: "POST", body }),
+    studentFees: (query: Paged & { q?: string; status?: string } = {}) =>
+      request<Page<Record<string, unknown>>>("/institute/campus/student-fees", { query }),
+    createStudentFee: (body: Record<string, unknown>) =>
+      request<Record<string, unknown>>("/institute/campus/student-fees", { method: "POST", body }),
+    refundFee: (id: string, body: Record<string, unknown> = {}) =>
+      request<Record<string, unknown>>(`/institute/campus/student-fees/${id}/refund`, { method: "POST", body }),
+    bulkCancelFees: (ids: string[]) =>
+      request<{ cancelled: number; skipped: number }>("/institute/campus/student-fees/bulk-cancel", { method: "POST", body: { ids } }),
+    feePayLink: (id: string) =>
+      request<Record<string, unknown>>(`/institute/campus/student-fees/${id}/pay-link`, { method: "POST" }),
+    documents: (query: Paged & { q?: string; status?: string; user_id?: string } | string = {}) =>
+      typeof query === "string"
+        ? request<{ items: Record<string, unknown>[] }>("/institute/campus/documents", { query: { user_id: query } })
+        : request<Page<Record<string, unknown>>>("/institute/campus/documents", { query }),
+    addDocument: (body: Record<string, unknown>) =>
+      request<Record<string, unknown>>("/institute/campus/documents", { method: "POST", body }),
+    deleteDocument: (id: string) =>
+      request<{ deleted: string }>(`/institute/campus/documents/${id}`, { method: "DELETE" }),
+    bulkDeleteDocuments: (ids: string[]) =>
+      request<{ deleted: number }>("/institute/campus/documents/bulk-delete", { method: "POST", body: { ids } }),
+    parentLinks: (query: Paged & { q?: string; status?: string } = {}) =>
+      request<Page<Record<string, unknown>>>("/institute/campus/parent-links", { query }),
+    createParentLink: (body: Record<string, unknown>) =>
+      request<Record<string, unknown>>("/institute/campus/parent-links", { method: "POST", body }),
+    deleteParentLink: (id: string) =>
+      request<{ deleted: string }>(`/institute/campus/parent-links/${id}`, { method: "DELETE" }),
+    bulkDeleteParentLinks: (ids: string[]) =>
+      request<{ deleted: number }>("/institute/campus/parent-links/bulk-delete", { method: "POST", body: { ids } }),
+    enquiries: (query: Paged & { q?: string; status?: string; board?: boolean } = {}) =>
+      request<{ stages?: string[]; items: Record<string, Record<string, unknown>[]> | Record<string, unknown>[]; total?: number; page?: number; page_size?: number }>(
+        "/institute/campus/enquiries",
+        { query },
+      ),
+    setEnquiryStage: (id: string, status: string) =>
+      request<Record<string, unknown>>(`/institute/campus/enquiries/${id}`, { method: "PATCH", body: { status } }),
+    bulkArchiveEnquiries: (ids: string[]) =>
+      request<{ archived: number }>("/institute/campus/enquiries/bulk-archive", { method: "POST", body: { ids } }),
+    aiSiteStatus: () =>
+      request<{
+        current: { site_seo_title: string; site_headline: string; site_tagline: string; frontend_theme: string };
+        history: Array<{
+          id: string;
+          brief: string;
+          applied: Record<string, string>;
+          source: string;
+          created_at: string;
+        }>;
+      }>("/institute/campus/ai-site"),
+    aiSite: (body: { brief: string; tone?: string; apply?: boolean }) =>
+      request<{
+        draft?: Record<string, string>;
+        applied?: Record<string, string> | null;
+        current?: Record<string, string>;
+        history?: Array<Record<string, unknown>>;
+        ai: boolean;
+      }>("/institute/campus/ai-site", { method: "POST", body }),
+    aiSiteApply: (body: { fields: Record<string, string>; brief?: string; source?: string }) =>
+      request<{
+        applied: Record<string, string>;
+        current: Record<string, string>;
+        history: Array<Record<string, unknown>>;
+        ai: boolean;
+      }>("/institute/campus/ai-site/apply", { method: "POST", body }),
+    homeAiDraft: (section: string, body: { brief?: string; tone?: string } = {}) =>
+      request<{ section: string; fields: Record<string, string>; ai: boolean }>(
+        `/institute/campus/home/${encodeURIComponent(section)}/ai-draft`,
+        { method: "POST", body },
+      ),
+    mediaLibrary: (query: Paged & { q?: string; status?: string } = {}) =>
+      request<Page<Record<string, unknown>>>("/institute/campus/media-library", { query }),
+    uploadMediaLibrary: (file: File, kind: "image" | "video" = "image") => {
+      const form = new FormData();
+      form.append("file", file);
+      return request<Record<string, unknown>>(
+        `/institute/campus/media-library?kind=${encodeURIComponent(kind)}`,
+        { method: "POST", form },
+      );
+    },
+    updateMediaLibrary: (id: string, body: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/institute/campus/media-library/${id}`, { method: "PATCH", body }),
+    deleteMediaLibrary: (id: string) =>
+      request<{ deleted: string }>(`/institute/campus/media-library/${id}`, { method: "DELETE" }),
+    bulkDeleteMediaLibrary: (ids: string[]) =>
+      request<{ deleted: number }>("/institute/campus/media-library/bulk-delete", { method: "POST", body: { ids } }),
+    permissionsCatalog: () => request<{ items: { key: string; label: string }[] }>("/institute/campus/permissions"),
+    roles: (query: Paged & { q?: string; status?: string } = {}) =>
+      request<Page<Record<string, unknown>>>("/institute/campus/roles", { query }),
+    saveRole: (body: Record<string, unknown>, id?: string) =>
+      id
+        ? request<Record<string, unknown>>(`/institute/campus/roles/${id}`, { method: "PUT", body })
+        : request<Record<string, unknown>>("/institute/campus/roles", { method: "POST", body }),
+    deleteRole: (id: string) => request<{ deleted: string }>(`/institute/campus/roles/${id}`, { method: "DELETE" }),
+    bulkDeleteRoles: (ids: string[]) =>
+      request<{ deleted: number }>("/institute/campus/roles/bulk-delete", { method: "POST", body: { ids } }),
+    team: (query: Paged & { q?: string; status?: string } = {}) =>
+      request<Page<Record<string, unknown>>>("/institute/campus/team", { query }),
+    inviteTeam: (body: Record<string, unknown>) =>
+      request<Record<string, unknown>>("/institute/campus/team/invite", { method: "POST", body }),
+    assignTeamRole: (memberId: string, custom_role_id: string | null) =>
+      request<Record<string, unknown>>(`/institute/campus/team/${memberId}`, {
+        method: "PATCH",
+        body: { custom_role_id },
+      }),
+    socialOauthStart: (network: string) =>
+      request<{ network: string; mode: string; authorize_url: string; state?: string; message?: string }>(
+        `/institute/campus/social/oauth/${encodeURIComponent(network)}/start`,
+      ),
+    aiSiteRestore: (historyId: string) =>
+      request<{
+        applied: Record<string, string>;
+        current: Record<string, string>;
+        history: Array<Record<string, unknown>>;
+        ai: boolean;
+      }>(`/institute/campus/ai-site/restore/${encodeURIComponent(historyId)}`, { method: "POST" }),
+    aiKeys: () =>
+      request<{ enabled: boolean; base_url: string; model: string; api_key_configured: boolean }>("/institute/campus/ai-keys"),
+    saveAiKeys: (body: Record<string, unknown>) =>
+      request<{ enabled: boolean; base_url: string; model: string; api_key_configured: boolean }>("/institute/campus/ai-keys", {
+        method: "PUT",
+        body,
+      }),
+    whatsappTest: (body: Record<string, unknown>) =>
+      request<Record<string, unknown>>("/institute/campus/whatsapp/test", { method: "POST", body }),
+    certificatePdfUrl: (id: string) => `/api/institute/campus/certificates/${id}/pdf`,
+    certificateImageUrl: (id: string) => `/api/institute/campus/certificates/${id}/image`,
+    downloadCertificatePdf: (id: string, filename = "certificate.pdf") =>
+      downloadBinary(`/institute/campus/certificates/${id}/pdf`, { fallbackFilename: filename }),
+    downloadCertificateImage: (id: string, filename = "certificate.png") =>
+      downloadBinary(`/institute/campus/certificates/${id}/image`, { fallbackFilename: filename }),
+  },
+  meCampus: {
+    certificates: () => request<{ items: Record<string, unknown>[] }>("/me/campus/certificates"),
+    fees: () => request<{ items: Record<string, unknown>[] }>("/me/campus/fees"),
+    feePayLink: (id: string) =>
+      request<{ payment_url?: string }>("/me/campus/fees/" + id + "/pay-link", { method: "POST" }),
+    liveClasses: () => request<{ items: Record<string, unknown>[] }>("/me/campus/live-classes"),
+    assessments: () => request<{ items: Record<string, unknown>[] }>("/me/campus/assessments"),
+    submitAttempt: (id: string, answers: Record<string, unknown>) =>
+      request<Record<string, unknown>>(`/me/campus/assessments/${id}/attempts`, { method: "POST", body: { answers } }),
+  },
+  siteCampusOs: {
+    verify: (code: string) => request<Record<string, unknown>>(`/site/campus-os/verify/${encodeURIComponent(code)}`),
+    courses: () => request<{ items: Record<string, unknown>[] }>("/site/campus-os/catalogue/courses"),
+    course: (slugOrId: string) =>
+      request<Record<string, unknown>>(`/site/campus-os/catalogue/courses/${encodeURIComponent(slugOrId)}`),
+    blog: () => request<{ items: Record<string, unknown>[] }>("/site/campus-os/catalogue/blog"),
+    blogPost: (slugOrId: string) =>
+      request<Record<string, unknown>>(`/site/campus-os/catalogue/blog/${encodeURIComponent(slugOrId)}`),
+    trainers: () => request<{ items: Record<string, unknown>[] }>("/site/campus-os/catalogue/trainers"),
+    trainer: (id: string) =>
+      request<Record<string, unknown>>(`/site/campus-os/catalogue/trainers/${encodeURIComponent(id)}`),
+    gallery: () => request<{ items: Record<string, unknown>[] }>("/site/campus-os/catalogue/gallery"),
+    legal: (pageKey: string) => request<Record<string, unknown> | null>(`/site/campus-os/catalogue/legal/${pageKey}`),
+    register: (body: Record<string, unknown>) =>
+      request<Record<string, unknown>>("/site/campus-os/register", { method: "POST", body }),
+    certificatePdfUrl: (code: string) => `/api/site/campus-os/certificates/${encodeURIComponent(code)}/pdf`,
+    certificateImageUrl: (code: string) => `/api/site/campus-os/certificates/${encodeURIComponent(code)}/image`,
+  },
   reports: () => request<InstituteReports>("/institute/reports"),
   enquiryMarket: (q: string) =>
     request<InstituteEnquiryMarket>("/institute/enquiry-market", { query: { q } }),
-  contactRequests: (query: Paged & { status?: string } = {}) =>
+  contactRequests: (query: Paged & { status?: string; q?: string } = {}) =>
     request<Page<InstituteContactRequest>>("/institute/contact-requests", { query }),
+  bulkArchiveContactRequests: (ids: string[]) =>
+    request<{ archived: number }>("/institute/contact-requests/bulk-archive", { method: "POST", body: { ids } }),
   contactRequestSummary: () =>
     request<InstituteContactRequestSummary>("/institute/contact-requests/summary"),
   updateContactRequest: (id: string, status: "new" | "read" | "archived") =>

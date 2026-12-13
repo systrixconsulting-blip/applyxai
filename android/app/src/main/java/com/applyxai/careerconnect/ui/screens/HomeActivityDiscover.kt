@@ -91,6 +91,7 @@ fun HomeScreen(
     onOpenDiscover: () -> Unit,
     onOpenMockInterviews: () -> Unit,
     onOpenLiveInterviews: () -> Unit,
+    onOpenCampus: () -> Unit = {},
     onRefreshUser: suspend () -> Unit,
 ) {
     var jobsMatched by remember { mutableIntStateOf(0) }
@@ -176,9 +177,34 @@ fun HomeScreen(
             }
 
             if (user?.instituteManaged == true) {
-                SoftCard {
+                SoftCard(onClick = onOpenCampus) {
                     Text("Campus partner", style = MaterialTheme.typography.titleMedium)
                     Text(user.instituteName ?: "Your training institute", style = MaterialTheme.typography.bodyMedium, color = SoftInk)
+                    val tier = user.instituteTier?.takeIf { it.isNotBlank() }
+                    if (tier != null) {
+                        Text(
+                            "Campus plan: $tier",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SoftInk,
+                        )
+                    }
+                    val modules = user.instituteModules
+                    val extras = listOfNotNull(
+                        "courses".takeIf { modules["courses"] == true },
+                        "certificates".takeIf { modules["certificates"] == true },
+                        "fee_plans".takeIf { modules["fee_plans"] == true },
+                        "live_classes".takeIf { modules["live_classes"] == true },
+                        "assessments".takeIf { modules["assessments"] == true },
+                    )
+                    if (extras.isNotEmpty()) {
+                        Text(
+                            "Unlocked: ${extras.joinToString(", ")} · Open ›",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Violet,
+                        )
+                    } else {
+                        Text("Open campus ›", style = MaterialTheme.typography.labelLarge, color = Violet)
+                    }
                 }
             }
 

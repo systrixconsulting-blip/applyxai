@@ -2255,9 +2255,25 @@ def _plan_admin_out(db: Session, plan: Plan, now: datetime) -> dict:
         "advance_percent": int(limits.get("advance_percent") or ADVANCE_PERCENT),
     }
     if kind == PlanKind.INSTITUTE.value:
-        out_limits["seats"] = int(limits.get("seats") or 1)
+        out_limits["seats"] = int(limits.get("seats") or 0)
         out_limits["white_label"] = bool(limits.get("white_label"))
         out_limits["white_label_setup_cents"] = int(limits.get("white_label_setup_cents") or 0)
+        out_limits["campus_saas"] = bool(limits.get("campus_saas"))
+        if limits.get("campus_tier"):
+            out_limits["campus_tier"] = str(limits.get("campus_tier"))
+        modules = limits.get("modules")
+        if isinstance(modules, list):
+            out_limits["modules"] = [str(m) for m in modules]
+        for key in (
+            "locations_max", "staff_seats_max", "courses_max", "tests_max",
+            "certs_per_year_max", "blog_posts_max", "social_accounts_max",
+            "ai_gens_per_month_max", "storage_mb_max",
+        ):
+            if key in limits and limits[key] is not None:
+                try:
+                    out_limits[key] = int(limits[key])
+                except (TypeError, ValueError):
+                    pass
     subscribers = db.scalar(select(func.count()).select_from(Subscription)
                             .where(Subscription.plan_id == plan.id, *_entitled_filter(now)))
     return {**billing_service.plan_out(plan), "kind": kind, "is_active": plan.is_active, "sort_order": plan.sort_order,
@@ -2282,7 +2298,8 @@ def _validate_plan_pricing(code: str, price_cents: int, *, is_active: bool) -> N
 
 def create_plan(db: Session, admin: User, provider: PaymentProvider, *, code: str, name: str, kind: str,
                 price_cents: int, applications_per_month: int, mock_interviews_per_month: int, is_active: bool,
-                sort_order: int, seats: int | None = None, resumes_per_month: int | None = None) -> dict:
+                sort_order: int, seats: int | None = None, resumes_per_month: int | None = None,
+                white_label: bool | None = None, white_label_setup_cents: int | None = None, **_extra) -> dict:
     from backend.app.models.enums import PlanKind
 
     billing_service.seed_plans(db)
@@ -2313,8 +2330,8 @@ def create_plan(db: Session, admin: User, provider: PaymentProvider, *, code: st
         if seat_count < 1:
             raise AppError("VALIDATION_ERROR", "Institute plans need at least one seat.", 422)
         limits["seats"] = seat_count
-        limits["white_label"] = True
-        limits["white_label_setup_cents"] = 0
+        limits["white_label"] = True if white_label is None else bool(white_label)
+        limits["white_label_setup_cents"] = int(white_label_setup_cents or 0)
     plan = Plan(
         code=code,
         name=name.strip(),
@@ -2356,9 +2373,22 @@ def delete_plan(db: Session, admin: User, code: str) -> dict:
     return {"deleted": code}
 
 
+_CAMPUS_CAP_KEYS = (
+    "locations_max", "staff_seats_max", "courses_max", "tests_max",
+    "certs_per_year_max", "blog_posts_max", "social_accounts_max",
+    "ai_gens_per_month_max", "storage_mb_max",
+)
+
+
 def update_plan(db: Session, admin: User, provider: PaymentProvider, code: str, *, name: str, price_cents: int,
                 applications_per_month: int, mock_interviews_per_month: int, is_active: bool, sort_order: int,
-                seats: int | None = None, resumes_per_month: int | None = None) -> dict:
+                seats: int | None = None, resumes_per_month: int | None = None,
+                white_label: bool | None = None, white_label_setup_cents: int | None = None,
+                locations_max: int | None = None, staff_seats_max: int | None = None,
+                courses_max: int | None = None, tests_max: int | None = None,
+                certs_per_year_max: int | None = None, blog_posts_max: int | None = None,
+                social_accounts_max: int | None = None, ai_gens_per_month_max: int | None = None,
+                storage_mb_max: int | None = None) -> dict:
     billing_service.seed_plans(db)
     plan = db.scalar(select(Plan).where(Plan.code == code))
     if plan is None:
@@ -2383,10 +2413,44 @@ def update_plan(db: Session, admin: User, provider: PaymentProvider, code: str, 
         "advance_percent": int(prev.get("advance_percent") or ADVANCE_PERCENT),
     }
     if _plan_kind(plan) == PlanKind.INSTITUTE.value:
-        existing = prev.get("seats") or PLAN_LIMITS.get(code, {}).get("seats") or 1
+        seeded = PLAN_LIMITS.get(code, {})
+        is_saas = bool(prev.get("campus_saas") or seeded.get("campus_saas"))
+        existing = prev.get("seats")
+        if existing is None:
+            existing = seeded.get("seats", 1)
         next_limits["seats"] = int(seats if seats is not None else existing)
-        next_limits["white_label"] = bool(prev.get("white_label", True))
-        next_limits["white_label_setup_cents"] = int(prev.get("white_label_setup_cents") or 0)
+        if not is_saas and next_limits["seats"] < 1:
+            raise AppError("VALIDATION_ERROR", "Institute plans need at least one seat.", 422)
+        next_limits["white_label"] = bool(prev.get("white_label", True)) if white_label is None else bool(white_label)
+        setup_cents = white_label_setup_cents
+        if setup_cents is None:
+            setup_cents = prev.get("white_label_setup_cents") or 0
+        next_limits["white_label_setup_cents"] = int(setup_cents)
+        # Preserve Campus OS SaaS markers + modules; allow cap overrides from admin.
+        if is_saas:
+            next_limits["campus_saas"] = True
+            next_limits["campus_tier"] = str(prev.get("campus_tier") or seeded.get("campus_tier") or "")
+            modules = prev.get("modules") or seeded.get("modules")
+            if isinstance(modules, list):
+                next_limits["modules"] = list(modules)
+            cap_overrides = {
+                "locations_max": locations_max,
+                "staff_seats_max": staff_seats_max,
+                "courses_max": courses_max,
+                "tests_max": tests_max,
+                "certs_per_year_max": certs_per_year_max,
+                "blog_posts_max": blog_posts_max,
+                "social_accounts_max": social_accounts_max,
+                "ai_gens_per_month_max": ai_gens_per_month_max,
+                "storage_mb_max": storage_mb_max,
+            }
+            for key in _CAMPUS_CAP_KEYS:
+                if cap_overrides.get(key) is not None:
+                    next_limits[key] = int(cap_overrides[key])
+                elif key in prev and prev[key] is not None:
+                    next_limits[key] = int(prev[key])
+                elif key in seeded and seeded[key] is not None:
+                    next_limits[key] = int(seeded[key])
     plan.limits = next_limits
     if price_changed and code != FREE_PLAN and provider.name != "null":
         # Razorpay plans can't change price: new subscribers get a new plan; existing ones keep theirs.

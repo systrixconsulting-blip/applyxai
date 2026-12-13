@@ -362,9 +362,22 @@
   border-radius: 12px;
   background: #f0fdfa;
   color: var(--teal);
+  overflow: hidden;
 }
 
 .ax-how-ico svg { width: 20px; height: 20px; }
+
+.ax-how-ico--image {
+  padding: 0;
+  background: #e2e8f0;
+}
+
+.ax-how-ico--image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
 
 .ax-how-rail strong {
   font-size: 0.98rem;

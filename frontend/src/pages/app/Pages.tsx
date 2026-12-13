@@ -1,15 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell } from "lucide-react";
-import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Bell, CheckCheck, MailOpen, Search } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useSession, useSetSession } from "../../auth/session";
-import { FilterChip, FilterChipBrand } from "../admin/shared";
 import { notificationLink } from "../../lib/notificationLink";
 import { formatNotificationType } from "../../lib/notificationLabel";
 import { ConfirmDialog } from "../../components/Modal";
 import { Pagination } from "../../components/Pagination";
 import { useToast } from "../../components/Toast";
-import { Alert, Button, ButtonLink, Card, cx, EmptyState, PageHeader, Spinner } from "../../components/ui";
+import { Alert, Badge, Button, ButtonLink, Card, cx, EmptyState, PageHeader, Spinner } from "../../components/ui";
 import { ApplicationPreferencesForm } from "../../features/ApplicationPreferencesForm";
 import { AutomationSettingsForm } from "../../features/AutomationSettingsForm";
 import { CustomApplicationQuestions } from "../../features/CustomApplicationQuestions";
@@ -18,8 +17,10 @@ import { SearchPreferencesForm } from "../../features/SearchPreferencesForm";
 import { TwoFactorSettings } from "../../features/TwoFactorSettings";
 import { ResumesDashboard } from "../../features/ResumesDashboard";
 import { formatDate, formatDateTime, formatRelative } from "../../lib/format";
+import { useDebounced } from "../../lib/useDebounced";
 import { errorMessage } from "../../services/api";
 import { auth, meApi, notifications, referrals } from "../../services/endpoints";
+import { FilterChips } from "../institute/campusUi";
 
 export function ResumesPage() {
   return <ResumesDashboard />;
@@ -222,17 +223,26 @@ export function SettingsPage() {
   );
 }
 
+const NOTIF_FILTERS = [
+  { value: "all", label: "All" },
+  { value: "unread", label: "Unread" },
+] as const;
+
 export function NotificationsPage() {
   const [page, setPage] = useState(1);
   const [filter, setFilter] = useState<"all" | "unread">("all");
+  const [qRaw, setQRaw] = useState("");
+  const search = useDebounced(qRaw.trim().toLowerCase(), 250);
   const client = useQueryClient();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const instituteNotifications = pathname.startsWith("/institute");
   const { data: prefs } = useQuery({
     queryKey: ["notifications", "preferences"],
     queryFn: notifications.preferences,
     staleTime: 5 * 60_000,
   });
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, isFetching } = useQuery({
     queryKey: ["notifications", "page", filter, page],
     queryFn: () => notifications.list({ page, page_size: 20, unread_only: filter === "unread" }),
   });
@@ -240,54 +250,210 @@ export function NotificationsPage() {
   const readAll = useMutation({ mutationFn: notifications.readAll, onSuccess: invalidate });
   const readOne = useMutation({ mutationFn: notifications.read, onSuccess: invalidate });
 
+  useEffect(() => {
+    setPage(1);
+  }, [filter]);
+
   const typeLabel = (type: string) => prefs?.types[type]?.label ?? formatNotificationType(type);
+
+  const items = data?.items ?? [];
+  const filtered = useMemo(() => {
+    if (!search) return items;
+    return items.filter((n) => {
+      const hay = `${n.title} ${n.body} ${n.type} ${typeLabel(n.type)}`.toLowerCase();
+      return hay.includes(search);
+    });
+  }, [items, search, prefs]);
+
+  const unreadCount = data?.unread_count ?? 0;
+  const total = data?.total ?? 0;
+  const pageUnread = items.filter((n) => !n.read_at).length;
+
+  async function openNotification(n: (typeof items)[number]) {
+    if (!n.read_at) {
+      try {
+        await readOne.mutateAsync(n.id);
+      } catch {
+        /* still open the link */
+      }
+    }
+    if (n.link) navigate(notificationLink(n.link, { type: n.type }));
+  }
 
   return (
     <>
-      <PageHeader title="Notifications" actions={data && data.unread_count > 0 && (
-        <Button variant="secondary" onClick={() => readAll.mutate()} loading={readAll.isPending}>Mark all as read</Button>
-      )} />
-      <Card className="mb-6">
-        <div className="flex flex-wrap gap-2">
-          <FilterChip active={filter === "all"} onClick={() => { setFilter("all"); setPage(1); }}>All</FilterChip>
-          <FilterChipBrand active={filter === "unread"} onClick={() => { setFilter("unread"); setPage(1); }}>Unread</FilterChipBrand>
-        </div>
-      </Card>
-      {isLoading ? <Spinner /> : error || !data ? <Alert kind="error">{errorMessage(error)}</Alert> : data.total === 0 ? (
-        <Card>
-          <EmptyState icon={<Bell className="h-10 w-10" />} title={filter === "unread" ? "No unread notifications" : "No notifications"}>
-            {filter === "unread"
-              ? "You're all caught up."
-              : "We'll let you know when a run finishes or something needs your attention."}
-          </EmptyState>
-        </Card>
+      <PageHeader
+        title="Notifications"
+        description={
+          instituteNotifications
+            ? "Campus messages, invites, and activity for your institute."
+            : "Run updates and account alerts in one place."
+        }
+        actions={
+          unreadCount > 0 ? (
+            <Button variant="secondary" onClick={() => readAll.mutate()} loading={readAll.isPending}>
+              <CheckCheck className="h-4 w-4" aria-hidden />
+              Mark all as read
+            </Button>
+          ) : null
+        }
+      />
+
+      {isLoading && !data ? (
+        <Spinner />
+      ) : error || !data ? (
+        <Alert kind="error">{errorMessage(error)}</Alert>
       ) : (
-        <Card>
-          <ul className="-my-2 divide-y divide-slate-100">
-            {data.items.map((n) => (
-              <li key={n.id}>
-                <button
-                  type="button"
-                  className="flex w-full gap-3 py-3 text-left"
-                  onClick={() => {
-                    if (!n.read_at) readOne.mutate(n.id);
-                    if (n.link) navigate(notificationLink(n.link));
-                  }}
-                >
-                  <span className={cx("mt-1.5 h-2 w-2 shrink-0 rounded-full", n.read_at ? "bg-transparent" : "bg-brand-600")} aria-hidden />
-                  <span className="flex-1">
-                    <span className="block text-xs font-medium text-slate-500">{typeLabel(n.type)}</span>
-                    <span className="block font-medium text-slate-900">{n.title}</span>
-                    {n.body && <span className="block text-sm text-slate-600">{n.body}</span>}
-                    <span className="block text-xs text-slate-400">{formatRelative(n.created_at)}</span>
-                  </span>
-                  {!n.read_at && <span className="sr-only">Unread</span>}
-                </button>
-              </li>
-            ))}
-          </ul>
-          <Pagination page={data.page} pageSize={data.page_size} total={data.total} onPage={setPage} />
-        </Card>
+        <div className="space-y-6">
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="ax-inst-panel px-5 py-4">
+              <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-slate-50 text-brand-700 ring-1 ring-slate-200/80">
+                <Bell className="h-4 w-4" aria-hidden />
+              </span>
+              <p className="mt-3 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">All notifications</p>
+              <p className="mt-1 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">{total.toLocaleString()}</p>
+              <p className="mt-1 text-sm text-slate-500">Matching filters</p>
+            </div>
+            <div className="ax-inst-panel px-5 py-4">
+              <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-slate-50 text-brand-700 ring-1 ring-slate-200/80">
+                <MailOpen className="h-4 w-4" aria-hidden />
+              </span>
+              <p className="mt-3 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">Unread</p>
+              <p className="mt-1 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">{unreadCount.toLocaleString()}</p>
+              <p className="mt-1 text-sm text-slate-500">Needs attention</p>
+            </div>
+            <div className="ax-inst-panel px-5 py-4">
+              <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-slate-50 text-brand-700 ring-1 ring-slate-200/80">
+                <CheckCheck className="h-4 w-4" aria-hidden />
+              </span>
+              <p className="mt-3 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">Unread on page</p>
+              <p className="mt-1 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">{pageUnread.toLocaleString()}</p>
+              <p className="mt-1 text-sm text-slate-500">Current page</p>
+            </div>
+          </div>
+
+          <section className="ax-inst-panel overflow-hidden">
+            <div className="border-b border-slate-100 bg-gradient-to-r from-slate-50/90 via-white to-white px-4 py-4 sm:px-5">
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                <div>
+                  <h2 className="text-base font-semibold text-slate-900">Notification list</h2>
+                  <p className="mt-0.5 text-sm text-slate-500">
+                    {total.toLocaleString()} total · page {page}
+                    {isFetching ? " · updating…" : ""}
+                  </p>
+                </div>
+                <label className="relative block w-full lg:max-w-md lg:min-w-[20rem]">
+                  <span className="sr-only">Search notifications</span>
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden />
+                  <input
+                    value={qRaw}
+                    onChange={(e) => setQRaw(e.target.value)}
+                    placeholder="Search title, type, or message…"
+                    className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-3 text-sm text-slate-900 shadow-sm outline-none ring-brand-500/30 placeholder:text-slate-400 focus:border-brand-300 focus:ring-2"
+                  />
+                </label>
+              </div>
+              <div className="mt-3">
+                <FilterChips
+                  options={[...NOTIF_FILTERS]}
+                  value={filter}
+                  onChange={(v) => setFilter(v === "unread" ? "unread" : "all")}
+                />
+              </div>
+            </div>
+
+            <div className="p-0">
+              {!total ? (
+                <div className="p-6">
+                  <EmptyState
+                    icon={<Bell className="h-8 w-8" aria-hidden />}
+                    title={filter === "unread" ? "No unread notifications" : "No notifications"}
+                  >
+                    {filter === "unread"
+                      ? "You're all caught up."
+                      : instituteNotifications
+                        ? "Student enrollments, fee reminders, and campus activity will show up here."
+                        : "We'll let you know when a run finishes or something needs your attention."}
+                  </EmptyState>
+                </div>
+              ) : !filtered.length ? (
+                <div className="p-6">
+                  <EmptyState icon={<Search className="h-8 w-8" aria-hidden />} title="No notifications match your search" />
+                </div>
+              ) : (
+                <>
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[56rem] text-left text-sm">
+                      <thead>
+                        <tr className="border-b border-slate-200 bg-slate-50/80 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                          <th className="px-4 py-3 sm:px-5">Status</th>
+                          <th className="px-3 py-3">Type</th>
+                          <th className="px-3 py-3">Message</th>
+                          <th className="px-3 py-3">Received</th>
+                          <th className="px-4 py-3 text-right sm:px-5">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {filtered.map((n) => {
+                          const unread = !n.read_at;
+                          return (
+                            <tr
+                              key={n.id}
+                              className={cx("align-top hover:bg-slate-50/80", unread && "bg-brand-50/30")}
+                            >
+                              <td className="px-4 py-3 sm:px-5">
+                                <Badge tone={unread ? "brand" : "slate"}>{unread ? "Unread" : "Read"}</Badge>
+                              </td>
+                              <td className="px-3 py-3">
+                                <p className="font-medium text-slate-800">{typeLabel(n.type)}</p>
+                              </td>
+                              <td className="px-3 py-3">
+                                <button
+                                  type="button"
+                                  className="max-w-xl text-left"
+                                  onClick={() => void openNotification(n)}
+                                >
+                                  <span className="block font-medium text-slate-900 hover:text-brand-700">{n.title}</span>
+                                  {n.body ? (
+                                    <span className="mt-0.5 block text-sm text-slate-600 line-clamp-2">{n.body}</span>
+                                  ) : null}
+                                </button>
+                              </td>
+                              <td className="px-3 py-3 whitespace-nowrap">
+                                <p className="text-slate-800">{formatRelative(n.created_at)}</p>
+                                <p className="mt-0.5 text-xs text-slate-500">{formatDateTime(n.created_at)}</p>
+                              </td>
+                              <td className="px-4 py-3 sm:px-5">
+                                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                  <Button size="sm" variant="secondary" onClick={() => void openNotification(n)}>
+                                    Open
+                                  </Button>
+                                  {unread ? (
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      disabled={readOne.isPending}
+                                      onClick={() => readOne.mutate(n.id)}
+                                    >
+                                      Mark read
+                                    </Button>
+                                  ) : null}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="border-t border-slate-100 px-4 py-3 sm:px-5">
+                    <Pagination page={data.page} pageSize={data.page_size} total={data.total} onPage={setPage} />
+                  </div>
+                </>
+              )}
+            </div>
+          </section>
+        </div>
       )}
     </>
   );

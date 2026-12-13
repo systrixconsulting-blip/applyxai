@@ -1,31 +1,11 @@
 import { Link } from "react-router-dom";
 import {
   FeatureGlyph,
-  IconApply,
-  IconChart,
   IconChat,
   IconPath,
-  IconResume,
-  IconSearch,
   IconSpark,
 } from "../../features/marketing/LandingIcons";
 import { useMarketingReveal } from "../../hooks/useMarketingReveal";
-
-const FEATURES = [
-  { icon: "filter", title: "AI Job Discovery", text: "Find relevant jobs from thousands of companies using LinkedIn filters you already know.", tone: 1 },
-  { icon: "file-text", title: "Resume Builder", text: "Create ATS-friendly, job-specific resumes from your master resume — without inventing facts.", tone: 2 },
-  { icon: "bot", title: "Guided Apply", text: "Prepare applications in your workspace. Live auto-submit stays off until destinations are enabled and approved.", tone: 3 },
-  { icon: "bar-chart", title: "Application Tracking", text: "Track status, responses, and next steps. Export the full history to CSV anytime.", tone: 4 },
-  { icon: "skip", title: "Smart Skipping", text: "Skip roles with words you don't want, companies to avoid, or jobs that won't sponsor a visa.", tone: 5 },
-  { icon: "shield", title: "AI Insights", text: "Get suggestions to improve your chances — match scores, keyword gaps, and tailoring tips.", tone: 6 },
-] as const;
-
-const HOW_STEPS = [
-  { Icon: IconResume, num: "1", title: "Build Your Profile", text: "Add your details, upload a resume, and answer common screening questions once." },
-  { Icon: IconSearch, num: "2", title: "Discover Jobs", text: "Search and match roles from configured sources based on your preferences." },
-  { Icon: IconApply, num: "3", title: "Prepare applications", text: "Generate tailored resumes and cover letters, then queue applications for review." },
-  { Icon: IconChart, num: "4", title: "Track progress", text: "Monitor application status and practice interviews before callbacks." },
-] as const;
 
 function PrimaryCta({ href, className, children }: { href: string; className: string; children: string }) {
   if (href.startsWith("/")) return <Link className={className} to={href}>{children}</Link>;
@@ -58,7 +38,7 @@ function PrimaryCtaRow({
           </div>
           <div className="ax-final-btns">
             <PrimaryCta href={ctaHref} className="ax-btn">{startLabel}</PrimaryCta>
-            <a className="ax-btn ax-btn--ghost" href="#how">How it works</a>
+            <Link className="ax-btn ax-btn--ghost" to="/how">How it works</Link>
           </div>
         </div>
       </div>
@@ -67,20 +47,50 @@ function PrimaryCtaRow({
 }
 
 /** Marketing platform sections shared with applyxai.com, for campus tenant sites. */
+export type CampusPlatformCopy = {
+  featuresTitle?: string;
+  featuresEyebrow?: string;
+  featuresBody?: string;
+  features?: { title: string; body: string; icon: string }[];
+  howTitle?: string;
+  howEyebrow?: string;
+  howBody?: string;
+  howSteps?: { title: string; body: string; icon: string; image: string }[];
+  interviewTitle?: string;
+  interviewEyebrow?: string;
+  interviewBody?: string;
+  interviewImage?: string;
+  interviewVisualLabel?: string;
+  interviewMockTitle?: string;
+  interviewMockBody?: string;
+  interviewMockPoints?: string[];
+  interviewLiveTitle?: string;
+  interviewLiveBody?: string;
+  interviewLivePoints?: string[];
+  interviewHighlights?: { label: string; text: string }[];
+};
+
 export function CampusPlatformSections({
   campusName,
   ctaHref,
   ctaLabel,
   finalCta = false,
+  showFeatures = true,
+  showHow = true,
+  showInterview = true,
+  copy,
 }: {
   campusName: string;
   ctaHref: string;
   ctaLabel: string;
   /** When true, only render the closing CTA band. */
   finalCta?: boolean;
+  showFeatures?: boolean;
+  showHow?: boolean;
+  showInterview?: boolean;
+  copy?: CampusPlatformCopy;
 }) {
   useMarketingReveal([campusName, finalCta]);
-  const startLabel = ctaLabel.trim() || "Sign in";
 
   if (finalCta) {
     return (
@@ -90,154 +100,201 @@ export function CampusPlatformSections({
     );
   }
 
+  const featuresTitle = copy?.featuresTitle?.trim() || "";
+  const featuresEyebrow = copy?.featuresEyebrow?.trim() || "";
+  const featuresBody = copy?.featuresBody?.trim() || "";
+  const featureItems = (copy?.features || []).filter((row) => row.title.trim() || row.body.trim());
+  const featuresVisible = showFeatures && Boolean(featuresTitle || featuresEyebrow || featuresBody || featureItems.length);
+  const howTitle = copy?.howTitle?.trim() || "";
+  const howEyebrow = copy?.howEyebrow?.trim() || "";
+  const howBody = copy?.howBody?.trim() || "";
+  const howSteps = (copy?.howSteps || []).filter((row) => row.title.trim() || row.body.trim() || row.image.trim());
+  const howVisible = showHow && Boolean(howTitle || howEyebrow || howBody || howSteps.length);
+  const interviewTitle = copy?.interviewTitle?.trim() || "";
+  const interviewEyebrow = copy?.interviewEyebrow?.trim() || "";
+  const interviewBody = copy?.interviewBody?.trim() || "";
+  const interviewImage = copy?.interviewImage?.trim() || "/interview-prep.jpg";
+  const interviewVisualLabel = copy?.interviewVisualLabel?.trim() || "";
+  const mockTitle = copy?.interviewMockTitle?.trim() || "";
+  const mockBody = copy?.interviewMockBody?.trim() || "";
+  const mockPoints = (copy?.interviewMockPoints || []).map((p) => p.trim()).filter(Boolean);
+  const liveTitle = copy?.interviewLiveTitle?.trim() || "";
+  const liveBody = copy?.interviewLiveBody?.trim() || "";
+  const livePoints = (copy?.interviewLivePoints || []).map((p) => p.trim()).filter(Boolean);
+  const highlights = (copy?.interviewHighlights || []).filter((row) => row.label.trim() || row.text.trim());
+  const mockVisible = Boolean(mockTitle || mockBody || mockPoints.length);
+  const liveVisible = Boolean(liveTitle || liveBody || livePoints.length);
+  const interviewVisible = showInterview && Boolean(
+    interviewTitle
+    || interviewEyebrow
+    || interviewBody
+    || interviewImage
+    || interviewVisualLabel
+    || mockVisible
+    || liveVisible
+    || highlights.length,
+  );
+
   return (
     <div className="ax-home">
+      {featuresVisible ? (
       <section className="ax-sec ax-sec--features" data-reveal id="features">
         <div className="home-wrap ax-sec-head ax-sec-head--compact">
-          <p className="ax-pill"><IconSpark className="ax-pill-ico" /> Features</p>
-          <h2>Everything you need to land your next job</h2>
-          <p className="ax-lead">
-            Discovery, resume tailoring, Easy Apply, and tracking — in one workspace for {campusName} students.
-          </p>
+          {featuresEyebrow || featuresTitle ? (
+            <p className="ax-pill"><IconSpark className="ax-pill-ico" /> {featuresEyebrow || "Features"}</p>
+          ) : null}
+          {featuresTitle ? <h2>{featuresTitle}</h2> : null}
+          {featuresBody ? <p className="ax-lead">{featuresBody}</p> : null}
         </div>
+        {featureItems.length ? (
         <div className="home-wrap">
           <div className="ax-feat-bento">
-            {FEATURES.map(({ icon, title, text, tone }, i) => (
+            {featureItems.map(({ icon, title, body }, i) => (
               <article
-                key={title}
+                key={`${title}-${i}`}
                 className={`ax-feat-card ${i < 2 ? "ax-feat-card--wide" : ""}`}
                 style={{ ["--i" as string]: i }}
               >
-                <FeatureGlyph kind={icon} className={`ax-feat-ico ax-t${tone}`} />
+                <FeatureGlyph kind={icon || "bot"} className={`ax-feat-ico ax-t${(i % 6) + 1}`} />
                 <div className="ax-feat-body">
-                  <strong>{title}</strong>
-                  <p>{text}</p>
+                  {title ? <strong>{title}</strong> : null}
+                  {body ? <p>{body}</p> : null}
                 </div>
               </article>
             ))}
           </div>
         </div>
+        ) : null}
       </section>
+      ) : null}
 
+      {howVisible ? (
       <section className="ax-sec ax-sec--white ax-sec--tight" data-reveal id="how">
         <div className="home-wrap ax-sec-head ax-sec-head--compact">
-          <p className="ax-pill"><IconPath className="ax-pill-ico" /> Process</p>
-          <h2>How {campusName} works</h2>
-          <p className="ax-lead">Four steps from profile setup to tracked applications across your job sources.</p>
+          {howEyebrow || howTitle ? (
+            <p className="ax-pill"><IconPath className="ax-pill-ico" /> {howEyebrow || "Process"}</p>
+          ) : null}
+          {howTitle ? <h2>{howTitle}</h2> : null}
+          {howBody ? <p className="ax-lead">{howBody}</p> : null}
         </div>
+        {howSteps.length ? (
         <div className="home-wrap">
           <ol className="ax-how-rail">
-            {HOW_STEPS.map(({ Icon, num, title, text }, i) => (
-              <li key={title} style={{ ["--i" as string]: i }}>
-                <span className="ax-how-num" aria-hidden>{num}</span>
-                <span className="ax-how-ico" aria-hidden><Icon /></span>
-                <strong>{title}</strong>
-                <p>{text}</p>
+            {howSteps.map(({ title, body, icon, image }, i) => (
+              <li key={`${title}-${i}`} style={{ ["--i" as string]: i }}>
+                <span className="ax-how-num" aria-hidden>{String(i + 1).padStart(1, "0")}</span>
+                {image ? (
+                  <span className="ax-how-ico ax-how-ico--image" aria-hidden>
+                    <img src={image} alt="" loading="lazy" />
+                  </span>
+                ) : (
+                  <span className="ax-how-ico" aria-hidden>
+                    <FeatureGlyph kind={icon || "bot"} />
+                  </span>
+                )}
+                {title ? <strong>{title}</strong> : null}
+                {body ? <p>{body}</p> : null}
               </li>
             ))}
           </ol>
         </div>
+        ) : null}
       </section>
+      ) : null}
 
+      {interviewVisible ? (
       <section className="ax-sec ax-sec--interview ax-sec--tight" data-reveal id="interview" aria-labelledby="campus-interview-title">
         <div className="home-wrap ax-iv">
           <div className="ax-iv__orb ax-iv__orb--a" aria-hidden />
           <div className="ax-iv__orb ax-iv__orb--b" aria-hidden />
 
+          {(interviewEyebrow || interviewTitle || interviewBody) ? (
           <header className="ax-iv__intro">
-            <p className="ax-pill"><IconChat className="ax-pill-ico" /> Interview Prep</p>
-            <h2 id="campus-interview-title">Mock interviews &amp; live coaching</h2>
-            <p className="ax-lead">
-              Practice before callbacks, then get live support when the real interview starts.
-            </p>
+            {interviewEyebrow || interviewTitle ? (
+              <p className="ax-pill"><IconChat className="ax-pill-ico" /> {interviewEyebrow || "Interview Prep"}</p>
+            ) : null}
+            {interviewTitle ? <h2 id="campus-interview-title">{interviewTitle}</h2> : null}
+            {interviewBody ? <p className="ax-lead">{interviewBody}</p> : null}
           </header>
+          ) : null}
 
+          {(interviewImage || mockVisible || liveVisible) ? (
           <div className="ax-iv__stage">
+            {interviewImage || interviewVisualLabel ? (
             <figure className="ax-iv__visual">
               <div className="ax-iv__visual-bar" aria-hidden>
                 <span className="ax-iv__live-dot" />
-                <em>Interview workspace</em>
+                <em>{interviewVisualLabel || "Interview workspace"}</em>
                 <span className="ax-iv__visual-tags">
-                  <i>Mock</i>
-                  <i>Live</i>
+                  {mockVisible ? <i>Mock</i> : null}
+                  {liveVisible ? <i>Live</i> : null}
                 </span>
               </div>
-              <img
-                className="ax-iv__shot"
-                src="/interview-prep.jpg"
-                alt={`${campusName} interview prep with mock questions and live coaching tips`}
-                width={960}
-                height={600}
-                loading="lazy"
-              />
-              <div className="ax-iv__float ax-iv__float--score" aria-hidden>
-                <strong>Score</strong>
-                <span>8.4 / 10</span>
-              </div>
-              <div className="ax-iv__float ax-iv__float--cue" aria-hidden>
-                <strong>STAR cue</strong>
-                <span>Situation → Action → Result</span>
-              </div>
+              {interviewImage ? (
+                <img
+                  className="ax-iv__shot"
+                  src={interviewImage}
+                  alt={`${campusName} interview prep`}
+                  width={960}
+                  height={540}
+                  loading="lazy"
+                />
+              ) : null}
             </figure>
+            ) : null}
 
+            {(mockVisible || liveVisible) ? (
             <div className="ax-iv__panels">
+              {mockVisible ? (
               <article className="ax-iv__card ax-iv__card--mock">
                 <div className="ax-iv__card-head">
                   <span className="ax-iv__badge">Mock</span>
                   <span className="ax-iv__pulse" aria-hidden />
                 </div>
-                <h3>Mock interviews</h3>
-                <p>
-                  Role-based practice rounds with AI questions, instant feedback, and scoring —
-                  rehearse before recruiters reply.
-                </p>
-                <ul>
-                  <li>Job-specific question sets from the role you’re targeting</li>
-                  <li>Answer feedback on clarity, structure, and relevance</li>
-                  <li>Repeat rounds until your delivery feels natural</li>
-                  <li>Track scores so you know what improved</li>
-                </ul>
-                <PrimaryCta href={ctaHref} className="ax-btn">{startLabel}</PrimaryCta>
+                {mockTitle ? <h3>{mockTitle}</h3> : null}
+                {mockBody ? <p>{mockBody}</p> : null}
+                {mockPoints.length ? (
+                  <ul>
+                    {mockPoints.slice(0, 3).map((point) => <li key={point}>{point}</li>)}
+                  </ul>
+                ) : null}
               </article>
+              ) : null}
 
+              {liveVisible ? (
               <article className="ax-iv__card ax-iv__card--live">
                 <div className="ax-iv__card-head">
                   <span className="ax-iv__badge ax-iv__badge--live">
                     <span className="ax-iv__live-dot" aria-hidden /> Live
                   </span>
                 </div>
-                <h3>Live interview coaching</h3>
-                <p>
-                  Real-time coaching while you interview — discreet prompts and talking points
-                  when it matters most.
-                </p>
-                <ul>
-                  <li>Live prompts during the call without breaking flow</li>
-                  <li>STAR-style answer cues when questions get open-ended</li>
-                  <li>Talking points tied to the job and your resume</li>
-                  <li>Follow-up notes after the session so you can improve</li>
-                </ul>
-                <Link className="ax-btn" to="/register">Create a student account</Link>
+                {liveTitle ? <h3>{liveTitle}</h3> : null}
+                {liveBody ? <p>{liveBody}</p> : null}
+                {livePoints.length ? (
+                  <ul>
+                    {livePoints.slice(0, 3).map((point) => <li key={point}>{point}</li>)}
+                  </ul>
+                ) : null}
               </article>
+              ) : null}
             </div>
+            ) : null}
           </div>
+          ) : null}
 
+          {highlights.length ? (
           <div className="ax-iv__rail" aria-label="Interview prep highlights">
-            <div className="ax-iv__rail-item">
-              <strong>Before</strong>
-              <span>Mock rounds for the exact role</span>
-            </div>
-            <div className="ax-iv__rail-item">
-              <strong>During</strong>
-              <span>Live cues &amp; structure help</span>
-            </div>
-            <div className="ax-iv__rail-item">
-              <strong>After</strong>
-              <span>Notes to refine next answers</span>
-            </div>
+            {highlights.slice(0, 3).map((row, index) => (
+              <div key={`${row.label}-${index}`} className="ax-iv__rail-item">
+                {row.label ? <strong>{row.label}</strong> : null}
+                {row.text ? <span>{row.text}</span> : null}
+              </div>
+            ))}
           </div>
+          ) : null}
         </div>
       </section>
+      ) : null}
 
     </div>
   );

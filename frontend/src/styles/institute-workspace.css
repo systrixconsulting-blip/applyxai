@@ -19,6 +19,18 @@
   color: #cbd5e1;
 }
 
+/* Keep nav scrollable when tall; hide the scrollbar chrome. */
+.ax-institute .ax-inst-sidebar .ax-inst-nav-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.ax-institute .ax-inst-sidebar .ax-inst-nav-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
 .ax-institute .ax-inst-sidebar-brand {
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
@@ -190,24 +202,27 @@
 }
 
 .ax-institute .ax-inst-stat {
-  border-radius: 1rem;
+  display: block;
+  border-radius: 1.15rem;
   background: #fff;
-  padding: 0.9rem 1rem;
-  border: 1px solid rgba(226, 232, 240, 0.9);
+  padding: 1rem 1.05rem;
+  border: 1px solid rgba(226, 232, 240, 0.95);
   box-shadow: 0 8px 20px rgba(15, 23, 42, 0.04);
+  text-decoration: none;
+  color: inherit;
 }
 
 .ax-institute .ax-inst-stat-label {
   font-size: 0.68rem;
-  font-weight: 650;
+  font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: #64748b;
 }
 
 .ax-institute .ax-inst-stat-value {
-  margin-top: 0.35rem;
-  font-size: 1.35rem;
+  margin-top: 0.3rem;
+  font-size: 1.4rem;
   font-weight: 700;
   letter-spacing: -0.02em;
   color: #0f172a;
@@ -215,7 +230,7 @@
 }
 
 .ax-institute .ax-inst-stat-hint {
-  margin-top: 0.15rem;
+  margin-top: 0.2rem;
   font-size: 0.72rem;
   color: #94a3b8;
 }
