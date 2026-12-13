@@ -1,4 +1,8 @@
-"""Copy abc coaching campus data onto the innttdata@gmail.com institute (create if missing)."""
+"""Copy campus data from vadithya449@gmail.com institute onto innttdata@gmail.com institute.
+
+Requires the destination institute to already exist (does not create accounts or change passwords).
+Preserves dest domain / mailbox / branding identity while copying CMS + campus catalogue rows.
+"""
 
 from __future__ import annotations
 
@@ -42,13 +46,30 @@ from backend.app.models.institute import Institute, InstituteAssignment, Institu
 from backend.app.models.institute_contact import InstituteContactRequest
 from backend.app.models.subscription import Subscription
 from backend.app.models.user import User, UserProfile
-from backend.app.services import institute_service, institute_subdomain_service
 
-SOURCE_ID = uuid.UUID("fbd5a6a5-04dd-44d3-b102-542e341da1c6")
+SOURCE_EMAIL = "vadithya449@gmail.com"
 DEST_EMAIL = "innttdata@gmail.com"
-DEST_PASSWORD = "Inntt@12345"
-DEST_NAME = "INNTT Data"
-DEST_SUBDOMAIN = "inntt"
+
+# Keep destination identity / infra when overlaying CMS settings from source.
+PRESERVE_SETTING_KEYS = {
+    "custom_domain",
+    "custom_subdomain",
+    "smtp_enabled",
+    "smtp_host",
+    "smtp_port",
+    "smtp_username",
+    "smtp_from_address",
+    "smtp_password",
+    "smtp_password_configured",
+    "white_label_enabled",
+    "brand_name",
+    "logo_url",
+    "favicon_url",
+    "hide_platform_name",
+    "support_email",
+    "frontend_theme",
+    "frontend_accent",
+}
 
 
 def _now() -> datetime:
@@ -62,47 +83,18 @@ def _clone_columns(src, dst, *, skip: set[str]) -> None:
         setattr(dst, col.name, deepcopy(getattr(src, col.name)))
 
 
-def _ensure_dest(db: Session) -> tuple[Institute, User, bool]:
-    user = db.scalar(select(User).where(User.email == DEST_EMAIL))
-    created = False
+def _resolve_institute(db: Session, email: str) -> tuple[Institute, User]:
+    user = db.scalar(select(User).where(User.email == email.lower().strip()))
     if user is None:
-        institute = institute_service.create_by_admin(
-            db,
-            name=DEST_NAME,
-            email=DEST_EMAIL,
-            password=DEST_PASSWORD,
-            contact_name="INNTT Admin",
-            phone="",
-            approve=True,
-        )
-        user = db.scalar(select(User).where(User.email == DEST_EMAIL))
-        assert user is not None
-        created = True
-        db.flush()
-    else:
-        member = db.scalar(select(InstituteMember).where(InstituteMember.user_id == user.id))
-        if member is None:
-            institute = institute_service.register(
-                db,
-                user,
-                name=DEST_NAME,
-                contact_name=f"{user.first_name} {user.last_name}".strip() or DEST_NAME,
-                source="admin",
-                status=InstituteStatus.ACTIVE,
-                preferred_subdomain=DEST_SUBDOMAIN,
-            )
-            created = True
-        else:
-            institute = db.get(Institute, member.institute_id)
-            assert institute is not None
-            institute.status = InstituteStatus.ACTIVE
-            if not institute.name:
-                institute.name = DEST_NAME
-    institute_subdomain_service.provision(
-        db, institute, actor_id=user.id, preferred_subdomain=DEST_SUBDOMAIN,
-    )
-    db.flush()
-    return institute, user, created
+        raise SystemExit(f"User not found: {email}")
+    members = list(db.scalars(select(InstituteMember).where(InstituteMember.user_id == user.id)).all())
+    if not members:
+        raise SystemExit(f"No institute membership for {email}")
+    admin = next((m for m in members if m.role == InstituteMemberRole.ADMIN), members[0])
+    institute = db.get(Institute, admin.institute_id)
+    if institute is None:
+        raise SystemExit(f"Institute missing for {email}")
+    return institute, user
 
 
 def _ensure_subscription(db: Session, source: Institute, dest: Institute, dest_user: User) -> None:
@@ -128,44 +120,31 @@ def _ensure_subscription(db: Session, source: Institute, dest: Institute, dest_u
     for src in active:
         if src.plan_id in have_plans:
             continue
-        row = Subscription(
-            user_id=dest_user.id,
-            institute_id=dest.id,
-            plan_id=src.plan_id,
-            status=SubscriptionStatus.ACTIVE,
-            provider="admin",
-            provider_customer_id="",
-            provider_subscription_id=None,
-            current_period_start=_now(),
-            current_period_end=_now() + timedelta(days=365),
-            cancel_at_period_end=False,
-            pending_plan_code="",
+        db.add(
+            Subscription(
+                user_id=dest_user.id,
+                institute_id=dest.id,
+                plan_id=src.plan_id,
+                status=SubscriptionStatus.ACTIVE,
+                provider="admin",
+                provider_customer_id="",
+                provider_subscription_id=None,
+                current_period_start=_now(),
+                current_period_end=_now() + timedelta(days=365),
+                cancel_at_period_end=False,
+                pending_plan_code="",
+            )
         )
-        db.add(row)
         have_plans.add(src.plan_id)
 
 
 def _copy_settings(source: Institute, dest: Institute) -> None:
+    preserved = {k: (dest.settings or {}).get(k) for k in PRESERVE_SETTING_KEYS}
     settings = deepcopy(dict(source.settings or {}))
-    # Keep dest mailbox secrets empty; retarget brand for the new campus.
-    for key in ("smtp_password", "smtp_password_configured"):
-        settings.pop(key, None)
-    settings["custom_domain"] = ""
-    settings["custom_subdomain"] = DEST_SUBDOMAIN
-    settings["white_label_enabled"] = True
-    brand = (settings.get("brand_name") or "").strip()
-    if not brand or "abc" in brand.lower():
-        settings["brand_name"] = DEST_NAME
-    seo = str(settings.get("site_seo_title") or "")
-    if "ABC" in seo or "abc coaching" in seo.lower():
-        settings["site_seo_title"] = f"{DEST_NAME} — Placement-ready training"
-    headline = str(settings.get("site_headline") or "")
-    if "ABC" in headline or "abc coaching" in headline.lower():
-        settings["site_headline"] = f"Build career-ready skills with {DEST_NAME}"
-    tagline = str(settings.get("site_tagline") or "")
-    if "ABC" in tagline:
-        settings["site_tagline"] = tagline.replace("ABC Coaching", DEST_NAME).replace("ABC", DEST_NAME)
+    for key, value in preserved.items():
+        settings[key] = value
     dest.settings = settings
+    dest.status = InstituteStatus.ACTIVE
 
 
 def _clear_campus(db: Session, institute_id: uuid.UUID) -> None:
@@ -214,7 +193,7 @@ def _map_copy(db: Session, model, source_id: uuid.UUID, dest_id: uuid.UUID, *, r
             old = getattr(dst, field, None)
             if old in mapping:
                 setattr(dst, field, mapping[old])
-            elif old is not None and field.endswith("_id") and field in remap:
+            elif old is not None and field in remap:
                 setattr(dst, field, mapping.get(old))
         db.add(dst)
         db.flush()
@@ -223,8 +202,8 @@ def _map_copy(db: Session, model, source_id: uuid.UUID, dest_id: uuid.UUID, *, r
 
 
 def _ensure_students(db: Session, source_id: uuid.UUID, dest: Institute) -> dict[uuid.UUID, uuid.UUID]:
-    """Clone student users referenced by source assignments; return user_id map."""
     user_map: dict[uuid.UUID, uuid.UUID] = {}
+    tag = dest.id.hex[:8]
     assignments = list(
         db.scalars(
             select(InstituteAssignment).where(InstituteAssignment.institute_id == source_id).order_by(InstituteAssignment.created_at.asc())
@@ -233,7 +212,7 @@ def _ensure_students(db: Session, source_id: uuid.UUID, dest: Institute) -> dict
     for idx, src in enumerate(assignments, start=1):
         src_uid = src.student_user_id
         src_user = db.get(User, src_uid) if src_uid else None
-        email = f"student{idx:02d}.inntt@applyxai.test"
+        email = f"student{idx:02d}.copy.{tag}@applyxai.test"
         dest_user = db.scalar(select(User).where(User.email == email))
         if dest_user is None:
             dest_user = User(
@@ -250,12 +229,14 @@ def _ensure_students(db: Session, source_id: uuid.UUID, dest: Institute) -> dict
             if src_user:
                 profile = db.scalar(select(UserProfile).where(UserProfile.user_id == src_user.id))
                 phone = (profile.phone if profile else "") or ""
-            db.add(UserProfile(
-                user_id=dest_user.id,
-                phone=phone or f"+9198766{10000 + idx}",
-                headline="Campus student",
-                summary="Copied from abc coaching demo data.",
-            ))
+            db.add(
+                UserProfile(
+                    user_id=dest_user.id,
+                    phone=phone or f"+9198766{10000 + idx}",
+                    headline="Campus student",
+                    summary=f"Copied from {SOURCE_EMAIL} institute data.",
+                )
+            )
         if src_uid:
             user_map[src_uid] = dest_user.id
         existing = db.scalar(
@@ -265,26 +246,27 @@ def _ensure_students(db: Session, source_id: uuid.UUID, dest: Institute) -> dict
             )
         )
         if existing is None:
-            row = InstituteAssignment(
-                institute_id=dest.id,
-                student_user_id=dest_user.id,
-                candidate_email=email,
-                status=src.status if isinstance(src.status, AssignmentStatus) else AssignmentStatus.ACTIVE,
-                accepted_at=src.accepted_at or _now(),
-                note=src.note or "",
-                details=deepcopy(src.details) if src.details else {},
+            db.add(
+                InstituteAssignment(
+                    institute_id=dest.id,
+                    student_user_id=dest_user.id,
+                    candidate_email=email,
+                    status=src.status if isinstance(src.status, AssignmentStatus) else AssignmentStatus.ACTIVE,
+                    accepted_at=src.accepted_at or _now(),
+                    note=src.note or "",
+                    details=deepcopy(src.details) if src.details else {},
+                )
             )
-            db.add(row)
     db.flush()
     return user_map
 
 
 def copy_campus(db: Session) -> dict:
-    source = db.get(Institute, SOURCE_ID)
-    if source is None:
-        raise SystemExit("Source institute abc coaching not found")
+    source, _source_user = _resolve_institute(db, SOURCE_EMAIL)
+    dest, dest_user = _resolve_institute(db, DEST_EMAIL)
+    if source.id == dest.id:
+        raise SystemExit("Source and destination resolve to the same institute")
 
-    dest, dest_user, created = _ensure_dest(db)
     _ensure_subscription(db, source, dest, dest_user)
     _copy_settings(source, dest)
     _clear_campus(db, dest.id)
@@ -292,29 +274,42 @@ def copy_campus(db: Session) -> dict:
     user_map = _ensure_students(db, source.id, dest)
     location_map = _map_copy(db, InstituteLocation, source.id, dest.id, remap={})
     trainer_map = _map_copy(
-        db, InstituteTrainer, source.id, dest.id,
+        db,
+        InstituteTrainer,
+        source.id,
+        dest.id,
         remap={"location_id": location_map},
         extra_skip={"user_id"},
     )
+    tag = dest.id.hex[:6]
     for src in db.scalars(select(InstituteTrainer).where(InstituteTrainer.institute_id == source.id)):
         dst_id = trainer_map.get(src.id)
         if not dst_id:
             continue
         dst = db.get(InstituteTrainer, dst_id)
         if dst and src.email:
-            # Keep emails unique across institutes when possible.
             local, _, domain = src.email.partition("@")
-            dst.email = f"{local}.inntt@{domain}" if domain else f"{src.email}.inntt"
+            dst.email = f"{local}.{tag}@{domain}" if domain else f"{src.email}.{tag}"
+
     course_map = _map_copy(
-        db, InstituteCourse, source.id, dest.id,
+        db,
+        InstituteCourse,
+        source.id,
+        dest.id,
         remap={"location_id": location_map, "trainer_id": trainer_map},
     )
     batch_map = _map_copy(
-        db, InstituteBatch, source.id, dest.id,
+        db,
+        InstituteBatch,
+        source.id,
+        dest.id,
         remap={"course_id": course_map, "location_id": location_map},
     )
     media_map = _map_copy(
-        db, InstituteMediaAsset, source.id, dest.id,
+        db,
+        InstituteMediaAsset,
+        source.id,
+        dest.id,
         remap={},
         extra_skip={"uploaded_by_user_id"},
     )
@@ -340,35 +335,43 @@ def copy_campus(db: Session) -> dict:
         dst = InstituteReferralCode(institute_id=dest.id)
         _clone_columns(src, dst, skip={"id", "institute_id", "created_at", "updated_at"})
         code = (src.code or "REF").strip()
-        dst.code = f"INNTT-{code}"[:40]
+        dst.code = f"{tag.upper()}-{code}"[:40]
         db.add(dst)
     db.flush()
     template_map = _map_copy(db, InstituteCertificateTemplate, source.id, dest.id, remap={})
     fee_map = _map_copy(db, InstituteFeePlan, source.id, dest.id, remap={"course_id": course_map})
     assessment_map = _map_copy(
-        db, InstituteAssessment, source.id, dest.id,
+        db,
+        InstituteAssessment,
+        source.id,
+        dest.id,
         remap={"course_id": course_map, "batch_id": batch_map, "trainer_id": trainer_map, "location_id": location_map},
     )
+    _map_copy(db, InstituteAssessmentQuestion, source.id, dest.id, remap={"assessment_id": assessment_map})
     _map_copy(
-        db, InstituteAssessmentQuestion, source.id, dest.id,
-        remap={"assessment_id": assessment_map},
-    )
-    _map_copy(
-        db, InstituteLiveClass, source.id, dest.id,
+        db,
+        InstituteLiveClass,
+        source.id,
+        dest.id,
         remap={"course_id": course_map, "batch_id": batch_map, "trainer_id": trainer_map},
         extra_skip={"zoom_meeting_id"},
     )
     _map_copy(
-        db, InstituteBatchEnrollment, source.id, dest.id,
+        db,
+        InstituteBatchEnrollment,
+        source.id,
+        dest.id,
         remap={"batch_id": batch_map, "course_id": course_map, "user_id": user_map},
     )
     _map_copy(
-        db, InstituteStudentFee, source.id, dest.id,
+        db,
+        InstituteStudentFee,
+        source.id,
+        dest.id,
         remap={"fee_plan_id": fee_map, "user_id": user_map, "course_id": course_map},
         extra_skip={"provider_payment_id"},
     )
-    cert_rows = list(db.scalars(select(InstituteCertificate).where(InstituteCertificate.institute_id == source.id)).all())
-    for src in cert_rows:
+    for src in db.scalars(select(InstituteCertificate).where(InstituteCertificate.institute_id == source.id)):
         dst = InstituteCertificate(institute_id=dest.id)
         _clone_columns(src, dst, skip={"id", "institute_id", "created_at", "updated_at"})
         if src.template_id in template_map:
@@ -378,18 +381,21 @@ def copy_campus(db: Session) -> dict:
         if src.user_id in user_map:
             dst.user_id = user_map[src.user_id]
         code = (src.public_code or "").strip() or uuid.uuid4().hex[:10].upper()
-        dst.public_code = f"INN{code}"[-16:]
+        dst.public_code = f"{tag.upper()}{code}"[-16:]
         number = (src.certificate_number or "").strip()
-        dst.certificate_number = f"INNTT-{number}" if number else f"INNTT-{uuid.uuid4().hex[:8].upper()}"
+        dst.certificate_number = f"{tag.upper()}-{number}" if number else f"{tag.upper()}-{uuid.uuid4().hex[:8].upper()}"
         if isinstance(dst.details, dict):
             details = deepcopy(dst.details)
             if details.get("issuer"):
-                details["issuer"] = DEST_NAME
+                details["issuer"] = dest.name
             dst.details = details
         db.add(dst)
     db.flush()
     _map_copy(
-        db, InstituteDocument, source.id, dest.id,
+        db,
+        InstituteDocument,
+        source.id,
+        dest.id,
         remap={"user_id": user_map},
         extra_skip={"uploaded_by_user_id"},
     )
@@ -400,28 +406,28 @@ def copy_campus(db: Session) -> dict:
             dst.student_user_id = user_map[src.student_user_id]
         dst.access_token = uuid.uuid4().hex
         email = (src.guardian_email or "").strip().lower()
-        if email.endswith("@applyxai.test"):
-            dst.guardian_email = email.replace(".abc@", ".inntt@", 1)
-            if dst.guardian_email == email:
-                local, _, domain = email.partition("@")
-                dst.guardian_email = f"{local}.inntt@{domain}"
+        if "@" in email:
+            local, _, domain = email.partition("@")
+            dst.guardian_email = f"{local}.{tag}@{domain}"
         db.add(dst)
     db.flush()
-    _map_copy(
-        db, InstituteAttendance, source.id, dest.id,
-        remap={"batch_id": batch_map, "user_id": user_map},
-    )
+    _map_copy(db, InstituteAttendance, source.id, dest.id, remap={"batch_id": batch_map, "user_id": user_map})
     social_map = _map_copy(
-        db, InstituteSocialAccount, source.id, dest.id,
+        db,
+        InstituteSocialAccount,
+        source.id,
+        dest.id,
         remap={},
         extra_skip={"connected_by_user_id", "external_id"},
     )
     _map_copy(
-        db, InstituteSocialPost, source.id, dest.id,
+        db,
+        InstituteSocialPost,
+        source.id,
+        dest.id,
         remap={},
         extra_skip={"created_by_user_id"},
     )
-    # Contact requests (no hard user FK required)
     for src in db.scalars(select(InstituteContactRequest).where(InstituteContactRequest.institute_id == source.id)):
         dst = InstituteContactRequest(institute_id=dest.id)
         _clone_columns(src, dst, skip={"id", "institute_id", "created_at", "updated_at"})
@@ -435,17 +441,18 @@ def copy_campus(db: Session) -> dict:
     )
     db.commit()
     return {
-        "created": created,
-        "institute_id": str(dest.id),
-        "institute_name": dest.name,
-        "email": DEST_EMAIL,
-        "password": DEST_PASSWORD if created else "(unchanged)",
+        "source_email": SOURCE_EMAIL,
+        "source_institute": source.name,
+        "source_id": str(source.id),
+        "dest_email": DEST_EMAIL,
+        "dest_institute": dest.name,
+        "dest_id": str(dest.id),
         "hostname": domain.hostname if domain else None,
         "courses": db.scalar(select(func.count()).select_from(InstituteCourse).where(InstituteCourse.institute_id == dest.id)),
         "trainers": db.scalar(select(func.count()).select_from(InstituteTrainer).where(InstituteTrainer.institute_id == dest.id)),
         "students": db.scalar(select(func.count()).select_from(InstituteAssignment).where(InstituteAssignment.institute_id == dest.id)),
         "media": db.scalar(select(func.count()).select_from(InstituteMediaAsset).where(InstituteMediaAsset.institute_id == dest.id)),
-        "unused_social": len(social_map),
+        "social_accounts": len(social_map),
     }
 
 
@@ -455,7 +462,7 @@ def main() -> None:
         summary = copy_campus(db)
     finally:
         db.close()
-    print("Copied abc coaching campus data -> innttdata institute")
+    print(f"Copied campus data {SOURCE_EMAIL} -> {DEST_EMAIL}")
     for key, value in summary.items():
         print(f"  {key}: {value}")
 
