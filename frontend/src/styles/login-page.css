@@ -348,6 +348,10 @@
   max-width: min(520px, 100%);
 }
 
+.ax-login--dense .ax-login__card--wide {
+  max-width: min(488px, 100%);
+}
+
 .ax-login__tabs {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -359,11 +363,15 @@
   border: 1px solid #e2e8f0;
 }
 
+.ax-login__tabs--two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .ax-login__tab {
   display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding: 8px 6px;
+  align-items: center;
+  justify-content: center;
+  padding: 9px 8px;
   border-radius: 10px;
   text-decoration: none;
   text-align: center;
@@ -372,15 +380,9 @@
 }
 
 .ax-login__tab strong {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 750;
   color: inherit;
-}
-
-.ax-login__tab span {
-  font-size: 9px;
-  font-weight: 600;
-  opacity: 0.9;
 }
 
 .ax-login__tab:hover {
@@ -399,17 +401,70 @@
   color: #2563eb;
 }
 
+.ax-login--institute {
+  --ax-login-accent: #0f766e;
+  --ax-login-accent-soft: #ccfbf1;
+  --ax-login-accent-mid: #14b8a6;
+}
+
+.ax-login--institute .ax-login__backdrop {
+  background:
+    radial-gradient(1100px 520px at 8% -8%, rgba(20, 184, 166, 0.2), transparent 55%),
+    radial-gradient(900px 480px at 96% 6%, rgba(15, 118, 110, 0.14), transparent 52%),
+    radial-gradient(760px 420px at 70% 110%, rgba(56, 189, 248, 0.12), transparent 50%),
+    linear-gradient(165deg, #f2fbf9 0%, #eef6f8 40%, #f4f7fb 72%, #f8fafc 100%);
+}
+
 .ax-login--institute .ax-login__story-kicker {
-  border-color: #ddd6fe;
-  color: #6d28d9;
+  border-color: color-mix(in srgb, var(--ax-login-accent) 22%, #fff);
+  color: var(--ax-login-accent);
+  background: color-mix(in srgb, var(--ax-login-accent-soft) 70%, #fff);
+}
+
+.ax-login--institute .ax-login__orb-a {
+  background: #99f6e4;
 }
 
 .ax-login--institute .ax-login__orb-b {
-  background: #c4b5fd;
+  background: #5eead4;
+}
+
+.ax-login--institute .ax-login__orb-c {
+  background: #7dd3fc;
 }
 
 .ax-login--institute .ax-login__tab.is-active strong {
-  color: #6d28d9;
+  color: var(--ax-login-accent);
+}
+
+.ax-login--institute .ax-login__card {
+  box-shadow:
+    0 28px 70px rgba(15, 39, 68, 0.12),
+    0 8px 22px rgba(15, 118, 110, 0.08),
+    0 0 0 1px rgba(226, 232, 240, 0.7);
+}
+
+.ax-login--institute .ax-login__card-glow {
+  background: radial-gradient(circle, rgba(20, 184, 166, 0.2), transparent 68%);
+}
+
+.ax-login--institute .ax-login__form--register input:not([type="checkbox"]):focus {
+  border-color: var(--ax-login-accent) !important;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--ax-login-accent) 16%, transparent) !important;
+}
+
+.ax-login--institute .ax-login__submit {
+  background: linear-gradient(145deg, #0f766e, #0d9488) !important;
+  box-shadow: 0 12px 28px color-mix(in srgb, #0f766e 34%, transparent) !important;
+}
+
+.ax-login--institute .ax-login__submit:hover:not(:disabled) {
+  background: linear-gradient(145deg, #0d9488, #0f766e) !important;
+  box-shadow: 0 16px 32px color-mix(in srgb, #0f766e 38%, transparent) !important;
+}
+
+.ax-login--institute .ax-login__link {
+  color: var(--ax-login-accent);
 }
 
 .ax-login--partner .ax-login__story-kicker {
@@ -434,7 +489,166 @@
 }
 
 .ax-login--institute .ax-login__trust-mark {
-  background: linear-gradient(145deg, #f5f3ff, #ede9fe);
+  background: linear-gradient(145deg, #f0fdfa, #ccfbf1);
+}
+
+/* Dense register layout — shorter card, tighter fields */
+.ax-login--dense {
+  min-height: min(520px, calc(100dvh - 160px));
+}
+
+.ax-login--dense:not(.ax-login--institute):not(.ax-login--partner):not(.ax-login--campus) .ax-login__card {
+  max-width: min(420px, 100%);
+}
+
+.ax-login--dense .ax-login__main {
+  gap: 20px;
+  padding-top: 12px;
+  padding-bottom: 20px;
+  align-items: start;
+}
+
+@media (min-width: 960px) {
+  .ax-login--dense .ax-login__main {
+    align-items: center;
+    gap: clamp(18px, 3vw, 40px);
+    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  }
+}
+
+.ax-login--dense .ax-login__story-title {
+  font-size: clamp(1.45rem, 2.6vw + 0.35rem, 2rem);
+}
+
+.ax-login--dense .ax-login__story-lead {
+  margin-top: 10px;
+  font-size: 0.95rem;
+  max-width: 34ch;
+}
+
+.ax-login--dense .ax-login__highlights {
+  margin-top: 16px;
+  gap: 8px;
+}
+
+.ax-login--dense .ax-login__highlights li {
+  padding: 9px 12px;
+  border-radius: 12px;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  align-items: baseline;
+}
+
+.ax-login--dense .ax-login__highlights strong {
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.ax-login--dense .ax-login__highlights span {
+  font-size: 12px;
+}
+
+.ax-login--dense .ax-login__trust {
+  margin-top: 18px;
+  padding-top: 14px;
+}
+
+.ax-login--dense .ax-login__card {
+  padding: clamp(16px, 2.5vw, 22px);
+  border-radius: 20px;
+}
+
+.ax-login--dense .ax-login__tabs {
+  margin-bottom: 12px;
+  padding: 4px;
+  border-radius: 12px;
+  gap: 4px;
+}
+
+.ax-login--dense .ax-login__tab {
+  padding: 8px 6px;
+  border-radius: 9px;
+}
+
+.ax-login--dense .ax-login__card-head h2 {
+  font-size: clamp(1.15rem, 1.5vw + 0.5rem, 1.35rem);
+}
+
+.ax-login--dense .ax-login__card-head p,
+.ax-login--dense .ax-login__card-sub {
+  margin-top: 4px;
+  font-size: 13px;
+}
+
+.ax-login--dense .ax-login__form {
+  margin-top: 12px;
+  gap: 10px;
+}
+
+.ax-login--dense .ax-login__form--register {
+  gap: 10px;
+}
+
+.ax-login--dense .ax-login__section legend {
+  margin-bottom: 6px;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+}
+
+.ax-login--dense .ax-login__section + .ax-login__section {
+  padding-top: 10px;
+}
+
+.ax-login--dense .ax-login__fields {
+  gap: 8px;
+}
+
+.ax-login--dense .ax-login__row-2 {
+  gap: 8px;
+}
+
+.ax-login--dense .ax-login__form--register label {
+  font-size: 12px;
+  margin-bottom: 2px !important;
+}
+
+.ax-login--dense .ax-login__form--register input:not([type="checkbox"]) {
+  border-radius: 10px !important;
+  padding: 8px 11px !important;
+  font-size: 13px !important;
+}
+
+.ax-login--dense .ax-login__form--register .mt-1 {
+  margin-top: 2px !important;
+  font-size: 11px !important;
+  line-height: 1.35;
+}
+
+.ax-login--dense .ax-login__submit {
+  margin-top: 2px;
+  padding-top: 10px !important;
+  padding-bottom: 10px !important;
+  border-radius: 12px !important;
+  font-size: 14px !important;
+}
+
+.ax-login--dense .ax-login__legal {
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.ax-login--dense .ax-login__alt-note {
+  margin-top: 12px;
+  padding-top: 12px;
+  font-size: 12px;
+}
+
+@media (max-width: 560px) {
+  .ax-login--dense .ax-login__row-2 {
+    grid-template-columns: 1fr;
+  }
 }
 
 .ax-login--partner .ax-login__trust-mark {

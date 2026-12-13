@@ -95,7 +95,7 @@ export const auth = {
     request<{ totp_enabled: boolean }>("/auth/2fa/disable", { method: "POST", body: { password, code } }),
   register: (body: {
     email: string; password: string; first_name?: string; last_name?: string;
-    account_type?: "candidate" | "institute" | "partner"; institute_name?: string; contact_name?: string;
+    account_type?: "candidate" | "institute"; institute_name?: string; contact_name?: string;
     phone?: string; gstin?: string; pan_number?: string; organization?: string; referral_code?: string;
     preferred_subdomain?: string; agreed?: boolean;
   }) =>

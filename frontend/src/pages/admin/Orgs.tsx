@@ -1031,7 +1031,7 @@ export function AdminPartnersPage() {
             <EmptyState icon={<Building2 className="h-10 w-10" />} title="No partners found">
               {hasFilters
                 ? "Try a different organisation, code, or status."
-                : "Add a partner here, or wait for one to apply from the public register page."}
+                : "Use Add partner to create a referral partner login."}
             </EmptyState>
           </Card>
         ) : (

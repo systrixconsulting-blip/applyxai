@@ -141,7 +141,7 @@ import {
   PartnerKycPage, PartnerLinksPage, PartnerMarketingPage, PartnerPayoutsPage, PartnerProfilePage,
   PartnerReferralsPage, PartnerSettingsPage, PartnerTaxPage,
 } from "./pages/partner/Pages";
-import { InstituteRegisterPage, PartnerRegisterPage } from "./pages/RegisterWorkspaces";
+import { InstituteRegisterPage } from "./pages/RegisterWorkspaces";
 import { InvitePage } from "./pages/Invite";
 import { ReferralPage } from "./pages/Referral";
 import { ApplicationsPage } from "./pages/app/Applications";
@@ -268,7 +268,7 @@ export function App() {
           <Route path="login" element={<GuestOnly><LoginPage /></GuestOnly>} />
           <Route path="register" element={<GuestOnly><RegisterPage /></GuestOnly>} />
           <Route path="register/institute" element={<GuestOnly><InstituteRegisterPage /></GuestOnly>} />
-          <Route path="register/partner" element={<GuestOnly><PartnerRegisterPage /></GuestOnly>} />
+          <Route path="register/partner" element={<Navigate to="/register" replace />} />
           <Route path="r/:code" element={<ReferralPage />} />
           <Route path="invite/:token" element={<InvitePage />} />
           <Route path="check-email" element={<CheckEmailPage />} />

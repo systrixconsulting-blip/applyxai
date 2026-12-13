@@ -152,9 +152,9 @@ const PRICING_AUDIENCES = [
   },
   {
     title: "Partners",
-    text: "Channel and enterprise setups scoped to your delivery model.",
-    to: "/register/partner",
-    cta: "Partner signup",
+    text: "Channel and enterprise setups — invited by ApplyXAI admin.",
+    to: "/#pricing",
+    cta: "Talk to us",
   },
 ] as const;
 

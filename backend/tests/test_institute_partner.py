@@ -11,7 +11,26 @@ from backend.app.models import (
 from backend.tests.conftest import PASSWORD, csrf_headers
 
 
-def _register(api, email, account_type="candidate", **extra):
+def _register(api, email, account_type="candidate", db=None, **extra):
+    if account_type == "partner":
+        # Public partner signup is closed; tests seed via admin create path.
+        assert db is not None, "partner seed requires db"
+        from backend.app.services.partner_service import create_by_admin
+        create_by_admin(
+            db,
+            organization=extra.get("organization") or "Partner Org",
+            email=email,
+            password=PASSWORD,
+            contact_name=extra.get("contact_name") or "Pat User",
+            phone=extra.get("phone") or "",
+            approve=False,
+        )
+        db.commit()
+
+        class _Resp:
+            status_code = 202
+
+        return _Resp()
     body = {"email": email, "password": PASSWORD, "first_name": "Pat", "last_name": "User",
             "account_type": account_type, **extra}
     return api.post("/api/auth/register", json=body)
@@ -19,6 +38,12 @@ def _register(api, email, account_type="candidate", **extra):
 
 def _verify_login(api, outbox, email):
     assert api.post("/api/auth/verify-email", json={"token": outbox.last_token(email)}).status_code == 200
+    resp = api.post("/api/auth/login", json={"email": email, "password": PASSWORD})
+    assert resp.status_code == 200, resp.text
+    return resp.json()["data"]["user"]
+
+
+def _login(api, email):
     resp = api.post("/api/auth/login", json={"email": email, "password": PASSWORD})
     assert resp.status_code == 200, resp.text
     return resp.json()["data"]["user"]
@@ -52,8 +77,8 @@ def test_register_institute_and_partner_sets_workspace(api, db, outbox):
     assert api.get("/api/partner/dashboard").status_code == 403
 
     api.post("/api/auth/logout", headers=csrf_headers(api))
-    assert _register(api, "ally@example.com", "partner", organization="Ally Partners", agreed=True).status_code == 202
-    partner_user = _verify_login(api, outbox, "ally@example.com")
+    assert _register(api, "ally@example.com", "partner", db=db, organization="Ally Partners").status_code == 202
+    partner_user = _login(api, "ally@example.com")
     assert partner_user["workspace"] == "partner" and partner_user["partner_status"] == "pending"
     assert api.get("/api/partner/dashboard").status_code == 200
     assert api.get("/api/institute/dashboard").status_code == 403
@@ -75,7 +100,7 @@ def test_admin_approves_institute_and_partner(api, db, outbox):
     resp = admin.post(f"/api/admin/institutes/{inst_id}/status", json={"status": "active"}, headers=csrf_headers(admin))
     assert resp.status_code == 200 and resp.json()["data"]["status"] == "active"
 
-    _register(api, "ally@example.com", "partner", organization="Ally", agreed=True)
+    _register(api, "ally@example.com", "partner", db=db, organization="Ally")
     # still logged in as admin from the other client cookies? use a fresh client via same api after logout
     api.post("/api/auth/logout", headers=csrf_headers(api))
     assert api.post("/api/auth/login", json={"email": "admin@applyxai.local", "password": PASSWORD}).status_code == 200
@@ -94,8 +119,8 @@ def test_admin_approves_institute_and_partner(api, db, outbox):
 
 
 def test_partner_kyc_file_upload_and_admin_download(api, db, outbox):
-    _register(api, "kycdocs@example.com", "partner", organization="KYC Files", agreed=True)
-    _verify_login(api, outbox, "kycdocs@example.com")
+    _register(api, "kycdocs@example.com", "partner", db=db, organization="KYC Files")
+    _login(api, "kycdocs@example.com")
     uploaded = api.post(
         "/api/partner/kyc",
         files={"file": ("pan.pdf", b"%PDF-1.4 kyc", "application/pdf")},
@@ -355,8 +380,8 @@ def test_add_existing_candidate_keeps_password(api, db, outbox):
 
 
 def test_partner_referral_attributes_institute(api, db, outbox):
-    _register(api, "ally@example.com", "partner", organization="Ally", agreed=True)
-    _verify_login(api, outbox, "ally@example.com")
+    _register(api, "ally@example.com", "partner", db=db, organization="Ally")
+    _login(api, "ally@example.com")
     code = api.get("/api/partner/me").json()["data"]["referral_code"]
     api.post("/api/auth/logout", headers=csrf_headers(api))
 
@@ -373,8 +398,8 @@ def test_partner_referral_attributes_institute(api, db, outbox):
 
 
 def test_partner_enroll_creates_institute(api, db, outbox):
-    _register(api, "ally@example.com", "partner", organization="Ally", agreed=True)
-    _verify_login(api, outbox, "ally@example.com")
+    _register(api, "ally@example.com", "partner", db=db, organization="Ally")
+    _login(api, "ally@example.com")
     partner_id = api.get("/api/auth/me").json()["data"]["user"]["partner_id"]
     resp = api.post("/api/partner/institutes", json={
         "name": "Enrolled Campus", "email": "enrolled@example.com", "password": PASSWORD,
@@ -398,8 +423,8 @@ def test_partner_enroll_creates_institute(api, db, outbox):
 
 
 def test_commission_accrues_only_when_approved_and_kyc(api, db, outbox):
-    _register(api, "ally@example.com", "partner", organization="Ally", agreed=True)
-    _verify_login(api, outbox, "ally@example.com")
+    _register(api, "ally@example.com", "partner", db=db, organization="Ally")
+    _login(api, "ally@example.com")
     partner = db.scalars(select(Partner)).one()
     api.post("/api/auth/logout", headers=csrf_headers(api))
 
@@ -443,7 +468,7 @@ def test_commission_accrues_only_when_approved_and_kyc(api, db, outbox):
 def test_commission_flat_per_payment(api, db):
     from backend.app.services import partner_service
 
-    _register(api, "ally@example.com", "partner", organization="Ally", agreed=True)
+    _register(api, "ally@example.com", "partner", db=db, organization="Ally")
     partner = db.scalars(select(Partner)).one()
     partner.status = PartnerStatus.APPROVED
     partner.kyc_status = KycStatus.VERIFIED
@@ -476,7 +501,7 @@ def test_commission_flat_per_payment(api, db):
 def test_commission_flat_per_candidate(api, db):
     from backend.app.services import partner_service
 
-    _register(api, "ally@example.com", "partner", organization="Ally", agreed=True)
+    _register(api, "ally@example.com", "partner", db=db, organization="Ally")
     partner = db.scalars(select(Partner)).one()
     partner.status = PartnerStatus.APPROVED
     partner.kyc_status = KycStatus.VERIFIED
@@ -693,7 +718,7 @@ def test_partner_is_notified_of_kyc_commission_and_payout_changes(api, db):
     )
     from backend.app.services import partner_service
 
-    _register(api, "notify@example.com", "partner", organization="Notify", agreed=True)
+    _register(api, "notify@example.com", "partner", db=db, organization="Notify")
     partner = db.scalars(select(Partner)).one()
     partner.status = PartnerStatus.APPROVED
     db.flush()

@@ -135,7 +135,6 @@ export function PublicLayout() {
                     <div id="customer-type-dropdown" className="customer-type-dropdown">
                       <Link to="/register" onClick={() => setStartOpen(false)}>As Candidate</Link>
                       <Link to="/register/institute" onClick={() => setStartOpen(false)}>As Institute</Link>
-                      <Link to="/register/partner" onClick={() => setStartOpen(false)}>As Partner</Link>
                     </div>
                   </div>
                 </>
@@ -175,7 +174,6 @@ export function PublicLayout() {
                 <h2>Accounts</h2>
                 <Link to="/register">Candidates</Link>
                 <Link to="/register/institute">Institutes</Link>
-                <Link to="/register/partner">Partners</Link>
                 <Link to="/login">Sign in</Link>
               </div>
               <div>

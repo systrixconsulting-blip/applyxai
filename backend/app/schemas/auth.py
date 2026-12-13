@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 PASSWORD_MIN = 10
 PASSWORD_MAX = 128   # Argon2 handles long input, but cap it so a 1 MB "password" can't burn CPU
-AccountType = Literal["candidate", "institute", "partner"]
+AccountType = Literal["candidate", "institute"]
 
 
 def _check_password(value: str) -> str:

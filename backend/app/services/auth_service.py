@@ -126,9 +126,15 @@ def register(
     email = normalize_email(email)
     if password.lower() == email:
         raise AppError("WEAK_PASSWORD", "Password must not be your email address.", 422)
-    if account_type not in ("candidate", "institute", "partner"):
-        raise AppError("INVALID_ACCOUNT_TYPE", "Choose candidate, institute, or partner.", 422)
-    if account_type in ("institute", "partner") and not agreed:
+    if account_type == "partner":
+        raise AppError(
+            "PARTNER_INVITE_ONLY",
+            "Partner accounts are created by ApplyXAI admin — public partner signup is closed.",
+            403,
+        )
+    if account_type not in ("candidate", "institute"):
+        raise AppError("INVALID_ACCOUNT_TYPE", "Choose candidate or institute.", 422)
+    if account_type == "institute" and not agreed:
         raise AppError("AGREEMENT_REQUIRED", "Please accept the terms to continue.", 422)
     if db.scalar(select(User.id).where(User.email == email)) is not None:
         return None, None
@@ -148,13 +154,6 @@ def register(
             partner_id=partner.id if partner else None,
             source="partner" if partner else "direct",
             preferred_subdomain=preferred_subdomain,
-        )
-    elif account_type == "partner":
-        from backend.app.services.partner_service import register as register_partner
-        register_partner(
-            db, user, organization=organization or f"{first_name} {last_name}".strip() or email,
-            contact_name=contact_name or f"{first_name} {last_name}".strip(), phone=phone,
-            gstin=gstin, pan_number=pan_number,
         )
     elif phone:
         db.add(UserProfile(user_id=user.id, phone=phone))

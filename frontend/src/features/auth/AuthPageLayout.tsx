@@ -10,16 +10,15 @@ export type AuthHighlight = { title: string; description: string };
 
 export type AuthPageTone = "default" | "institute" | "partner" | "campus";
 
-export type AuthRegisterTab = "candidate" | "institute" | "partner";
+export type AuthRegisterTab = "candidate" | "institute";
 
 export function AuthRegisterTabs({ active }: { active: AuthRegisterTab }) {
-  const tabs: { id: AuthRegisterTab; label: string; hint: string; to: string }[] = [
-    { id: "candidate", label: "Job seeker", hint: "LinkedIn apply", to: "/register" },
-    { id: "institute", label: "Institute", hint: "Campus seats", to: "/register/institute" },
-    { id: "partner", label: "Partner", hint: "Referrals", to: "/register/partner" },
+  const tabs: { id: AuthRegisterTab; label: string; to: string }[] = [
+    { id: "candidate", label: "Job seeker", to: "/register" },
+    { id: "institute", label: "Institute", to: "/register/institute" },
   ];
   return (
-    <nav className="ax-login__tabs" aria-label="Account type">
+    <nav className="ax-login__tabs ax-login__tabs--two" aria-label="Account type">
       {tabs.map((tab) => (
         <Link
           key={tab.id}
@@ -28,7 +27,6 @@ export function AuthRegisterTabs({ active }: { active: AuthRegisterTab }) {
           aria-current={active === tab.id ? "page" : undefined}
         >
           <strong>{tab.label}</strong>
-          <span>{tab.hint}</span>
         </Link>
       ))}
     </nav>
@@ -75,6 +73,8 @@ export type AuthPageLayoutProps = {
   wideCard?: boolean;
   /** Desktop app: single centered card, no marketing story column */
   compact?: boolean;
+  /** Tighter register card + story spacing (institute/partner signup). */
+  dense?: boolean;
   children: ReactNode;
   footer?: ReactNode;
 };
@@ -96,6 +96,7 @@ export function AuthPageLayout({
   registerTabs,
   wideCard,
   compact = false,
+  dense = false,
   children,
   footer,
 }: AuthPageLayoutProps) {
@@ -105,7 +106,12 @@ export function AuthPageLayout({
 
   return (
     <div
-      className={cx("ax-login", effectiveTone !== "default" && `ax-login--${effectiveTone}`, compact && "ax-login--compact")}
+      className={cx(
+        "ax-login",
+        effectiveTone !== "default" && `ax-login--${effectiveTone}`,
+        compact && "ax-login--compact",
+        dense && "ax-login--dense",
+      )}
       data-tone={effectiveTone}
       style={themeStyle as CSSProperties | undefined}
     >

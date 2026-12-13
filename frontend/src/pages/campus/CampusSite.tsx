@@ -13,7 +13,6 @@ const BARE_EXACT = new Set([
   "/login",
   "/register",
   "/register/institute",
-  "/register/partner",
   "/check-email",
   "/verify-email",
   "/forgot-password",

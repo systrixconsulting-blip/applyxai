@@ -75,11 +75,10 @@ export function AuthCard(props: Omit<AuthShellProps, "aside" | "wide" | "top">) 
   return <AuthShell {...props} />;
 }
 
-export function AuthAccountTabs({ active }: { active: "candidate" | "institute" | "partner" }) {
+export function AuthAccountTabs({ active }: { active: "candidate" | "institute" }) {
   const tabs = [
-    { id: "candidate" as const, label: "Job seeker", hint: "LinkedIn apply", to: "/register" },
-    { id: "institute" as const, label: "Institute", hint: "Campus seats", to: "/register/institute" },
-    { id: "partner" as const, label: "Partner", hint: "Referrals", to: "/register/partner" },
+    { id: "candidate" as const, label: "Job seeker", to: "/register" },
+    { id: "institute" as const, label: "Institute", to: "/register/institute" },
   ];
   return (
     <nav className="auth-account-tabs" aria-label="Account type">
@@ -91,7 +90,6 @@ export function AuthAccountTabs({ active }: { active: "candidate" | "institute" 
           aria-current={active === tab.id ? "page" : undefined}
         >
           <strong>{tab.label}</strong>
-          <span>{tab.hint}</span>
         </Link>
       ))}
     </nav>

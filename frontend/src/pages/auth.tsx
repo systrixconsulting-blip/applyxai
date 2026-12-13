@@ -178,6 +178,7 @@ export function RegisterPage() {
   return (
     <AuthPageLayout
       compact={isDesktopApp}
+      dense={!isDesktopApp}
       storyAriaLabel="Candidate signup"
       kicker={story.kicker}
       storyTitle={story.title}
@@ -186,7 +187,7 @@ export function RegisterPage() {
       trustSub={story.trustSub}
       registerTabs={isDesktop ? undefined : "candidate"}
       cardHeadingId="ax-register-candidate"
-      cardTitle="Apply smarter on LinkedIn"
+      cardTitle="Create your account"
       cardSubtitle={
         <>
           Already registered?{" "}
@@ -207,43 +208,47 @@ export function RegisterPage() {
               <TextInput label="First name" autoComplete="given-name" value={form.first_name} onChange={set("first_name")} maxLength={100} />
               <TextInput label="Last name" autoComplete="family-name" value={form.last_name} onChange={set("last_name")} maxLength={100} />
             </div>
-            <TextInput label="Email" type="email" autoComplete="email" required value={form.email} onChange={set("email")} error={errors.email} />
-            <TextInput
-              label="Mobile number"
-              type="tel"
-              inputMode="tel"
-              autoComplete="tel"
-              required
-              value={form.phone}
-              onChange={set("phone")}
-              error={errors.phone}
-              maxLength={32}
-              placeholder="+91 98765 43210"
-            />
+            <div className="ax-login__row-2">
+              <TextInput label="Email" type="email" autoComplete="email" required value={form.email} onChange={set("email")} error={errors.email} />
+              <TextInput
+                label="Mobile"
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                required
+                value={form.phone}
+                onChange={set("phone")}
+                error={errors.phone}
+                maxLength={32}
+                placeholder="+91 98765 43210"
+              />
+            </div>
           </div>
         </fieldset>
         <fieldset className="ax-login__section">
           <legend>Password</legend>
           <div className="ax-login__fields">
-            <TextInput
-              label="Password"
-              type="password"
-              autoComplete="new-password"
-              required
-              value={form.password}
-              onChange={set("password")}
-              error={errors.password}
-              hint={`At least ${MIN_PASSWORD} characters. A short phrase works well.`}
-            />
-            <TextInput
-              label="Confirm password"
-              type="password"
-              autoComplete="new-password"
-              required
-              value={form.confirm}
-              onChange={set("confirm")}
-              error={errors.confirm}
-            />
+            <div className="ax-login__row-2">
+              <TextInput
+                label="Password"
+                type="password"
+                autoComplete="new-password"
+                required
+                value={form.password}
+                onChange={set("password")}
+                error={errors.password}
+                hint={`${MIN_PASSWORD}+ characters`}
+              />
+              <TextInput
+                label="Confirm"
+                type="password"
+                autoComplete="new-password"
+                required
+                value={form.confirm}
+                onChange={set("confirm")}
+                error={errors.confirm}
+              />
+            </div>
           </div>
         </fieldset>
         <Button type="submit" className="ax-login__submit w-full" loading={register.isPending}>
