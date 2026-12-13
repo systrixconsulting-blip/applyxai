@@ -327,6 +327,8 @@ describe("institute portal wiring", () => {
     renderPage(<InstituteStudentsPage />);
     await userEvent.click((await screen.findAllByRole("button", { name: "Add student" }))[0]);
     const dialog = await screen.findByRole("dialog");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Enrollment track"), "placement");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Student type"), "it_fresher");
     await userEvent.type(within(dialog).getByLabelText("Name"), "Asha Kulkarni");
     await userEvent.type(within(dialog).getByLabelText("Number"), "9876543210");
     await userEvent.type(within(dialog).getByLabelText("Email ID (username)"), "asha@example.com");
@@ -334,14 +336,13 @@ describe("institute portal wiring", () => {
     // A short password blocks the form and says why.
     await userEvent.type(within(dialog).getByLabelText("Password"), "short");
     expect(within(dialog).getByText("Use at least 10 characters.")).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: /Pay advance/i })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: /Pay .* advance/i })).toBeDisabled();
     await userEvent.clear(within(dialog).getByLabelText("Password"));
     await userEvent.type(within(dialog).getByLabelText("Password"), "Harbor#Asha2026");
     expect(within(dialog).getByLabelText("Password")).toHaveAttribute("type", "password");
     await userEvent.click(within(dialog).getByRole("button", { name: "Show" }));
     expect(within(dialog).getByLabelText("Password")).toHaveAttribute("type", "text");
 
-    await userEvent.selectOptions(within(dialog).getByLabelText("Student type"), "it_fresher");
     await userEvent.type(within(dialog).getByLabelText("Course"), "BCA");
     await userEvent.type(within(dialog).getByLabelText("Roll number"), "BCA-0142");
     await userEvent.selectOptions(within(dialog).getByLabelText("Gender"), "female");
@@ -356,6 +357,7 @@ describe("institute portal wiring", () => {
       details: {
         course: "BCA", roll_number: "BCA-0142", gender: "female", city: "Pune",
         passing_year: "2024", guardian_name: "Ravi Kulkarni", fee_category: "it_fresher",
+        enrollment_track: "placement",
       },
     });
     expect(await screen.findByText(/Advance paid\. Student added/)).toBeInTheDocument();
@@ -377,6 +379,7 @@ describe("institute portal wiring", () => {
     renderPage(<InstituteStudentsPage />);
     await userEvent.click((await screen.findAllByRole("button", { name: "Add student" }))[0]);
     const dialog = await screen.findByRole("dialog");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Enrollment track"), "placement");
     await userEvent.click(within(dialog).getByRole("button", { name: "Generate" }));
     expect((within(dialog).getByLabelText("Password") as HTMLInputElement).value).toHaveLength(12);
     await userEvent.clear(within(dialog).getByLabelText("Password"));
@@ -387,6 +390,37 @@ describe("institute portal wiring", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: /Pay .* advance/i }));
     await vi.waitFor(() => expect(calls.some((c) => c.key === "POST /api/institute/students/checkout")).toBe(true));
     expect(calls.find((c) => c.key === "POST /api/institute/students/checkout")?.body).not.toHaveProperty("password");
+  });
+
+  it("adds a training-only student via invite without checkout", async () => {
+    const calls = mockApi({
+      "GET /api/institute/dashboard": { ...dash, students: 0 },
+      "GET /api/institute/students": { items: [], total: 0, page: 1, page_size: 20 },
+      "POST /api/institute/students/invite": {
+        assignment: {
+          id: "a-train", candidate_email: "train@example.com", candidate_name: "Trainee",
+          student_user_id: "u1", seat_id: "s1", status: "active", note: "", details: { enrollment_track: "training" },
+          enrollment_track: "training", accepted_at: "2026-10-16T00:00:00+00:00", released_at: null,
+          created_at: "2026-10-16T00:00:00+00:00",
+        },
+        account_created: true,
+      },
+    });
+    renderPage(<InstituteStudentsPage />);
+    await userEvent.click((await screen.findAllByRole("button", { name: "Add student" }))[0]);
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Enrollment track"), "training");
+    await userEvent.type(within(dialog).getByLabelText("Name"), "Trainee");
+    await userEvent.type(within(dialog).getByLabelText("Number"), "9876543210");
+    await userEvent.type(within(dialog).getByLabelText("Email ID (username)"), "train@example.com");
+    expect(within(dialog).queryByLabelText("Student type")).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: /^Add student$/ }));
+    await vi.waitFor(() => expect(calls.some((c) => c.key === "POST /api/institute/students/invite")).toBe(true));
+    expect(calls.find((c) => c.key === "POST /api/institute/students/invite")?.body).toMatchObject({
+      name: "Trainee", email: "train@example.com",
+      details: { enrollment_track: "training" },
+    });
+    expect(await screen.findByText(/Student added \(training only\)/)).toBeInTheDocument();
   });
 
   it("sends only name, number and email when nothing else is filled in", async () => {
@@ -405,6 +439,7 @@ describe("institute portal wiring", () => {
     renderPage(<InstituteStudentsPage />);
     await userEvent.click((await screen.findAllByRole("button", { name: "Add student" }))[0]);
     const dialog = await screen.findByRole("dialog");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Enrollment track"), "placement");
     await userEvent.selectOptions(within(dialog).getByLabelText("Student type"), "it_above_5");
     await userEvent.type(within(dialog).getByLabelText("Name"), "New Student");
     await userEvent.type(within(dialog).getByLabelText("Number"), "9876543210");
@@ -413,7 +448,7 @@ describe("institute portal wiring", () => {
     await vi.waitFor(() => expect(calls.some((c) => c.key === "POST /api/institute/students/checkout")).toBe(true));
     expect(calls.find((c) => c.key === "POST /api/institute/students/checkout")?.body).toEqual({
       name: "New Student", phone: "9876543210", email: "new@example.com", note: "",
-      details: { fee_category: "it_above_5" },
+      details: { fee_category: "it_above_5", enrollment_track: "placement" },
     });
     expect(await screen.findByText(/Advance paid\. Student added/)).toBeInTheDocument();
   });

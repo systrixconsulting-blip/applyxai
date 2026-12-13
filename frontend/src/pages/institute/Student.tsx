@@ -2,11 +2,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Briefcase, CheckCircle2, MinusCircle, XCircle } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ConfirmDialog } from "../../components/Modal";
+import { Select } from "../../components/form";
+import { ConfirmDialog, Modal } from "../../components/Modal";
 import { useToast } from "../../components/Toast";
 import { AdminTabNav, Alert, Badge, Button, Card, EmptyState, PageHeader, Spinner, StatCard } from "../../components/ui";
 import { ApplicationsChart, CandidateHeader, CandidateJourney } from "../admin/UserCandidate";
-import { formatDate, formatDateTime, formatRelative, STATUS_LABELS, STATUS_TONES } from "../../lib/format";
+import { formatDate, formatDateTime, formatMoney, formatRelative, STATUS_LABELS, STATUS_TONES } from "../../lib/format";
+import { STUDENT_FEES, studentFeeQuote } from "../../lib/studentFees";
 import { errorMessage } from "../../services/api";
 import { institute, instituteChat } from "../../services/endpoints";
 import { APPLICATION_STATUSES, type AdminUser, type CandidateDetails, type InstituteAssignment, type InstituteStudentUser, type SupportMessage } from "../../types";
@@ -69,15 +71,30 @@ function AccountRow({ label, children }: { label: string; children: React.ReactN
   );
 }
 
+function enrollmentTrackOf(assignment: InstituteAssignment): "training" | "placement" {
+  const raw = assignment.enrollment_track || assignment.details?.enrollment_track || "training";
+  return raw === "placement" ? "placement" : "training";
+}
+
 /** Contact and account facts the campus is allowed to see. */
 function StudentAccount({ assignment, user }: { assignment: InstituteAssignment; user: InstituteStudentUser | null }) {
   const name = [user?.first_name, user?.last_name].filter(Boolean).join(" ").trim() || assignment.candidate_name || "";
+  const track = enrollmentTrackOf(assignment);
+  const pushedAt = assignment.placement_pushed_at || assignment.details?.placement_pushed_at || "";
   return (
     <dl className="grid gap-4 sm:grid-cols-2">
       <AccountRow label="Name">{name}</AccountRow>
       <AccountRow label="Email">{assignment.candidate_email}</AccountRow>
       <AccountRow label="Mobile number">{assignment.candidate_phone}</AccountRow>
       <AccountRow label="Status"><AssignmentBadge status={assignment.status} /></AccountRow>
+      <AccountRow label="Track">
+        <Badge tone={track === "placement" ? "green" : "slate"}>
+          {track === "placement" ? "Placement" : "Training"}
+        </Badge>
+      </AccountRow>
+      <AccountRow label="Pushed to placement">
+        {pushedAt ? formatDateTime(pushedAt) : track === "placement" ? "On add" : "—"}
+      </AccountRow>
       <AccountRow label="Added on">{assignment.accepted_at || assignment.created_at ? formatDate(assignment.accepted_at || assignment.created_at) : ""}</AccountRow>
       <AccountRow label="Last signed in">
         {user?.last_login_at ? `${formatRelative(user.last_login_at)} (${formatDateTime(user.last_login_at)})` : "Never signed in"}
@@ -168,6 +185,9 @@ export function InstituteStudentPage() {
   const toast = useToast();
   const client = useQueryClient();
   const [confirm, setConfirm] = useState<{ title: string; message: string; confirm: string; danger: boolean; run: () => void } | null>(null);
+  const [pushOpen, setPushOpen] = useState(false);
+  const [pushFeeCategory, setPushFeeCategory] = useState("");
+  const [pushPending, setPushPending] = useState(false);
   const { data, isLoading, error } = useQuery({
     queryKey: ["institute", "student", id],
     queryFn: () => institute.student(id),
@@ -191,6 +211,35 @@ export function InstituteStudentPage() {
       toast.success("Student suspended.");
     },
     onError: (e) => { setConfirm(null); toast.error(errorMessage(e)); },
+  });
+  const pushPlacement = useMutation({
+    mutationFn: async () => {
+      const started = await institute.placementCheckout(id, { fee_category: pushFeeCategory });
+      if (started.already_paid || started.order.status === "paid") return started.order;
+      if (started.payment_url) window.open(started.payment_url, "_blank", "noopener,noreferrer");
+      setPushPending(true);
+      const deadline = Date.now() + 5 * 60_000;
+      while (Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        const order = await institute.studentOrder(started.order.id);
+        if (order.status === "paid") return order;
+        if (order.status === "cancelled" || order.status === "expired") {
+          throw new Error("Payment was cancelled. Try again.");
+        }
+      }
+      throw new Error("Payment is still pending. Finish checkout, then refresh.");
+    },
+    onSuccess: () => {
+      setPushPending(false);
+      setPushOpen(false);
+      setPushFeeCategory("");
+      void client.invalidateQueries({ queryKey: ["institute"] });
+      toast.success("Placement unlocked. Student is now with ApplyXAI.");
+    },
+    onError: (e) => {
+      setPushPending(false);
+      toast.error(errorMessage(e));
+    },
   });
 
   const query = params.toString();
@@ -219,8 +268,11 @@ export function InstituteStudentPage() {
     plan_name: "Campus",
     applications_this_month: activity.applied,
   } : null;
+  const track = enrollmentTrackOf(assignment);
   const canSuspend = assignment.status === "active";
   const canRelease = ["active", "invited", "pending_candidate_acceptance", "suspended"].includes(assignment.status);
+  const canPush = track === "training" && (assignment.status === "active" || assignment.status === "suspended");
+  const pushFee = studentFeeQuote(pushFeeCategory);
   const busy = release.isPending || suspend.isPending;
   const daily = data.applications_daily ?? [];
   const hasDaily = daily.some((d) => d.applied || d.failed);
@@ -243,6 +295,14 @@ export function InstituteStudentPage() {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <AssignmentBadge status={assignment.status} />
+            <Badge tone={track === "placement" ? "green" : "slate"}>
+              {track === "placement" ? "Placement" : "Training"}
+            </Badge>
+            {canPush && (
+              <Button size="sm" variant="secondary" onClick={() => { setPushFeeCategory(""); setPushOpen(true); }}>
+                <Briefcase className="h-3.5 w-3.5" aria-hidden /> Push to placement
+              </Button>
+            )}
             {canSuspend && (
               <Button size="sm" variant="ghost" onClick={() => setConfirm({
                 title: "Suspend this student?", confirm: "Suspend", danger: true,
@@ -332,6 +392,42 @@ export function InstituteStudentPage() {
           )}
         </div>
       )}
+
+      <Modal
+        open={pushOpen}
+        onClose={() => { if (!pushPlacement.isPending && !pushPending) setPushOpen(false); }}
+        title="Push to placement"
+        footer={
+          <>
+            <Button variant="secondary" disabled={pushPlacement.isPending || pushPending} onClick={() => setPushOpen(false)}>Cancel</Button>
+            <Button loading={pushPlacement.isPending || pushPending} disabled={!pushFee} onClick={() => pushPlacement.mutate()}>
+              {pushFee ? `Pay ${formatMoney(pushFee.advanceCents, "INR")} advance` : "Pay advance"}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-slate-600">
+            Unlock placement for this student. This cannot be reversed here — contact admin if you need help.
+          </p>
+          <Select
+            label="Student type"
+            value={pushFeeCategory}
+            onChange={setPushFeeCategory}
+            required
+            options={[
+              { value: "", label: "Choose a type" },
+              ...STUDENT_FEES.map((row) => ({ value: row.id, label: `${row.label} · ${formatMoney(row.rupees * 100, "INR")}` })),
+            ]}
+          />
+          {pushFee ? (
+            <dl className="grid gap-2 rounded-xl bg-slate-50 p-4 text-sm ring-1 ring-slate-200 sm:grid-cols-2">
+              <div className="flex justify-between gap-3"><dt className="text-slate-500">Fee</dt><dd className="font-medium text-slate-900">{formatMoney(pushFee.feeCents, "INR")}</dd></div>
+              <div className="flex justify-between gap-3"><dt className="text-slate-500">Advance due now</dt><dd className="font-semibold text-slate-900">{formatMoney(pushFee.advanceCents, "INR")}</dd></div>
+            </dl>
+          ) : null}
+        </div>
+      </Modal>
 
       {confirm && (
         <ConfirmDialog open title={confirm.title} message={confirm.message} confirmLabel={confirm.confirm}

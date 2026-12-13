@@ -1256,7 +1256,7 @@ export const institute = {
   invoices: (query: Paged = {}) => request<Page<TaxInvoiceRecord>>("/institute/invoices", { query }),
   invoicePdfUrl: (id: string) => buildUrl(`/institute/invoices/${id}/pdf`),
   dashboard: () => request<InstituteDashboard>("/institute/dashboard"),
-  students: (query: Paged & { status?: string; q?: string } = {}) =>
+  students: (query: Paged & { status?: string; q?: string; track?: string } = {}) =>
     request<Page<InstituteAssignment>>("/institute/students", { query }),
   student: (id: string) => request<InstituteStudentDetail>(`/institute/students/${id}`),
   invite: (body: {
@@ -1267,7 +1267,7 @@ export const institute = {
       body: {
         name: body.name, phone: body.phone, email: body.email, note: body.note || "",
         ...(body.password ? { password: body.password } : {}),
-        details: body.details ?? {},
+        details: { ...(body.details ?? {}), enrollment_track: "training" },
       },
     }),
   studentCheckout: (body: {
@@ -1296,8 +1296,31 @@ export const institute = {
       body: {
         name: body.name, phone: body.phone, email: body.email, note: body.note || "",
         ...(body.password ? { password: body.password } : {}),
-        details: body.details ?? {},
+        details: { ...(body.details ?? {}), enrollment_track: "placement" },
       },
+    }),
+  placementCheckout: (assignmentId: string, body: { fee_category: string; note?: string }) =>
+    request<{
+      order: {
+        id: string;
+        status: string;
+        candidate_email: string;
+        candidate_name: string;
+        fee_rupees: number;
+        gst_rupees: number;
+        total_rupees: number;
+        advance_cents: number;
+        currency: string;
+        payment_url: string | null;
+        assignment_id: string | null;
+        created_at: string | null;
+      };
+      payment_url: string | null;
+      amount_cents: number;
+      already_paid: boolean;
+    }>(`/institute/students/${assignmentId}/placement-checkout`, {
+      method: "POST",
+      body: { fee_category: body.fee_category, note: body.note || "" },
     }),
   studentOrder: (id: string) =>
     request<{

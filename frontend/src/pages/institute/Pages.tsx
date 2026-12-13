@@ -1338,27 +1338,64 @@ const STUDENT_STATUS_FILTERS = [
   { value: "released", label: "Released" },
 ];
 
+const STUDENT_TRACK_FILTERS = [
+  { value: "", label: "All tracks" },
+  { value: "training", label: "Training" },
+  { value: "placement", label: "Placement" },
+];
+
 const STUDENT_PAGE_SIZE = 20;
 
-interface StudentForm extends Required<CandidateDetails> {
+type StudentForm = {
   name: string;
   phone: string;
   email: string;
   password: string;
-}
+  gender: string;
+  date_of_birth: string;
+  street: string;
+  city: string;
+  state: string;
+  postal_code: string;
+  course: string;
+  batch: string;
+  roll_number: string;
+  qualification: string;
+  field_of_study: string;
+  institution: string;
+  passing_year: string;
+  guardian_name: string;
+  guardian_phone: string;
+  fee_category: string;
+  enrollment_track: string;
+};
 
 const EMPTY_STUDENT: StudentForm = {
   name: "", phone: "", email: "", password: "",
   gender: "", date_of_birth: "", street: "", city: "", state: "", postal_code: "",
   course: "", batch: "", roll_number: "", qualification: "", field_of_study: "", institution: "",
   passing_year: "", guardian_name: "", guardian_phone: "", fee_category: "",
+  enrollment_track: "",
 };
 
 /** The candidate details only, trimmed, without the login fields. */
 function detailsOf(form: StudentForm): CandidateDetails {
   const { name: _n, phone: _p, email: _e, password: _w, ...details } = form;
   return Object.fromEntries(
-    Object.entries(details).map(([key, value]) => [key, value.trim()]).filter(([, value]) => value !== ""),
+    Object.entries(details).map(([key, value]) => [key, String(value ?? "").trim()]).filter(([, value]) => value !== ""),
+  );
+}
+
+function studentTrackOf(row: InstituteAssignment): "training" | "placement" {
+  const raw = row.enrollment_track || row.details?.enrollment_track || "training";
+  return raw === "placement" ? "placement" : "training";
+}
+
+function EnrollmentTrackBadge({ track }: { track: "training" | "placement" }) {
+  return (
+    <Badge tone={track === "placement" ? "green" : "slate"}>
+      {track === "placement" ? "Placement" : "Training"}
+    </Badge>
   );
 }
 
@@ -1377,6 +1414,7 @@ export function InstituteStudentsPage() {
   const [showPassword, setShowPassword] = useState(false);
   const setField = (key: keyof StudentForm) => (value: string) => setStudent((s) => ({ ...s, [key]: value }));
   const [status, setStatus] = useState("");
+  const [trackFilter, setTrackFilter] = useState("");
   const [q, setQ] = useState("");
   const searchQuery = useDebounced(q.trim(), 300);
   const [page, setPage] = useState(1);
@@ -1384,20 +1422,24 @@ export function InstituteStudentsPage() {
   const [bulkConfirm, setBulkConfirm] = useState<"suspend" | "release" | null>(null);
   const [confirm, setConfirm] = useState<{ id: string; title: string; message: string; confirm: string; danger: boolean; run: () => void } | null>(null);
   const [checkoutPending, setCheckoutPending] = useState(false);
+  const [pushTarget, setPushTarget] = useState<InstituteAssignment | null>(null);
+  const [pushFeeCategory, setPushFeeCategory] = useState("");
+  const [pushPending, setPushPending] = useState(false);
 
   useEffect(() => {
     setPage(1);
     setSelectedStudents(new Set());
-  }, [searchQuery, status]);
+  }, [searchQuery, status, trackFilter]);
 
   const listQuery = useMemo(
     () => ({
       status: status || undefined,
+      track: trackFilter || undefined,
       page,
       page_size: STUDENT_PAGE_SIZE,
       q: searchQuery || undefined,
     }),
-    [status, page, searchQuery],
+    [status, trackFilter, page, searchQuery],
   );
 
   const dash = useQuery({
@@ -1411,12 +1453,34 @@ export function InstituteStudentsPage() {
     placeholderData: keepPreviousData,
   });
 
+  async function pollStudentOrder(orderId: string) {
+    const deadline = Date.now() + 5 * 60_000;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      const order = await institute.studentOrder(orderId);
+      if (order.status === "paid") return order;
+      if (order.status === "cancelled" || order.status === "expired") {
+        throw new Error("Payment was cancelled. Try again.");
+      }
+    }
+    throw new Error("Payment is still pending. Finish checkout in the payment tab, then refresh Students.");
+  }
+
   const invite = useMutation({
     mutationFn: async () => {
+      const track = student.enrollment_track === "placement" ? "placement" : "training";
+      const details = { ...detailsOf(student), enrollment_track: track };
+      if (track === "training") {
+        return institute.invite({
+          name: student.name.trim(), phone: student.phone.trim(), email: student.email.trim(),
+          password: student.password || undefined,
+          details: { ...details, enrollment_track: "training" },
+        });
+      }
       const started = await institute.studentCheckout({
         name: student.name.trim(), phone: student.phone.trim(), email: student.email.trim(),
         password: student.password || undefined,
-        details: detailsOf(student),
+        details: { ...details, enrollment_track: "placement" },
       });
       if (started.already_paid || started.order.status === "paid") {
         return started.order;
@@ -1425,26 +1489,48 @@ export function InstituteStudentsPage() {
         window.open(started.payment_url, "_blank", "noopener,noreferrer");
       }
       setCheckoutPending(true);
-      const deadline = Date.now() + 5 * 60_000;
-      while (Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, 2000));
-        const order = await institute.studentOrder(started.order.id);
-        if (order.status === "paid") return order;
-        if (order.status === "cancelled" || order.status === "expired") {
-          throw new Error("Payment was cancelled. Try again to add the student.");
-        }
-      }
-      throw new Error("Payment is still pending. Finish checkout in the payment tab, then refresh Students.");
+      return pollStudentOrder(started.order.id);
     },
-    onSuccess: () => {
+    onSuccess: (_res, _vars, _ctx) => {
       setCheckoutPending(false);
+      const wasPlacement = student.enrollment_track === "placement";
       setStudent(EMPTY_STUDENT);
       setAddOpen(false);
       client.invalidateQueries({ queryKey: ["institute"] });
-      toast.success("Advance paid. Student added and login details were emailed.");
+      toast.success(
+        wasPlacement
+          ? "Advance paid. Student added for placement and login details were emailed."
+          : "Student added (training only). Login details were emailed.",
+      );
     },
     onError: (e) => {
       setCheckoutPending(false);
+      toast.error(errorMessage(e));
+    },
+  });
+
+  const pushPlacement = useMutation({
+    mutationFn: async () => {
+      if (!pushTarget) throw new Error("No student selected.");
+      const started = await institute.placementCheckout(pushTarget.id, { fee_category: pushFeeCategory });
+      if (started.already_paid || started.order.status === "paid") {
+        return started.order;
+      }
+      if (started.payment_url) {
+        window.open(started.payment_url, "_blank", "noopener,noreferrer");
+      }
+      setPushPending(true);
+      return pollStudentOrder(started.order.id);
+    },
+    onSuccess: () => {
+      setPushPending(false);
+      setPushTarget(null);
+      setPushFeeCategory("");
+      client.invalidateQueries({ queryKey: ["institute"] });
+      toast.success("Placement unlocked. Student is now with ApplyXAI.");
+    },
+    onError: (e) => {
+      setPushPending(false);
       toast.error(errorMessage(e));
     },
   });
@@ -1481,8 +1567,12 @@ export function InstituteStudentsPage() {
   const busy = release.isPending || suspend.isPending || bulkSuspend.isPending || bulkRelease.isPending;
   const passwordShort = student.password !== "" && student.password.length < 10;
   const fee = studentFeeQuote(student.fee_category);
+  const isPlacementAdd = student.enrollment_track === "placement";
+  const isTrainingAdd = student.enrollment_track === "training";
   const canInvite = student.name.trim().length > 0 && student.phone.trim().length >= 5
-    && student.email.includes("@") && !passwordShort && fee !== null;
+    && student.email.includes("@") && !passwordShort
+    && (isTrainingAdd || (isPlacementAdd && fee !== null));
+  const pushFee = studentFeeQuote(pushFeeCategory);
   const items = list.data?.items ?? [];
   const total = Number(list.data?.total ?? 0);
   const idsOnPage = items.map((a) => a.id);
@@ -1547,7 +1637,7 @@ export function InstituteStudentsPage() {
       />
       <PageHeader
         title="Students"
-        description="Campus roster. Choose a student type, pay the advance online, then the student is added and emailed login details. No monthly package."
+        description="Add students for training only, or for training + placement. Placement students pay the advance and go to ApplyXAI; training-only stay on campus until you push them later."
         actions={
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" loading={bulkUpload.isPending} onClick={() => csvInputRef.current?.click()}>
@@ -1588,8 +1678,9 @@ export function InstituteStudentsPage() {
               </label>
             </div>
           </div>
-          <div className="mt-3">
+          <div className="mt-3 flex flex-col gap-2">
             <FilterChips options={STUDENT_STATUS_FILTERS} value={status} onChange={setStatus} />
+            <FilterChips options={STUDENT_TRACK_FILTERS} value={trackFilter} onChange={setTrackFilter} />
           </div>
         </div>
 
@@ -1624,7 +1715,7 @@ export function InstituteStudentsPage() {
           ) : !items.length ? (
             <div className="p-6">
               <EmptyState icon={<Users className="h-8 w-8" aria-hidden />} title="No students yet">
-                <p className="mb-4">Add a student, choose their type, and pay the advance online to submit them.</p>
+                <p className="mb-4">Add a student for training only, or choose placement and pay the advance online.</p>
                 <Button onClick={openAdd}>
                   <Plus className="h-4 w-4" aria-hidden /> Add student
                 </Button>
@@ -1648,6 +1739,7 @@ export function InstituteStudentsPage() {
                       <th className="px-3 py-3">Student</th>
                       <th className="px-3 py-3">Contact</th>
                       <th className="px-3 py-3">Status</th>
+                      <th className="px-3 py-3">Track</th>
                       <th className="px-3 py-3">Activity</th>
                       <th className="px-3 py-3">Joined</th>
                       <th className="px-4 py-3 text-right">Actions</th>
@@ -1658,9 +1750,11 @@ export function InstituteStudentsPage() {
                       const activity = a.activity ?? { searched: 0, applied: 0, skipped: 0, failed: 0 };
                       const isSelected = selectedStudents.has(a.id);
                       const name = studentPrimary(a);
+                      const track = studentTrackOf(a);
                       const canSuspend = a.status === "active";
                       const canRelease = a.status === "active" || a.status === "invited"
                         || a.status === "pending_candidate_acceptance" || a.status === "suspended";
+                      const canPush = track === "training" && (a.status === "active" || a.status === "suspended");
                       return (
                         <tr key={a.id} className={cx("align-top hover:bg-slate-50/80", isSelected && "bg-brand-50/40")}>
                           <td className="px-4 py-3">
@@ -1706,6 +1800,9 @@ export function InstituteStudentsPage() {
                             <AssignmentBadge status={a.status} />
                           </td>
                           <td className="px-3 py-3">
+                            <EnrollmentTrackBadge track={track} />
+                          </td>
+                          <td className="px-3 py-3">
                             <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs tabular-nums text-slate-600">
                               <span title="Searched"><span className="font-medium text-slate-900">{activity.searched}</span> found</span>
                               <span title="Applied"><span className="font-medium text-slate-900">{activity.applied}</span> applied</span>
@@ -1722,6 +1819,20 @@ export function InstituteStudentsPage() {
                                 <Eye className="h-3.5 w-3.5" aria-hidden />
                                 View
                               </ButtonLink>
+                              {canPush ? (
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  title="Push to placement"
+                                  disabled={busy || pushPlacement.isPending}
+                                  onClick={() => { setPushFeeCategory(""); setPushTarget(a); }}
+                                >
+                                  <Briefcase className="h-3.5 w-3.5" aria-hidden />
+                                  Push to placement
+                                </Button>
+                              ) : track === "placement" ? (
+                                <span className="px-1 text-xs text-slate-400">On placement</span>
+                              ) : null}
                               {canSuspend ? (
                                 <Button
                                   size="sm"
@@ -1810,12 +1921,42 @@ export function InstituteStudentsPage() {
           <>
             <Button variant="secondary" onClick={() => setAddOpen(false)} disabled={invite.isPending || checkoutPending}>Cancel</Button>
             <Button type="submit" form="add-student-form" loading={invite.isPending || checkoutPending} disabled={!canInvite}>
-              {fee ? `Pay ${formatMoney(fee.advanceCents, "INR")} advance & add` : "Pay advance & add student"}
+              {isPlacementAdd && fee
+                ? `Pay ${formatMoney(fee.advanceCents, "INR")} advance & add`
+                : isTrainingAdd
+                  ? "Add student"
+                  : "Add student"}
             </Button>
           </>
         }
       >
         <form id="add-student-form" onSubmit={submitInvite} className="space-y-6">
+          <fieldset className="space-y-3">
+            <legend className="mb-1 text-sm font-semibold text-slate-900">Purpose</legend>
+            <p className="text-xs text-slate-500">Required. Placement students are sent to ApplyXAI agents after the advance.</p>
+            <Select
+              label="Enrollment track"
+              value={student.enrollment_track}
+              onChange={setField("enrollment_track")}
+              required
+              options={[
+                { value: "", label: "Choose purpose" },
+                { value: "training", label: "Training only" },
+                { value: "placement", label: "Training + Placement" },
+              ]}
+            />
+            {isTrainingAdd ? (
+              <p className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600 ring-1 ring-slate-200/80">
+                Campus courses and chat only. Not sent to ApplyXAI agents. You can push to placement later.
+              </p>
+            ) : null}
+            {isPlacementAdd ? (
+              <p className="rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-900 ring-1 ring-emerald-200/80">
+                Also goes to ApplyXAI for placement support. Advance due now; balance on placement.
+              </p>
+            ) : null}
+          </fieldset>
+
           <fieldset className="space-y-4">
             <legend className="mb-1 text-sm font-semibold text-slate-900">Login</legend>
             <div className="grid gap-4 sm:grid-cols-2">
@@ -1869,28 +2010,30 @@ export function InstituteStudentsPage() {
             </div>
           </fieldset>
 
-          <fieldset className="space-y-4">
-            <legend className="mb-1 text-sm font-semibold text-slate-900">Fee</legend>
-            <Select
-              label="Student type"
-              value={student.fee_category}
-              onChange={setField("fee_category")}
-              required
-              options={[
-                { value: "", label: "Choose a type" },
-                ...STUDENT_FEES.map((row) => ({ value: row.id, label: `${row.label} · ${formatMoney(row.rupees * 100, "INR")}` })),
-              ]}
-            />
-            {fee && (
-              <dl className="grid gap-2 rounded-xl bg-slate-50 p-4 text-sm ring-1 ring-slate-200 sm:grid-cols-2">
-                <div className="flex justify-between gap-3"><dt className="text-slate-500">Fee</dt><dd className="font-medium text-slate-900">{formatMoney(fee.feeCents, "INR")}</dd></div>
-                <div className="flex justify-between gap-3"><dt className="text-slate-500">GST 18%</dt><dd className="font-medium text-slate-900">{formatMoney(fee.gstCents, "INR")}</dd></div>
-                <div className="flex justify-between gap-3"><dt className="text-slate-500">Total</dt><dd className="font-semibold text-slate-900">{formatMoney(fee.totalCents, "INR")}</dd></div>
-                <div className="flex justify-between gap-3"><dt className="text-slate-500">Advance due now, 10%</dt><dd className="font-semibold text-slate-900">{formatMoney(fee.advanceCents, "INR")}</dd></div>
-                <div className="flex justify-between gap-3 sm:col-span-2"><dt className="text-slate-500">Balance after the advance</dt><dd className="font-medium text-slate-900">{formatMoney(fee.balanceCents, "INR")}</dd></div>
-              </dl>
-            )}
-          </fieldset>
+          {isPlacementAdd ? (
+            <fieldset className="space-y-4">
+              <legend className="mb-1 text-sm font-semibold text-slate-900">Placement fee</legend>
+              <Select
+                label="Student type"
+                value={student.fee_category}
+                onChange={setField("fee_category")}
+                required
+                options={[
+                  { value: "", label: "Choose a type" },
+                  ...STUDENT_FEES.map((row) => ({ value: row.id, label: `${row.label} · ${formatMoney(row.rupees * 100, "INR")}` })),
+                ]}
+              />
+              {fee && (
+                <dl className="grid gap-2 rounded-xl bg-slate-50 p-4 text-sm ring-1 ring-slate-200 sm:grid-cols-2">
+                  <div className="flex justify-between gap-3"><dt className="text-slate-500">Fee</dt><dd className="font-medium text-slate-900">{formatMoney(fee.feeCents, "INR")}</dd></div>
+                  <div className="flex justify-between gap-3"><dt className="text-slate-500">GST 18%</dt><dd className="font-medium text-slate-900">{formatMoney(fee.gstCents, "INR")}</dd></div>
+                  <div className="flex justify-between gap-3"><dt className="text-slate-500">Total</dt><dd className="font-semibold text-slate-900">{formatMoney(fee.totalCents, "INR")}</dd></div>
+                  <div className="flex justify-between gap-3"><dt className="text-slate-500">Advance due now, 10%</dt><dd className="font-semibold text-slate-900">{formatMoney(fee.advanceCents, "INR")}</dd></div>
+                  <div className="flex justify-between gap-3 sm:col-span-2"><dt className="text-slate-500">Balance after the advance</dt><dd className="font-medium text-slate-900">{formatMoney(fee.balanceCents, "INR")}</dd></div>
+                </dl>
+              )}
+            </fieldset>
+          ) : null}
 
           <fieldset className="space-y-4">
             <legend className="mb-1 text-sm font-semibold text-slate-900">Campus</legend>
@@ -1955,10 +2098,65 @@ export function InstituteStudentsPage() {
 
           <p className="text-xs text-slate-500">
             A new student gets their login by email at {student.email.trim() || "the address above"};
-            an existing account keeps its own password. GST is 18% of the fee. The advance due now is 10% of the fee plus GST.
+            an existing account keeps its own password.
+            {isPlacementAdd
+              ? " GST is 18% of the fee. The advance due now is 10% of the fee plus GST."
+              : " Training-only adds have no placement charge."}
           </p>
         </form>
       </Modal>
+
+      <Modal
+        open={Boolean(pushTarget)}
+        onClose={() => { if (!pushPlacement.isPending && !pushPending) { setPushTarget(null); setPushFeeCategory(""); } }}
+        title="Push to placement"
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              onClick={() => { setPushTarget(null); setPushFeeCategory(""); }}
+              disabled={pushPlacement.isPending || pushPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              loading={pushPlacement.isPending || pushPending}
+              disabled={!pushFee}
+              onClick={() => pushPlacement.mutate()}
+            >
+              {pushFee ? `Pay ${formatMoney(pushFee.advanceCents, "INR")} advance` : "Pay advance"}
+            </Button>
+          </>
+        }
+      >
+        {pushTarget ? (
+          <div className="space-y-4">
+            <p className="text-sm text-slate-600">
+              Unlock placement for <span className="font-medium text-slate-900">{studentPrimary(pushTarget)}</span>.
+              This cannot be reversed from the campus panel — contact admin if you need help.
+            </p>
+            <Select
+              label="Student type"
+              value={pushFeeCategory}
+              onChange={setPushFeeCategory}
+              required
+              options={[
+                { value: "", label: "Choose a type" },
+                ...STUDENT_FEES.map((row) => ({ value: row.id, label: `${row.label} · ${formatMoney(row.rupees * 100, "INR")}` })),
+              ]}
+            />
+            {pushFee ? (
+              <dl className="grid gap-2 rounded-xl bg-slate-50 p-4 text-sm ring-1 ring-slate-200 sm:grid-cols-2">
+                <div className="flex justify-between gap-3"><dt className="text-slate-500">Fee</dt><dd className="font-medium text-slate-900">{formatMoney(pushFee.feeCents, "INR")}</dd></div>
+                <div className="flex justify-between gap-3"><dt className="text-slate-500">GST 18%</dt><dd className="font-medium text-slate-900">{formatMoney(pushFee.gstCents, "INR")}</dd></div>
+                <div className="flex justify-between gap-3"><dt className="text-slate-500">Advance due now</dt><dd className="font-semibold text-slate-900">{formatMoney(pushFee.advanceCents, "INR")}</dd></div>
+                <div className="flex justify-between gap-3"><dt className="text-slate-500">Balance later</dt><dd className="font-medium text-slate-900">{formatMoney(pushFee.balanceCents, "INR")}</dd></div>
+              </dl>
+            ) : null}
+          </div>
+        ) : null}
+      </Modal>
+
       {confirm && (
         <ConfirmDialog open title={confirm.title} message={confirm.message} confirmLabel={confirm.confirm}
                        danger={confirm.danger} loading={busy} onConfirm={confirm.run} onClose={() => setConfirm(null)} />
@@ -2721,6 +2919,7 @@ function homePageSectionFromParam(raw: string | null): HomePageSectionId {
 function HomePageSettings({
   form, setForm, campusName, openUrl, openHost, bannerInput,
   uploadBannerPending, removeBannerPending, onUploadBanner, onRemoveBanner, onThemeChange,
+  sectionOverride,
 }: {
   form: InstituteSettings;
   setForm: (update: (form: InstituteSettings) => InstituteSettings) => void;
@@ -2733,9 +2932,11 @@ function HomePageSettings({
   onUploadBanner: (file: File) => void;
   onRemoveBanner: () => void;
   onThemeChange: (themeId: string, accent?: string) => void;
+  /** When set (e.g. CMS edit modal), ignore the URL ?section= param. */
+  sectionOverride?: HomePageSectionId;
 }) {
   const [params] = useSearchParams();
-  const part = homePageSectionFromParam(params.get("section"));
+  const part = sectionOverride ?? homePageSectionFromParam(params.get("section"));
   const partLabel = cmsSectionTitle(HOME_PAGE_SECTIONS.find((s) => s.id === part)?.label || "Hero");
   const set = (key: keyof InstituteSettings) => (value: string) => setForm((current) => ({ ...current, [key]: value }));
   const preview = campusPageCopy({
@@ -4735,12 +4936,14 @@ function CmsPagesOverviewTable({
   onToggleSection,
   toggling,
   publicBaseUrl,
+  onEditHomeSection,
 }: {
   homeSection: HomePageSectionId;
   sectionsEnabled?: Record<string, boolean> | null;
   onToggleSection: (id: string, enabled: boolean) => void;
   toggling?: boolean;
   publicBaseUrl?: string;
+  onEditHomeSection?: (id: HomePageSectionId) => void;
 }) {
   const [preview, setPreview] = useState<{ url: string; label: string } | null>(null);
   const enabled = { ...defaultSectionsEnabled(), ...(sectionsEnabled || {}) };
@@ -4887,18 +5090,34 @@ function CmsPagesOverviewTable({
                           View
                         </button>
                       ) : null}
-                      <Link
-                        to={row.href}
-                        className={cx(
-                          "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition",
-                          isActive
-                            ? "bg-brand-600 text-white"
-                            : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50",
-                        )}
-                      >
-                        <Pencil className="h-3.5 w-3.5" aria-hidden />
-                        {isActive ? "Editing" : "Edit"}
-                      </Link>
+                      {row.id !== "blog" && row.id !== "legal" && onEditHomeSection ? (
+                        <button
+                          type="button"
+                          onClick={() => onEditHomeSection(row.id as HomePageSectionId)}
+                          className={cx(
+                            "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition",
+                            isActive
+                              ? "bg-brand-600 text-white"
+                              : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50",
+                          )}
+                        >
+                          <Pencil className="h-3.5 w-3.5" aria-hidden />
+                          {isActive ? "Editing" : "Edit"}
+                        </button>
+                      ) : (
+                        <Link
+                          to={row.href}
+                          className={cx(
+                            "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition",
+                            isActive
+                              ? "bg-brand-600 text-white"
+                              : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50",
+                          )}
+                        >
+                          <Pencil className="h-3.5 w-3.5" aria-hidden />
+                          {isActive ? "Editing" : "Edit"}
+                        </Link>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -4952,7 +5171,7 @@ function cmsSectionFromPath(pathname: string): InstituteCmsSection {
 
 export function InstituteCmsLayout() {
   const { pathname } = useLocation();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const toast = useToast();
   const client = useQueryClient();
   const active = cmsSectionFromPath(pathname);
@@ -4960,6 +5179,14 @@ export function InstituteCmsLayout() {
   const profile = useQuery({ queryKey: ["institute", "profile"], queryFn: institute.profile });
   const domainsQ = useQuery({ queryKey: ["institute", "domains"], queryFn: institute.domains });
   const settings = profile.data ? settingsOf(profile.data) : null;
+  const [editSection, setEditSection] = useState<HomePageSectionId | null>(null);
+  const [editForm, setEditForm] = useState<InstituteSettings>(emptyInstituteSettings);
+  const bannerInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (profile.data) setEditForm(settingsOf(profile.data));
+  }, [profile.data, editSection]);
+
   const primarySite = profile.data
     ? pickPrimaryCampusSite(
       {
@@ -4974,6 +5201,81 @@ export function InstituteCmsLayout() {
     primarySite?.url
     || (profile.data?.domains?.subdomain?.is_active ? profile.data.domains.subdomain.url : "")
     || "";
+
+  const openEditSection = (id: HomePageSectionId) => {
+    if (profile.data) setEditForm(settingsOf(profile.data));
+    setEditSection(id);
+    const next = new URLSearchParams(params);
+    next.set("section", id);
+    setParams(next, { replace: true });
+  };
+
+  const closeEditSection = () => setEditSection(null);
+
+  const applyFrontendTheme = (themeId: string, accent = "") => {
+    const nextAccent = normalizeAccentHex(accent);
+    setEditForm((f) => ({ ...f, frontend_theme: themeId, frontend_accent: nextAccent }));
+    client.setQueryData(ME_KEY, (current: User | null | undefined) => (
+      current ? { ...current, frontend_theme: themeId, frontend_accent: nextAccent || null } : current
+    ));
+  };
+
+  const cleanCta = (url: string) => {
+    const text = (url || "").trim();
+    if (!text || text === "https://" || text === "http://") return "";
+    return text;
+  };
+
+  const saveEdit = useMutation({
+    mutationFn: () => institute.saveSettings({
+      ...editForm,
+      site_cta_url: cleanCta(editForm.site_cta_url),
+      site_about_cta_url: cleanCta(editForm.site_about_cta_url),
+      site_contact_map_url: cleanCta(editForm.site_contact_map_url),
+    }),
+    onSuccess: (updated) => {
+      client.setQueryData(["institute", "profile"], updated);
+      const saved = settingsOf(updated);
+      setEditForm(saved);
+      client.setQueryData(ME_KEY, (current: User | null | undefined) => (
+        current ? {
+          ...current,
+          frontend_theme: saved.frontend_theme,
+          frontend_accent: saved.frontend_accent || null,
+          white_label: {
+            enabled: saved.white_label_enabled,
+            brand_name: saved.brand_name.trim() || updated.name,
+            logo_url: saved.logo_url,
+            hide_platform_name: saved.hide_platform_name,
+            support_email: saved.support_email,
+          },
+        } : current
+      ));
+      toast.success("Section saved.");
+      closeEditSection();
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+
+  const uploadBanner = useMutation({
+    mutationFn: (file: File) => institute.uploadBanner(file),
+    onSuccess: (updated) => {
+      client.setQueryData(["institute", "profile"], updated);
+      setEditForm(settingsOf(updated));
+      toast.success("Banner uploaded.");
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  const removeBanner = useMutation({
+    mutationFn: () => institute.deleteBanner(),
+    onSuccess: (updated) => {
+      client.setQueryData(["institute", "profile"], updated);
+      setEditForm(settingsOf(updated));
+      toast.success("Banner removed.");
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+
   const toggleSection = useMutation({
     mutationFn: async ({ id, enabled }: { id: string; enabled: boolean }) => {
       if (!settings) throw new Error("Settings not loaded");
@@ -4986,6 +5288,14 @@ export function InstituteCmsLayout() {
     },
     onError: (e) => toast.error(errorMessage(e)),
   });
+
+  const editLabel = editSection
+    ? cmsSectionTitle(HOME_PAGE_SECTIONS.find((s) => s.id === editSection)?.label || "Section")
+    : "Section";
+  const campusName = profile.data
+    ? ((editForm.white_label_enabled && editForm.brand_name.trim()) || profile.data.name)
+    : "";
+
   return (
     <>
       <PageHeader
@@ -5002,11 +5312,43 @@ export function InstituteCmsLayout() {
               onToggleSection={(id, enabled) => toggleSection.mutate({ id, enabled })}
               toggling={toggleSection.isPending}
               publicBaseUrl={publicBaseUrl}
+              onEditHomeSection={openEditSection}
             />
           ) : null}
           <Outlet />
         </div>
       </div>
+
+      <Modal
+        open={Boolean(editSection)}
+        onClose={closeEditSection}
+        title={"Edit · " + editLabel}
+        size="full"
+        bodyClassName="!max-h-[min(70vh,40rem)]"
+        footer={
+          <>
+            <Button variant="secondary" onClick={closeEditSection}>Cancel</Button>
+            <Button loading={saveEdit.isPending} onClick={() => saveEdit.mutate()}>Save</Button>
+          </>
+        }
+      >
+        {editSection && profile.data ? (
+          <HomePageSettings
+            form={editForm}
+            setForm={setEditForm}
+            campusName={campusName}
+            openUrl={publicBaseUrl}
+            openHost={primarySite?.live ? primarySite.hostname : (profile.data.domains?.subdomain?.is_active ? profile.data.domains.subdomain.hostname : "")}
+            bannerInput={bannerInput}
+            uploadBannerPending={uploadBanner.isPending}
+            removeBannerPending={removeBanner.isPending}
+            onUploadBanner={(file) => uploadBanner.mutate(file)}
+            onRemoveBanner={() => removeBanner.mutate()}
+            onThemeChange={applyFrontendTheme}
+            sectionOverride={editSection}
+          />
+        ) : null}
+      </Modal>
     </>
   );
 }

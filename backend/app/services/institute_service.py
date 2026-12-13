@@ -1087,11 +1087,26 @@ STUDENT_FEES = {
 }
 STUDENT_GST_PERCENT = 18
 STUDENT_ADVANCE_PERCENT = 10
+ENROLLMENT_TRACK_TRAINING = "training"
+ENROLLMENT_TRACK_PLACEMENT = "placement"
+ENROLLMENT_TRACKS = (ENROLLMENT_TRACK_TRAINING, ENROLLMENT_TRACK_PLACEMENT)
 _DETAIL_LIMITS = {
     "street": 255, "city": 100, "state": 100, "postal_code": 16, "course": 120, "batch": 60,
     "roll_number": 60, "qualification": 120, "field_of_study": 120, "institution": 190,
     "guardian_name": 190,
 }
+
+
+def enrollment_track_of(details: dict | None) -> str:
+    """Campus enrollment track. Missing/legacy values count as training (no agent)."""
+    raw = str((details or {}).get("enrollment_track") or "").strip().lower()
+    if raw == ENROLLMENT_TRACK_PLACEMENT:
+        return ENROLLMENT_TRACK_PLACEMENT
+    return ENROLLMENT_TRACK_TRAINING
+
+
+def is_placement_track(details: dict | None) -> bool:
+    return enrollment_track_of(details) == ENROLLMENT_TRACK_PLACEMENT
 
 
 def candidate_details(raw: dict | None) -> dict:
@@ -1144,6 +1159,20 @@ def candidate_details(raw: dict | None) -> dict:
         out["gst_rupees"] = str(gst)
         out["total_rupees"] = str(total)
         out["advance_rupees"] = str(advance)
+    track = str(raw.get("enrollment_track") or "").strip().lower()
+    if track:
+        if track not in ENROLLMENT_TRACKS:
+            raise AppError(
+                "INVALID_DETAILS",
+                "Choose Training only or Training + Placement.",
+                422,
+            )
+        out["enrollment_track"] = track
+    # Preserve push metadata when re-saving details from an order.
+    for key in ("placement_pushed_at", "placement_order_id", "push_assignment_id"):
+        value = str(raw.get(key) or "").strip()
+        if value:
+            out[key] = value[:80] if key != "push_assignment_id" else value[:64]
     return out
 
 
@@ -1294,6 +1323,8 @@ def invite_candidate(
         _fill_new_student_profile(db, existing_user, clean_details)
 
     seat.status = SeatStatus.ASSIGNED
+    if "enrollment_track" not in clean_details:
+        clean_details["enrollment_track"] = ENROLLMENT_TRACK_TRAINING
     assignment = InstituteAssignment(
         institute_id=institute.id,
         candidate_email=email,
@@ -1307,11 +1338,10 @@ def invite_candidate(
     )
     db.add(assignment)
     db.flush()
-    _auto_assign_internal_agent(db, existing_user.id, invited_by.id)
-
-    from backend.app.services import partner_service
-
-    partner_service.maybe_accrue_candidate_commission(db, assignment)
+    if is_placement_track(clean_details):
+        _auto_assign_internal_agent(db, existing_user.id, invited_by.id)
+        from backend.app.services import partner_service
+        partner_service.maybe_accrue_candidate_commission(db, assignment)
     notify_invite_accepted(db, assignment)
     return assignment, temp_password
 
@@ -1347,6 +1377,15 @@ def _validate_student_draft(
     name = " ".join((name or "").split())
     phone = (phone or "").strip()
     clean_details = candidate_details(details)
+    # Paying the advance always means placement; reject explicit training track.
+    raw_track = str((details or {}).get("enrollment_track") or "").strip().lower()
+    if raw_track == ENROLLMENT_TRACK_TRAINING:
+        raise AppError(
+            "INVALID_DETAILS",
+            "Training-only students are added without placement charges. Use Add student (training).",
+            422,
+        )
+    clean_details["enrollment_track"] = ENROLLMENT_TRACK_PLACEMENT
     if not clean_details.get("fee_category"):
         raise AppError("INVALID_DETAILS", "Choose a student type before paying the advance.", 422)
     if not name:
@@ -1458,18 +1497,53 @@ def fulfill_student_order(db: Session, order_id: str, *, payment_id: str = "") -
     if institute is None or actor is None:
         return False
 
-    password = order.draft_password.strip() or None
-    assignment, temp_password = invite_candidate(
-        db,
-        institute,
-        order.candidate_email,
-        actor,
-        order.note,
-        name=order.candidate_name,
-        phone=order.candidate_phone,
-        password=password,
-        details=dict(order.details or {}),
-    )
+    details = dict(order.details or {})
+    details["enrollment_track"] = ENROLLMENT_TRACK_PLACEMENT
+    push_raw = str(details.get("push_assignment_id") or "").strip()
+    temp_password: str | None = None
+
+    if push_raw:
+        try:
+            push_id = uuid.UUID(push_raw)
+        except ValueError:
+            return False
+        assignment = db.get(InstituteAssignment, push_id)
+        if (
+            assignment is None
+            or assignment.institute_id != institute.id
+            or assignment.candidate_email != order.candidate_email
+        ):
+            return False
+        if assignment.status not in (*OPEN_ASSIGNMENT_STATUSES, AssignmentStatus.SUSPENDED):
+            return False
+        # Upgrade existing roster row; agent helper is idempotent if already assigned.
+        merged = dict(assignment.details or {})
+        merged.update({k: v for k, v in details.items() if k != "push_assignment_id"})
+        merged["enrollment_track"] = ENROLLMENT_TRACK_PLACEMENT
+        merged["placement_pushed_at"] = merged.get("placement_pushed_at") or _now().isoformat()
+        merged["placement_order_id"] = str(order.id)
+        assignment.details = merged
+        if order.note and not assignment.note:
+            assignment.note = order.note[:500]
+        db.flush()
+        if assignment.student_user_id:
+            _auto_assign_internal_agent(db, assignment.student_user_id, actor.id)
+            from backend.app.services import partner_service
+            partner_service.maybe_accrue_candidate_commission(db, assignment)
+    else:
+        password = order.draft_password.strip() or None
+        assignment, temp_password = invite_candidate(
+            db,
+            institute,
+            order.candidate_email,
+            actor,
+            order.note,
+            name=order.candidate_name,
+            phone=order.candidate_phone,
+            password=password,
+            details=details,
+        )
+
     order.status = "paid"
     order.assignment_id = assignment.id
     order.draft_password = ""
@@ -1490,7 +1564,7 @@ def fulfill_student_order(db: Session, order_id: str, *, payment_id: str = "") -
             ))
     db.flush()
 
-    if not order.credentials_sent:
+    if not push_raw and not order.credentials_sent:
         try:
             from backend.app.services.email_service import (
                 get_email_sender,
@@ -1510,8 +1584,114 @@ def fulfill_student_order(db: Session, order_id: str, *, payment_id: str = "") -
             order.credentials_sent = True
         except Exception:
             pass
+    elif push_raw:
+        order.credentials_sent = True
     db.flush()
     return True
+
+
+def start_placement_push_checkout(
+    db: Session,
+    institute: Institute,
+    actor: User,
+    provider,
+    assignment_id: uuid.UUID,
+    *,
+    fee_category: str,
+    note: str = "",
+) -> dict:
+    """Pay placement advance to upgrade a training-only student. Idempotent against duplicates."""
+    require_active(institute)
+    assignment = db.get(InstituteAssignment, assignment_id)
+    if assignment is None or assignment.institute_id != institute.id:
+        raise AppError("NOT_FOUND", "Student not found.", 404)
+    if assignment.status not in (
+        *OPEN_ASSIGNMENT_STATUSES,
+        AssignmentStatus.SUSPENDED,
+    ):
+        raise AppError("INVALID_STATUS", "This student cannot be pushed to placement.", 422)
+    if is_placement_track(assignment.details):
+        raise AppError("ALREADY_PLACEMENT", "This student is already on placement.", 409)
+
+    pending = db.scalar(select(InstituteStudentOrder).where(
+        InstituteStudentOrder.institute_id == institute.id,
+        InstituteStudentOrder.candidate_email == assignment.candidate_email,
+        InstituteStudentOrder.status == "pending",
+    ))
+    if pending is not None:
+        raise AppError("CHECKOUT_PENDING", "A payment for this student is already in progress.", 409)
+
+    fee_category = (fee_category or "").strip()
+    clean_details = candidate_details({
+        **dict(assignment.details or {}),
+        "fee_category": fee_category,
+        "enrollment_track": ENROLLMENT_TRACK_PLACEMENT,
+        "push_assignment_id": str(assignment.id),
+    })
+    if not clean_details.get("fee_category"):
+        raise AppError("INVALID_DETAILS", "Choose a student type before paying the advance.", 422)
+
+    fee_rupees = int(clean_details["fee_rupees"])
+    gst_rupees = int(clean_details["gst_rupees"])
+    total_rupees = int(clean_details["total_rupees"])
+    advance_cents = int(clean_details["advance_rupees"]) * 100
+    if advance_cents < 100:
+        raise AppError("INVALID_DETAILS", "Advance amount is too small to charge.", 422)
+
+    name = ""
+    phone = ""
+    if assignment.student_user_id:
+        student = db.get(User, assignment.student_user_id)
+        if student is not None:
+            name = f"{student.first_name} {student.last_name}".strip()
+            from backend.app.models import UserProfile
+            profile = db.scalar(select(UserProfile).where(UserProfile.user_id == student.id))
+            if profile is not None:
+                phone = (profile.phone or "").strip()
+    name = name or assignment.candidate_email
+    phone = phone or "0000000000"
+
+    order = InstituteStudentOrder(
+        institute_id=institute.id,
+        created_by_user_id=actor.id,
+        candidate_name=name[:190],
+        candidate_phone=phone[:32],
+        candidate_email=assignment.candidate_email,
+        note=(note or "").strip()[:500],
+        draft_password="",
+        details=clean_details,
+        fee_rupees=fee_rupees,
+        gst_rupees=gst_rupees,
+        total_rupees=total_rupees,
+        advance_cents=advance_cents,
+        currency="INR",
+        status="pending",
+        provider=getattr(provider, "name", "null") or "null",
+    )
+    db.add(order)
+    db.flush()
+
+    label = clean_details.get("fee_category", "student").replace("_", " ")
+    link = provider.create_payment_link(
+        amount_cents=advance_cents,
+        currency="INR",
+        description=f"Campus placement advance · {label} · {name}",
+        customer_name=institute.contact_name or institute.name,
+        customer_email=actor.email,
+        order_id=str(order.id),
+        purpose="campus_student_advance",
+    )
+    order.provider_link_id = (link.id or "")[:128]
+    order.provider_link_url = (link.url or "")[:1024]
+    if link.status == "paid":
+        fulfill_student_order(db, str(order.id), payment_id=link.id or f"null_{order.id}")
+    db.flush()
+    return {
+        "order": student_order_out(order),
+        "payment_url": order.provider_link_url or None,
+        "amount_cents": order.advance_cents,
+        "already_paid": order.status == "paid",
+    }
 
 
 def get_student_order(db: Session, institute: Institute, order_id: uuid.UUID) -> InstituteStudentOrder:
@@ -1599,6 +1779,8 @@ def assignment_out(row: InstituteAssignment, db: Session | None = None) -> dict:
             profile = db.scalar(select(UserProfile).where(UserProfile.user_id == student.id))
             if profile is not None:
                 phone = (profile.phone or "").strip()
+    details = dict(row.details or {})
+    track = enrollment_track_of(details)
     return {
         "id": str(row.id),
         "candidate_email": row.candidate_email,
@@ -1608,7 +1790,9 @@ def assignment_out(row: InstituteAssignment, db: Session | None = None) -> dict:
         "seat_id": str(row.seat_id) if row.seat_id else None,
         "status": row.status.value,
         "note": row.note,
-        "details": dict(row.details or {}),
+        "details": details,
+        "enrollment_track": track,
+        "placement_pushed_at": details.get("placement_pushed_at") or None,
         "accepted_at": _iso(row.accepted_at),
         "released_at": _iso(row.released_at),
         "created_at": _iso(row.created_at),
@@ -1648,6 +1832,7 @@ def list_assignments(
     params: PageParams,
     status: AssignmentStatus | None = None,
     q: str | None = None,
+    track: str | None = None,
 ) -> dict:
     stmt = select(InstituteAssignment).where(InstituteAssignment.institute_id == institute.id)
     if status is not None:
@@ -1666,6 +1851,20 @@ def list_assignments(
                 UserProfile.phone.ilike(term),
             ))
         )
+    track_norm = (track or "").strip().lower()
+    if track_norm in ENROLLMENT_TRACKS:
+        dialect = db.get_bind().dialect.name
+        if dialect == "postgresql":
+            track_expr = func.coalesce(InstituteAssignment.details["enrollment_track"].as_string(), "")
+        else:
+            track_expr = func.coalesce(
+                func.json_extract(InstituteAssignment.details, "$.enrollment_track"),
+                "",
+            )
+        if track_norm == ENROLLMENT_TRACK_PLACEMENT:
+            stmt = stmt.where(track_expr == ENROLLMENT_TRACK_PLACEMENT)
+        else:
+            stmt = stmt.where(or_(track_expr == ENROLLMENT_TRACK_TRAINING, track_expr == ""))
     stmt = stmt.order_by(InstituteAssignment.created_at.desc())
     rows, total = paginate(db, stmt, params)
     activity = assignment_activity_map(db, [r.student_user_id for r in rows if r.student_user_id])

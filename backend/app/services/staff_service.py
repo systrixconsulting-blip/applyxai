@@ -8,6 +8,9 @@ from sqlalchemy.orm import Session
 
 from backend.app.core.errors import AppError
 from backend.app.models import (
+    AssignmentStatus,
+    InstituteAssignment,
+    OPEN_ASSIGNMENT_STATUSES,
     StaffAssignmentScope,
     StaffAssignmentStatus,
     StaffCandidateAssignment,
@@ -80,6 +83,52 @@ def require_permission(member: StaffMember, code: str) -> None:
         raise AppError("FORBIDDEN", "You don't have permission to do that.", 403)
 
 
+def _campus_assignment_for_candidate(db: Session, candidate_user_id: uuid.UUID) -> InstituteAssignment | None:
+    return db.scalar(
+        select(InstituteAssignment)
+        .where(
+            InstituteAssignment.student_user_id == candidate_user_id,
+            InstituteAssignment.status.in_((*OPEN_ASSIGNMENT_STATUSES, AssignmentStatus.SUSPENDED)),
+        )
+        .order_by(InstituteAssignment.accepted_at.desc().nullslast(), InstituteAssignment.created_at.desc())
+    )
+
+
+def candidate_visible_to_agents(db: Session, candidate_user_id: uuid.UUID) -> bool:
+    """Campus training-only students stay off internal agent queues. Non-campus candidates stay visible."""
+    from backend.app.services.institute_service import is_placement_track
+
+    campus = _campus_assignment_for_candidate(db, candidate_user_id)
+    if campus is None:
+        return True
+    return is_placement_track(campus.details)
+
+
+def revoke_staff_assignments_for_non_placement_campus_students(db: Session) -> int:
+    """One-shot cleanup: drop active agent links for campus training-only students."""
+    from backend.app.services.institute_service import is_placement_track
+
+    rows = list(
+        db.scalars(
+            select(StaffCandidateAssignment).where(
+                StaffCandidateAssignment.status == StaffAssignmentStatus.ACTIVE,
+            )
+        )
+    )
+    revoked = 0
+    for row in rows:
+        campus = _campus_assignment_for_candidate(db, row.candidate_user_id)
+        if campus is None:
+            continue
+        if is_placement_track(campus.details):
+            continue
+        row.status = StaffAssignmentStatus.REVOKED
+        revoked += 1
+    if revoked:
+        db.flush()
+    return revoked
+
+
 def assert_candidate_assignment(
     db: Session,
     staff_user_id: uuid.UUID,
@@ -100,11 +149,15 @@ def assert_candidate_assignment(
         raise AppError("FORBIDDEN", "Assignment scope does not allow this action.", 403)
     if row.valid_until is not None and row.valid_until < now:
         raise AppError("FORBIDDEN", "Assignment has expired.", 403)
+    if not candidate_visible_to_agents(db, candidate_user_id):
+        row.status = StaffAssignmentStatus.REVOKED
+        db.flush()
+        raise AppError("FORBIDDEN", "This campus student is training-only and not on placement.", 403)
     return row
 
 
 def list_assigned_candidates(db: Session, staff_user_id: uuid.UUID) -> list[StaffCandidateAssignment]:
-    return list(
+    rows = list(
         db.scalars(
             select(StaffCandidateAssignment).where(
                 StaffCandidateAssignment.staff_user_id == staff_user_id,
@@ -112,6 +165,15 @@ def list_assigned_candidates(db: Session, staff_user_id: uuid.UUID) -> list[Staf
             )
         )
     )
+    visible: list[StaffCandidateAssignment] = []
+    for row in rows:
+        if candidate_visible_to_agents(db, row.candidate_user_id):
+            visible.append(row)
+        else:
+            row.status = StaffAssignmentStatus.REVOKED
+    if len(visible) != len(rows):
+        db.flush()
+    return visible
 
 
 def create_membership(

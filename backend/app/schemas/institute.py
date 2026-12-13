@@ -27,6 +27,15 @@ class CandidateDetailsIn(BaseModel):
     guardian_name: str = Field(default="", max_length=190)
     guardian_phone: str = Field(default="", max_length=32)
     fee_category: str = Field(default="", max_length=32)
+    # training = campus only; placement = ApplyXAI agents after advance payment.
+    enrollment_track: str = Field(default="", max_length=16)
+
+
+class PlacementPushIn(BaseModel):
+    """Upgrade a training-only student to placement (advance payment)."""
+
+    fee_category: str = Field(min_length=1, max_length=32)
+    note: str = Field(default="", max_length=500)
 
 
 class InviteIn(BaseModel):

@@ -20,6 +20,7 @@ from backend.app.schemas.institute import (
     InstituteProfileIn,
     InstituteSettingsIn,
     InviteIn,
+    PlacementPushIn,
     TestEmailIn,
 )
 from backend.app.services import billing_service, institute_logo_service, institute_service
@@ -93,10 +94,13 @@ def dashboard(ctx=Depends(require_institute_member), db: Session = Depends(get_d
 
 @router.get("/students")
 def students(status: AssignmentStatus | None = None, q: str | None = Query(None, max_length=200),
+             track: str | None = Query(None, max_length=16),
              params: PageParams = Depends(page_params),
              ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
     _user, institute, _member = ctx
-    return ok(institute_service.list_assignments(db, institute, params, status=status, q=q))
+    return ok(institute_service.list_assignments(
+        db, institute, params, status=status, q=q, track=track,
+    ))
 
 
 @router.get("/students/{assignment_id}")
@@ -108,12 +112,32 @@ def student(assignment_id: uuid.UUID, ctx=Depends(require_institute_member), db:
 @router.post("/students/checkout")
 def student_checkout(body: InviteIn, ctx=Depends(require_institute_member),
                      db: Session = Depends(get_db), provider=Depends(get_payment_provider)):
-    """Pay the student-type advance online; the roster seat is created after payment."""
+    """Pay the placement advance online; the roster seat is created after payment."""
     user, institute, _member = ctx
+    details = body.details.model_dump()
+    details["enrollment_track"] = "placement"
     result = institute_service.start_student_checkout(
         db, institute, user, provider,
         email=str(body.email), name=body.name, phone=body.phone, note=body.note,
-        password=body.password, details=body.details.model_dump(),
+        password=body.password, details=details,
+    )
+    db.commit()
+    return ok(result)
+
+
+@router.post("/students/{assignment_id}/placement-checkout")
+def student_placement_checkout(
+    assignment_id: uuid.UUID,
+    body: PlacementPushIn,
+    ctx=Depends(require_institute_member),
+    db: Session = Depends(get_db),
+    provider=Depends(get_payment_provider),
+):
+    """Upgrade a training-only student to placement after paying the advance."""
+    user, institute, _member = ctx
+    result = institute_service.start_placement_push_checkout(
+        db, institute, user, provider, assignment_id,
+        fee_category=body.fee_category, note=body.note,
     )
     db.commit()
     return ok(result)
@@ -129,10 +153,15 @@ def student_order(order_id: uuid.UUID, ctx=Depends(require_institute_member), db
 @router.post("/students/invite")
 def invite(body: InviteIn, background: BackgroundTasks, ctx=Depends(require_institute_member),
            db: Session = Depends(get_db), mailer: EmailSender = Depends(get_mailer)):
+    """Add a training-only student immediately (no placement advance)."""
     user, institute, _member = ctx
+    details = body.details.model_dump()
+    # Free invite is training-only; placement must go through checkout.
+    details["enrollment_track"] = "training"
+    details.pop("fee_category", None)
     assignment, temp_password = institute_service.invite_candidate(
         db, institute, body.email, user, body.note, name=body.name, phone=body.phone,
-        password=body.password, details=body.details.model_dump(),
+        password=body.password, details=details,
     )
     login_url = institute_service.campus_login_url(db, institute)
     sender = _sender_for(db, institute, mailer)
@@ -191,12 +220,22 @@ async def bulk_upload_students(
         name = norm.get("name") or norm.get("full_name") or norm.get("student_name") or ""
         email = norm.get("email") or norm.get("student_email") or ""
         phone = norm.get("phone") or norm.get("mobile") or norm.get("phone_number") or ""
+        track = (norm.get("track") or norm.get("enrollment_track") or "training").strip().lower()
         if not any((name, email, phone)):
+            continue
+        if track == "placement":
+            skipped_count += 1
+            errors.append({
+                "row": row_num,
+                "email": email,
+                "error": "Placement students need payment. Add them one at a time via Add student (Training + Placement), or upload as training and push later.",
+            })
             continue
         try:
             with db.begin_nested():
                 assignment, temp_password = institute_service.invite_candidate(
                     db, institute, email, user, "", name=name, phone=phone,
+                    details={"enrollment_track": "training"},
                 )
             created_count += 1
             if temp_password:

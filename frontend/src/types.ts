@@ -2232,6 +2232,10 @@ export interface CandidateDetails {
   guardian_name?: string;
   guardian_phone?: string;
   fee_category?: string;
+  /** training = campus only; placement = ApplyXAI agents after advance. */
+  enrollment_track?: "training" | "placement" | string;
+  placement_pushed_at?: string;
+  placement_order_id?: string;
 }
 
 export interface InstituteAssignment {
@@ -2244,6 +2248,8 @@ export interface InstituteAssignment {
   seat_id: string | null;
   status: string;
   note: string;
+  enrollment_track?: "training" | "placement" | string;
+  placement_pushed_at?: string | null;
   accepted_at: string | null;
   released_at: string | null;
   created_at: string;
