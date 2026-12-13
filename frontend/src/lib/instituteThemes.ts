@@ -125,6 +125,17 @@ export function normalizeAccentHex(raw: string | null | undefined): string {
   return text.toLowerCase();
 }
 
+/** Custom accent, or "" when empty / equal to the palette swatch (palette-only). */
+export function resolveFrontendAccent(
+  themeId: string | null | undefined,
+  accent?: string | null,
+): string {
+  const custom = normalizeAccentHex(accent);
+  if (!custom) return "";
+  if (custom === instituteTheme(themeId).swatch) return "";
+  return custom;
+}
+
 function hexToRgb(hex: string): { r: number; g: number; b: number } | null {
   const clean = normalizeAccentHex(hex);
   if (!clean) return null;
@@ -180,11 +191,26 @@ export function instituteThemeStyle(
   id: string | null | undefined,
   accent?: string | null,
 ): CSSProperties {
-  const custom = normalizeAccentHex(accent);
+  const custom = resolveFrontendAccent(id, accent);
   if (custom) return paletteFromAccent(custom) as CSSProperties;
   return instituteTheme(id).vars as CSSProperties;
 }
 
 export function themeAccentOrSwatch(id: string | null | undefined, accent?: string | null): string {
-  return normalizeAccentHex(accent) || instituteTheme(id).swatch;
+  return resolveFrontendAccent(id, accent) || instituteTheme(id).swatch;
+}
+
+/** Explicit swatches for preview strips (avoids relying on Tailwind var cascade). */
+export function themePreviewStops(
+  id: string | null | undefined,
+  accent?: string | null,
+): string[] {
+  const vars = instituteThemeStyle(id, accent) as Record<string, string>;
+  return [
+    vars["--color-brand-50"],
+    vars["--color-brand-200"],
+    vars["--color-brand-500"],
+    vars["--color-brand-600"],
+    vars["--color-brand-700"],
+  ];
 }

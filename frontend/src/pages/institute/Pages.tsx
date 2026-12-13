@@ -101,7 +101,9 @@ import {
   instituteTheme,
   instituteThemeStyle,
   normalizeAccentHex,
+  resolveFrontendAccent,
   themeAccentOrSwatch,
+  themePreviewStops,
 } from "../../lib/instituteThemes";
 import { SITE_LAYOUTS, sectionLayoutsFor, siteLayout } from "../../lib/siteLayouts";
 import { Select, TextArea, TextInput, Toggle } from "../../components/form";
@@ -463,7 +465,10 @@ function settingsOf(row: Institute): InstituteSettings {
     custom_domain: String(s.custom_domain || ""),
     custom_subdomain: String(s.custom_subdomain || ""),
     frontend_theme: instituteTheme(typeof s.frontend_theme === "string" ? s.frontend_theme : undefined).id,
-    frontend_accent: normalizeAccentHex(typeof s.frontend_accent === "string" ? s.frontend_accent : ""),
+    frontend_accent: resolveFrontendAccent(
+      typeof s.frontend_theme === "string" ? s.frontend_theme : undefined,
+      typeof s.frontend_accent === "string" ? s.frontend_accent : "",
+    ),
     site_layout: siteLayout(typeof s.site_layout === "string" ? s.site_layout : undefined).id,
     white_label_enabled: Boolean(s.white_label_enabled),
     brand_name: String(s.brand_name || ""),
@@ -3180,7 +3185,7 @@ function HomePageSettings({
             </p>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="radiogroup" aria-labelledby="site-colour-label">
               {INSTITUTE_THEMES.map((theme) => {
-                const selected = form.frontend_theme === theme.id && !form.frontend_accent;
+                const selected = form.frontend_theme === theme.id;
                 return (
                   <button
                     key={theme.id}
@@ -3188,10 +3193,15 @@ function HomePageSettings({
                     role="radio"
                     aria-checked={selected}
                     onClick={() => onThemeChange(theme.id, "")}
-                    className={selected ? "overflow-hidden rounded-xl bg-white text-left ring-2 ring-brand-600" : "overflow-hidden rounded-xl bg-white text-left ring-1 ring-slate-200 hover:ring-slate-300"}
+                    className={selected ? "overflow-hidden rounded-xl bg-white text-left ring-2 ring-slate-900" : "overflow-hidden rounded-xl bg-white text-left ring-1 ring-slate-200 hover:ring-slate-300"}
                   >
                     <span className="block h-8" style={{ backgroundColor: theme.swatch }} aria-hidden />
-                    <span className="block px-3 py-2 text-sm font-medium text-slate-900">{theme.label}</span>
+                    <span className="block px-3 py-2 text-sm font-medium text-slate-900">
+                      {theme.label}
+                      {selected && form.frontend_accent ? (
+                        <span className="ml-1.5 text-xs font-normal text-slate-500">+ custom</span>
+                      ) : null}
+                    </span>
                   </button>
                 );
               })}
@@ -3208,40 +3218,42 @@ function HomePageSettings({
                 />
                 <input
                   type="text"
-                  value={form.frontend_accent || themeAccentOrSwatch(form.frontend_theme, form.frontend_accent)}
+                  value={form.frontend_accent}
                   onChange={(e) => {
-                    const next = normalizeAccentHex(e.target.value);
-                    if (next || e.target.value.trim() === "") onThemeChange(form.frontend_theme, next);
+                    const raw = e.target.value.trim();
+                    if (raw === "") {
+                      onThemeChange(form.frontend_theme, "");
+                      return;
+                    }
+                    const next = normalizeAccentHex(raw);
+                    if (next) onThemeChange(form.frontend_theme, next);
                   }}
                   maxLength={7}
                   spellCheck={false}
                   className="w-28 rounded-lg border border-slate-200 px-2.5 py-2 font-mono text-sm text-slate-800"
-                  placeholder="#2563eb"
+                  placeholder={instituteTheme(form.frontend_theme).swatch}
                   aria-label="Custom colour hex"
                 />
                 {form.frontend_accent ? (
                   <button
                     type="button"
-                    className="text-xs font-medium text-brand-700 hover:underline"
+                    className="text-xs font-medium text-slate-700 underline-offset-2 hover:underline"
                     onClick={() => onThemeChange(form.frontend_theme, "")}
                   >
-                    Use palette only
+                    Use palette
                   </button>
                 ) : null}
               </label>
               <p className="mt-2 text-xs text-slate-500">
-                Custom colour overrides the palette accents on the public site. Save the home page to publish.
+                Leave custom blank to use the palette. Save to publish on the public site.
               </p>
               <div
                 className="mt-3 flex h-10 overflow-hidden rounded-lg ring-1 ring-slate-200"
-                style={instituteThemeStyle(form.frontend_theme, form.frontend_accent)}
                 aria-hidden
               >
-                <span className="flex-1 bg-brand-50" />
-                <span className="flex-1 bg-brand-200" />
-                <span className="flex-1 bg-brand-500" />
-                <span className="flex-1 bg-brand-600" />
-                <span className="flex-1 bg-brand-700" />
+                {themePreviewStops(form.frontend_theme, form.frontend_accent).map((color, i) => (
+                  <span key={i} className="flex-1" style={{ backgroundColor: color }} />
+                ))}
               </div>
             </div>
           </fieldset>
@@ -5184,8 +5196,9 @@ export function InstituteCmsLayout() {
   const bannerInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (profile.data) setEditForm(settingsOf(profile.data));
-  }, [profile.data, editSection]);
+    // Sync when opening a section; do not wipe in-progress edits on background profile refetch.
+    if (profile.data && editSection) setEditForm(settingsOf(profile.data));
+  }, [editSection]); // eslint-disable-line react-hooks/exhaustive-deps -- intentionally omit profile.data
 
   const primarySite = profile.data
     ? pickPrimaryCampusSite(
@@ -5213,7 +5226,7 @@ export function InstituteCmsLayout() {
   const closeEditSection = () => setEditSection(null);
 
   const applyFrontendTheme = (themeId: string, accent = "") => {
-    const nextAccent = normalizeAccentHex(accent);
+    const nextAccent = resolveFrontendAccent(themeId, accent);
     setEditForm((f) => ({ ...f, frontend_theme: themeId, frontend_accent: nextAccent }));
     client.setQueryData(ME_KEY, (current: User | null | undefined) => (
       current ? { ...current, frontend_theme: themeId, frontend_accent: nextAccent || null } : current
@@ -5407,11 +5420,21 @@ export function InstituteSettingsPage() {
   const [challengeHint, setChallengeHint] = useState<{ host: string; value: string } | null>(null);
   const [goLiveSteps, setGoLiveSteps] = useState<{ step: string; ok: boolean; detail?: string; code?: string }[]>([]);
   const [form, setForm] = useState<InstituteSettings>(emptyInstituteSettings);
-  useEffect(() => { if (data) setForm(settingsOf(data)); }, [data]);
+  const [formReady, setFormReady] = useState(false);
+  useEffect(() => {
+    if (!data) return;
+    const next = settingsOf(data);
+    if (!formReady) {
+      setForm(next);
+      setFormReady(true);
+      return;
+    }
+    setForm((current) => (settingsDirty(current, next) ? current : next));
+  }, [data, formReady]);
   const savedSnapshot = useMemo(() => (data ? settingsOf(data) : null), [data]);
-  const dirty = savedSnapshot ? settingsDirty(form, savedSnapshot) : false;
+  const dirty = formReady && savedSnapshot ? settingsDirty(form, savedSnapshot) : false;
   const applyFrontendTheme = (themeId: string, accent = "") => {
-    const nextAccent = normalizeAccentHex(accent);
+    const nextAccent = resolveFrontendAccent(themeId, accent);
     setForm((f) => ({ ...f, frontend_theme: themeId, frontend_accent: nextAccent }));
     client.setQueryData(ME_KEY, (current: User | null | undefined) => (
       current ? { ...current, frontend_theme: themeId, frontend_accent: nextAccent || null } : current
@@ -5420,8 +5443,9 @@ export function InstituteSettingsPage() {
   const save = useMutation({
     mutationFn: () => institute.saveSettings({ ...form }),
     onSuccess: (updated) => {
-      client.setQueryData(["institute", "profile"], updated);
       const saved = settingsOf(updated);
+      setForm(saved);
+      client.setQueryData(["institute", "profile"], updated);
       client.setQueryData(ME_KEY, (current: User | null | undefined) => (
         current ? {
           ...current,
@@ -5733,7 +5757,7 @@ export function InstituteSettingsPage() {
                   >
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Frontend theme">
                       {INSTITUTE_THEMES.map((theme) => {
-                        const selected = form.frontend_theme === theme.id && !form.frontend_accent;
+                        const selected = form.frontend_theme === theme.id;
                         return (
                           <button
                             key={theme.id}
@@ -5743,12 +5767,17 @@ export function InstituteSettingsPage() {
                             onClick={() => applyFrontendTheme(theme.id, "")}
                             className={
                               selected
-                                ? "overflow-hidden rounded-xl bg-white text-left ring-2 ring-brand-600"
+                                ? "overflow-hidden rounded-xl bg-white text-left ring-2 ring-slate-900"
                                 : "overflow-hidden rounded-xl bg-white text-left ring-1 ring-slate-200 hover:ring-slate-300"
                             }
                           >
                             <span className="block h-8" style={{ backgroundColor: theme.swatch }} aria-hidden />
-                            <span className="block px-3 py-2 text-sm font-medium text-slate-900">{theme.label}</span>
+                            <span className="block px-3 py-2 text-sm font-medium text-slate-900">
+                              {theme.label}
+                              {selected && form.frontend_accent ? (
+                                <span className="ml-1.5 text-xs font-normal text-slate-500">+ custom</span>
+                              ) : null}
+                            </span>
                           </button>
                         );
                       })}
@@ -5763,17 +5792,22 @@ export function InstituteSettingsPage() {
                         className="h-10 w-14 cursor-pointer rounded-lg border border-slate-200 bg-white p-1"
                       />
                       <span className="font-mono text-sm text-slate-600">
-                        {themeAccentOrSwatch(form.frontend_theme, form.frontend_accent)}
+                        {form.frontend_accent || instituteTheme(form.frontend_theme).swatch}
                       </span>
                       {form.frontend_accent ? (
                         <button
                           type="button"
-                          className="text-xs font-medium text-brand-700 hover:underline"
+                          className="text-xs font-medium text-slate-700 underline-offset-2 hover:underline"
                           onClick={() => applyFrontendTheme(form.frontend_theme, "")}
                         >
-                          Use palette only
+                          Use palette
                         </button>
                       ) : null}
+                    </div>
+                    <div className="mt-3 flex h-8 overflow-hidden rounded-lg ring-1 ring-slate-200" aria-hidden>
+                      {themePreviewStops(form.frontend_theme, form.frontend_accent).map((color, i) => (
+                        <span key={i} className="flex-1" style={{ backgroundColor: color }} />
+                      ))}
                     </div>
                   </InstSettingsPanel>
 
@@ -6345,11 +6379,22 @@ export function InstituteHomePageEditorPage() {
   const { data, isLoading, error } = useQuery({ queryKey: ["institute", "profile"], queryFn: institute.profile });
   const domainsQ = useQuery({ queryKey: ["institute", "domains"], queryFn: institute.domains });
   const [form, setForm] = useState<InstituteSettings>(emptyInstituteSettings);
-  useEffect(() => { if (data) setForm(settingsOf(data)); }, [data]);
+  const [formReady, setFormReady] = useState(false);
+  useEffect(() => {
+    if (!data) return;
+    const next = settingsOf(data);
+    if (!formReady) {
+      setForm(next);
+      setFormReady(true);
+      return;
+    }
+    // Keep in-progress edits when profile refetches in the background.
+    setForm((current) => (settingsDirty(current, next) ? current : next));
+  }, [data, formReady]);
   const savedSnapshot = useMemo(() => (data ? settingsOf(data) : null), [data]);
-  const dirty = savedSnapshot ? settingsDirty(form, savedSnapshot) : false;
+  const dirty = formReady && savedSnapshot ? settingsDirty(form, savedSnapshot) : false;
   const applyFrontendTheme = (themeId: string, accent = "") => {
-    const nextAccent = normalizeAccentHex(accent);
+    const nextAccent = resolveFrontendAccent(themeId, accent);
     setForm((f) => ({ ...f, frontend_theme: themeId, frontend_accent: nextAccent }));
     client.setQueryData(ME_KEY, (current: User | null | undefined) => (
       current ? { ...current, frontend_theme: themeId, frontend_accent: nextAccent || null } : current
@@ -6370,8 +6415,9 @@ export function InstituteHomePageEditorPage() {
       });
     },
     onSuccess: (updated) => {
-      client.setQueryData(["institute", "profile"], updated);
       const saved = settingsOf(updated);
+      setForm(saved);
+      client.setQueryData(["institute", "profile"], updated);
       client.setQueryData(ME_KEY, (current: User | null | undefined) => (
         current ? {
           ...current,
