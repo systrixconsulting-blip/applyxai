@@ -13,6 +13,9 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     bind = op.get_bind()
+    is_pg = bind.dialect.name == "postgresql"
+    bool_false = sa.text("false" if is_pg else "0")
+    bool_true = sa.text("true" if is_pg else "1")
 
     def has_table(name: str) -> bool:
         if bind.dialect.name == "sqlite":
@@ -20,12 +23,26 @@ def upgrade() -> None:
                 "SELECT name FROM sqlite_master WHERE type='table' AND name=:n"
             ), {"n": name}).fetchone()
             return row is not None
-        return False
+        row = bind.execute(
+            sa.text(
+                "SELECT 1 FROM information_schema.tables "
+                "WHERE table_schema = 'public' AND table_name = :n"
+            ),
+            {"n": name},
+        ).fetchone()
+        return row is not None
 
     def cols(table: str) -> set[str]:
         if bind.dialect.name == "sqlite":
             return {row[1] for row in bind.execute(sa.text(f"PRAGMA table_info({table})")).fetchall()}
-        return set()
+        rows = bind.execute(
+            sa.text(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_schema = 'public' AND table_name = :t"
+            ),
+            {"t": table},
+        ).fetchall()
+        return {row[0] for row in rows}
 
     if not has_table("institute_roles"):
         op.create_table(
@@ -35,7 +52,7 @@ def upgrade() -> None:
             sa.Column("updated_at", sa.DateTime(timezone=True), nullable=True),
             sa.Column("institute_id", sa.String(length=36), sa.ForeignKey("institutes.id", ondelete="CASCADE"), nullable=False),
             sa.Column("name", sa.String(length=80), server_default="", nullable=False),
-            sa.Column("is_system", sa.Boolean(), server_default=sa.text("0"), nullable=False),
+            sa.Column("is_system", sa.Boolean(), server_default=bool_false, nullable=False),
             sa.Column("permissions", sa.JSON(), nullable=False),
             sa.Column("status", sa.String(length=16), server_default="active", nullable=False),
         )
@@ -54,7 +71,7 @@ def upgrade() -> None:
             sa.Column("title", sa.String(length=160), server_default="", nullable=False),
             sa.Column("alt", sa.String(length=200), server_default="", nullable=False),
             sa.Column("sort_order", sa.Integer(), server_default="0", nullable=False),
-            sa.Column("is_public", sa.Boolean(), server_default=sa.text("1"), nullable=False),
+            sa.Column("is_public", sa.Boolean(), server_default=bool_true, nullable=False),
             sa.Column("uploaded_by_user_id", sa.String(length=36), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True),
         )
         op.create_index("ix_institute_media_assets_institute_id", "institute_media_assets", ["institute_id"])

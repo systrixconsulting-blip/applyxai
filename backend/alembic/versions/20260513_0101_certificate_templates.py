@@ -13,11 +13,19 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     bind = op.get_bind()
+    bool_true = sa.text("true" if bind.dialect.name == "postgresql" else "1")
 
     def cols(table: str) -> set[str]:
         if bind.dialect.name == "sqlite":
             return {row[1] for row in bind.execute(sa.text(f"PRAGMA table_info({table})")).fetchall()}
-        return set()
+        rows = bind.execute(
+            sa.text(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_schema = 'public' AND table_name = :t"
+            ),
+            {"t": table},
+        ).fetchall()
+        return {row[0] for row in rows}
 
     def add(table: str, name: str, col: sa.Column, existing: set[str]) -> None:
         if name in existing:
@@ -36,8 +44,8 @@ def upgrade() -> None:
     add("institute_certificate_templates", "secondary_signatory_name", sa.Column("secondary_signatory_name", sa.String(length=120), server_default="", nullable=False), t_cols)
     add("institute_certificate_templates", "secondary_signatory_title", sa.Column("secondary_signatory_title", sa.String(length=120), server_default="", nullable=False), t_cols)
     add("institute_certificate_templates", "footer_text", sa.Column("footer_text", sa.String(length=255), server_default="", nullable=False), t_cols)
-    add("institute_certificate_templates", "show_qr", sa.Column("show_qr", sa.Boolean(), server_default=sa.text("1"), nullable=False), t_cols)
-    add("institute_certificate_templates", "show_verify_url", sa.Column("show_verify_url", sa.Boolean(), server_default=sa.text("1"), nullable=False), t_cols)
+    add("institute_certificate_templates", "show_qr", sa.Column("show_qr", sa.Boolean(), server_default=bool_true, nullable=False), t_cols)
+    add("institute_certificate_templates", "show_verify_url", sa.Column("show_verify_url", sa.Boolean(), server_default=bool_true, nullable=False), t_cols)
     add("institute_certificate_templates", "status", sa.Column("status", sa.String(length=16), server_default="active", nullable=False), t_cols)
     add("institute_certificate_templates", "details", sa.Column("details", sa.JSON(), server_default="{}", nullable=False), t_cols)
 

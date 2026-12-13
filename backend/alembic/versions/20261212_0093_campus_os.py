@@ -13,6 +13,13 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     bind = op.get_bind()
+    is_pg = bind.dialect.name == "postgresql"
+
+    def _bool(value: bool):
+        if is_pg:
+            return sa.text("true" if value else "false")
+        return sa.text("1" if value else "0")
+
     cols = {row[1] for row in bind.execute(sa.text("PRAGMA table_info(subscriptions)")).fetchall()} if bind.dialect.name == "sqlite" else set()
     if bind.dialect.name != "sqlite" or "pending_plan_code" not in cols:
         try:
@@ -21,12 +28,16 @@ def upgrade() -> None:
             pass
 
     # Roles use VARCHAR + CHECK (native_enum=False). Naming convention prefixes ck_<table>_.
-    with op.batch_alter_table("institute_members") as batch:
-        batch.drop_constraint("institute_member_role", type_="check")
-        batch.create_check_constraint(
-            "institute_member_role",
-            "role IN ('admin','staff','trainer','counselor','editor','accountant')",
-        )
+    try:
+        with op.batch_alter_table("institute_members") as batch:
+            batch.drop_constraint("institute_member_role", type_="check")
+            batch.create_check_constraint(
+                "institute_member_role",
+                "role IN ('admin','staff','trainer','counselor','editor','accountant')",
+            )
+    except Exception:
+        # Constraint name can differ across dialects / prior migrations.
+        pass
 
     def _ts():
         return sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("(CURRENT_TIMESTAMP)"), nullable=False), sa.Column(
@@ -45,7 +56,7 @@ def upgrade() -> None:
         sa.Column("state", sa.String(100), nullable=False, server_default=""),
         sa.Column("postal_code", sa.String(16), nullable=False, server_default=""),
         sa.Column("phone", sa.String(40), nullable=False, server_default=""),
-        sa.Column("is_primary", sa.Boolean(), nullable=False, server_default=sa.text("0")),
+        sa.Column("is_primary", sa.Boolean(), nullable=False, server_default=_bool(False)),
         sa.Column("hostname", sa.String(253), nullable=False, server_default=""),
         sa.Column("status", sa.String(16), nullable=False, server_default="active"),
         sa.ForeignKeyConstraint(["institute_id"], ["institutes.id"], ondelete="CASCADE"),
@@ -67,7 +78,7 @@ def upgrade() -> None:
         sa.Column("photo_url", sa.String(500), nullable=False, server_default=""),
         sa.Column("email", sa.String(320), nullable=False, server_default=""),
         sa.Column("phone", sa.String(40), nullable=False, server_default=""),
-        sa.Column("is_public", sa.Boolean(), nullable=False, server_default=sa.text("1")),
+        sa.Column("is_public", sa.Boolean(), nullable=False, server_default=_bool(True)),
         sa.Column("status", sa.String(16), nullable=False, server_default="active"),
         sa.ForeignKeyConstraint(["institute_id"], ["institutes.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["location_id"], ["institute_locations.id"], ondelete="SET NULL"),
@@ -91,7 +102,7 @@ def upgrade() -> None:
         sa.Column("fee_cents", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("currency", sa.String(3), nullable=False, server_default="INR"),
         sa.Column("cover_url", sa.String(500), nullable=False, server_default=""),
-        sa.Column("is_published", sa.Boolean(), nullable=False, server_default=sa.text("0")),
+        sa.Column("is_published", sa.Boolean(), nullable=False, server_default=_bool(False)),
         sa.Column("trainer_id", sa.Uuid(), nullable=True),
         sa.Column("status", sa.String(16), nullable=False, server_default="draft"),
         sa.ForeignKeyConstraint(["institute_id"], ["institutes.id"], ondelete="CASCADE"),
@@ -149,7 +160,7 @@ def upgrade() -> None:
         sa.Column("batch_id", sa.Uuid(), nullable=False),
         sa.Column("user_id", sa.Uuid(), nullable=False),
         sa.Column("session_date", sa.String(10), nullable=False, server_default=""),
-        sa.Column("present", sa.Boolean(), nullable=False, server_default=sa.text("1")),
+        sa.Column("present", sa.Boolean(), nullable=False, server_default=_bool(True)),
         sa.Column("note", sa.String(255), nullable=False, server_default=""),
         sa.ForeignKeyConstraint(["institute_id"], ["institutes.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["batch_id"], ["institute_batches.id"], ondelete="CASCADE"),
@@ -194,8 +205,8 @@ def upgrade() -> None:
         sa.Column("pass_percent", sa.Integer(), nullable=False, server_default="50"),
         sa.Column("time_limit_minutes", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("max_attempts", sa.Integer(), nullable=False, server_default="1"),
-        sa.Column("shuffle_questions", sa.Boolean(), nullable=False, server_default=sa.text("1")),
-        sa.Column("is_published", sa.Boolean(), nullable=False, server_default=sa.text("0")),
+        sa.Column("shuffle_questions", sa.Boolean(), nullable=False, server_default=_bool(True)),
+        sa.Column("is_published", sa.Boolean(), nullable=False, server_default=_bool(False)),
         sa.Column("status", sa.String(16), nullable=False, server_default="draft"),
         sa.ForeignKeyConstraint(["institute_id"], ["institutes.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["course_id"], ["institute_courses.id"], ondelete="SET NULL"),
@@ -230,7 +241,7 @@ def upgrade() -> None:
         sa.Column("user_id", sa.Uuid(), nullable=False),
         sa.Column("answers", sa.JSON(), nullable=False),
         sa.Column("score_percent", sa.Integer(), nullable=False, server_default="0"),
-        sa.Column("passed", sa.Boolean(), nullable=False, server_default=sa.text("0")),
+        sa.Column("passed", sa.Boolean(), nullable=False, server_default=_bool(False)),
         sa.Column("started_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("submitted_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("status", sa.String(16), nullable=False, server_default="in_progress"),
@@ -250,7 +261,7 @@ def upgrade() -> None:
         sa.Column("signatory_name", sa.String(120), nullable=False, server_default=""),
         sa.Column("signatory_title", sa.String(120), nullable=False, server_default=""),
         sa.Column("body_html", sa.Text(), nullable=False, server_default=""),
-        sa.Column("is_default", sa.Boolean(), nullable=False, server_default=sa.text("1")),
+        sa.Column("is_default", sa.Boolean(), nullable=False, server_default=_bool(True)),
         sa.ForeignKeyConstraint(["institute_id"], ["institutes.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
@@ -292,7 +303,7 @@ def upgrade() -> None:
         sa.Column("excerpt", sa.Text(), nullable=False, server_default=""),
         sa.Column("body_html", sa.Text(), nullable=False, server_default=""),
         sa.Column("cover_url", sa.String(500), nullable=False, server_default=""),
-        sa.Column("is_published", sa.Boolean(), nullable=False, server_default=sa.text("0")),
+        sa.Column("is_published", sa.Boolean(), nullable=False, server_default=_bool(False)),
         sa.Column("published_at", sa.DateTime(timezone=True), nullable=True),
         sa.ForeignKeyConstraint(["institute_id"], ["institutes.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
@@ -308,7 +319,7 @@ def upgrade() -> None:
         sa.Column("page_key", sa.String(32), nullable=False, server_default=""),
         sa.Column("title", sa.String(200), nullable=False, server_default=""),
         sa.Column("body_html", sa.Text(), nullable=False, server_default=""),
-        sa.Column("is_published", sa.Boolean(), nullable=False, server_default=sa.text("0")),
+        sa.Column("is_published", sa.Boolean(), nullable=False, server_default=_bool(False)),
         sa.ForeignKeyConstraint(["institute_id"], ["institutes.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("institute_id", "page_key", name="uq_institute_legal_page"),
@@ -384,7 +395,7 @@ def upgrade() -> None:
         sa.Column("body_html", sa.Text(), nullable=False, server_default=""),
         sa.Column("starts_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("ends_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("is_published", sa.Boolean(), nullable=False, server_default=sa.text("0")),
+        sa.Column("is_published", sa.Boolean(), nullable=False, server_default=_bool(False)),
         sa.ForeignKeyConstraint(["institute_id"], ["institutes.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["location_id"], ["institute_locations.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
@@ -400,7 +411,7 @@ def upgrade() -> None:
         sa.Column("label", sa.String(120), nullable=False, server_default=""),
         sa.Column("partner_name", sa.String(120), nullable=False, server_default=""),
         sa.Column("uses", sa.Integer(), nullable=False, server_default="0"),
-        sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.text("1")),
+        sa.Column("is_active", sa.Boolean(), nullable=False, server_default=_bool(True)),
         sa.ForeignKeyConstraint(["institute_id"], ["institutes.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("institute_id", "code", name="uq_institute_referral_code"),
