@@ -5432,9 +5432,15 @@ export function InstituteSettingsPage() {
     }
     setForm((current) => (settingsDirty(current, next) ? current : next));
   }, [data, formReady]);
-  const demoDataLoaded = Boolean(
-    String((data?.settings as { demo_data_loaded_at?: string } | undefined)?.demo_data_loaded_at || "").trim(),
-  );
+  const demoSettings = (data?.settings || {}) as {
+    demo_data_loaded_at?: string;
+    demo_data_version?: number | string;
+  };
+  const demoDataLoaded = Boolean(String(demoSettings.demo_data_loaded_at || "").trim());
+  const demoDataVersion = Number(demoSettings.demo_data_version || 0) || 0;
+  // Keep in sync with backend campus_demo_snapshot.SNAPSHOT_VERSION / package file version.
+  const DEMO_PACKAGE_VERSION = 2;
+  const canLoadDemo = !demoDataLoaded || demoDataVersion < DEMO_PACKAGE_VERSION;
   const loadDemo = useMutation({
     mutationFn: () => institute.loadDemoData(),
     onSuccess: (updated) => {
@@ -5595,11 +5601,7 @@ export function InstituteSettingsPage() {
                 <ButtonLink to="/institute/cms/home" variant="secondary" size="sm">
                   Edit home page
                 </ButtonLink>
-                {demoDataLoaded ? (
-                  <Button type="button" variant="secondary" size="sm" disabled>
-                    Dummy data loaded
-                  </Button>
-                ) : (
+                {canLoadDemo ? (
                   <Button
                     type="button"
                     variant="secondary"
@@ -5607,7 +5609,12 @@ export function InstituteSettingsPage() {
                     loading={loadDemo.isPending}
                     onClick={() => setConfirmDemoLoad(true)}
                   >
-                    <Sparkles className="h-4 w-4" aria-hidden /> Load dummy data
+                    <Sparkles className="h-4 w-4" aria-hidden />
+                    {demoDataLoaded ? "Refresh dummy data" : "Load dummy data"}
+                  </Button>
+                ) : (
+                  <Button type="button" variant="secondary" size="sm" disabled>
+                    Dummy data loaded
                   </Button>
                 )}
                 {primarySite?.url ? (
@@ -6403,15 +6410,18 @@ export function InstituteSettingsPage() {
       <ConfirmDialog
         open={confirmDemoLoad}
         onClose={() => setConfirmDemoLoad(false)}
-        title="Load dummy data?"
+        title={demoDataLoaded ? "Refresh dummy data?" : "Load dummy data?"}
         message={(
           <>
-            This imports the full dummy campus package (home page, courses, trainers, blog, events, and more)
-            personalized for <strong>{data?.name || "this campus"}</strong>. You can edit or delete everything
-            afterward. This can only be done once.
+            This imports the full dummy campus package (home page copy, gallery images, course posters,
+            trainers, blog, events, placements, and more) personalized for{" "}
+            <strong>{data?.name || "this campus"}</strong>.
+            {demoDataLoaded
+              ? " Existing dummy catalogue rows will be replaced with the latest package."
+              : " You can edit or delete everything afterward. This can only be done once unless a newer package is published."}
           </>
         )}
-        confirmLabel="Load dummy data"
+        confirmLabel={demoDataLoaded ? "Refresh dummy data" : "Load dummy data"}
         loading={loadDemo.isPending}
         onConfirm={() => loadDemo.mutate()}
       />

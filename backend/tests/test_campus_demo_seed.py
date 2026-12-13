@@ -35,11 +35,17 @@ def _admin_client(app, db, name="Eduvidh Academy"):
 
 def test_snapshot_file_exists_and_has_tables():
     data = campus_demo_snapshot.load_snapshot_file()
-    assert data["version"] >= 1
+    assert data["version"] >= 2
     tables = data["tables"]
     assert len(tables["courses"]) >= 5
     assert len(tables["trainers"]) >= 5
+    assert len(tables["media"]) >= 5
     assert "{{brand_name}}" in (data["settings"].get("site_headline") or "")
+    assert any("/courses/" in (c.get("cover_url") or "") for c in tables["courses"])
+    assert any("/trainers/" in (t.get("photo_url") or "") for t in tables["trainers"])
+    assert any("/gallery/" in (m.get("url") or "") for m in tables["media"])
+    placements = data["settings"].get("site_placements") or []
+    assert placements and any("/placements/" in (p.get("photo") or "") for p in placements)
 
 
 def test_load_demo_data_personalizes_and_is_one_shot(app, db):
@@ -56,7 +62,8 @@ def test_load_demo_data_personalizes_and_is_one_shot(app, db):
     trainers = db.scalars(select(InstituteTrainer).where(InstituteTrainer.institute_id == institute.id)).all()
     assert len(courses) >= 5
     assert len(trainers) >= 5
-    assert any("Eduvidh Academy" in (c.summary or "") for c in courses)
+    assert any("Eduvidh Academy" in (c.description or "") for c in courses)
+    assert any("/courses/" in (c.cover_url or "") for c in courses)
 
     second = client.post("/api/institute/demo-data", headers=csrf_headers(client))
     assert second.status_code == 409
@@ -77,11 +84,29 @@ def test_service_flag_blocks_second_seed(db):
     campus_demo_seed_service.load_demo_data(db, institute)
     db.flush()
     assert campus_demo_seed_service.demo_loaded(institute)
+    assert campus_demo_seed_service.loaded_version(institute) >= 2
     try:
         campus_demo_seed_service.load_demo_data(db, institute)
         assert False, "expected DEMO_DATA_ALREADY_LOADED"
     except Exception as exc:
         assert getattr(exc, "code", "") == "DEMO_DATA_ALREADY_LOADED"
+
+
+def test_older_package_version_can_refresh(db):
+    institute = Institute(
+        name="Refresh Campus",
+        email="refresh@example.com",
+        status=InstituteStatus.ACTIVE,
+        settings={"demo_data_loaded_at": "2026-01-01T00:00:00+00:00", "demo_data_version": 1},
+    )
+    db.add(institute)
+    db.flush()
+    result = campus_demo_seed_service.load_demo_data(db, institute)
+    db.flush()
+    assert result["demo_data_version"] >= 2
+    courses = db.scalars(select(InstituteCourse).where(InstituteCourse.institute_id == institute.id)).all()
+    assert len(courses) >= 5
+    assert any("/courses/" in (c.cover_url or "") for c in courses)
 
 
 def test_export_roundtrip_preserves_counts(db, tmp_path):

@@ -38,7 +38,7 @@ from backend.app.models.campus_os import (
 )
 from backend.app.models.institute import Institute
 
-SNAPSHOT_VERSION = 1
+SNAPSHOT_VERSION = 2
 SNAPSHOT_PATH = Path(__file__).resolve().parent.parent / "data" / "campus_demo_snapshot.json"
 
 # Identity / infra keys never overwritten from the snapshot.
@@ -211,15 +211,23 @@ def apply_snapshot(
     snapshot: dict[str, Any] | None = None,
     *,
     path: Path | None = None,
+    replace_catalogue: bool = False,
 ) -> dict[str, Any]:
-    """Import snapshot into institute. Caller enforces one-shot flag."""
+    """Import snapshot into institute. Caller enforces one-shot / upgrade rules."""
     data = snapshot if snapshot is not None else load_snapshot_file(path)
     name = (institute.name or "").strip() or "Campus"
     brand = str((institute.settings or {}).get("brand_name") or "").strip() or name
     tokens = list(data.get("brand_tokens") or [])
+    # Always rewrite common leftover dummy brands from template campuses.
+    for extra in ("ABC Coaching", "ABC", "telistat", "Telistat", "Inntt", "INNTT", "{{brand_name}}", "{{institute_name}}"):
+        if extra not in tokens:
+            tokens.append(extra)
     now = datetime.now(timezone.utc)
 
-    # Merge settings: preserve identity, rewrite text, fill from snapshot
+    if replace_catalogue:
+        _clear_snapshot_tables(db, institute.id)
+
+    # Merge settings: preserve identity, rewrite text, overlay snapshot site content
     current = deepcopy(dict(institute.settings or {}))
     preserved = {k: current.get(k) for k in PRESERVE_SETTING_KEYS}
     incoming = deepcopy(dict(data.get("settings") or {}))
@@ -233,13 +241,11 @@ def apply_snapshot(
             continue
         if value is not None:
             merged[key] = value
-    # Prefer existing brand/logo if set; otherwise leave snapshot brand_name empty
     if preserved.get("brand_name"):
         merged["brand_name"] = preserved["brand_name"]
     else:
         merged["brand_name"] = current.get("brand_name") or ""
 
-    # Import tables (skip if destination already has rows for that table)
     tables = data.get("tables") or {}
     id_maps: dict[str, dict[str, uuid.UUID]] = {}
     counts: dict[str, int] = {}
@@ -247,8 +253,7 @@ def apply_snapshot(
     for table_name, model, extra_skip, fks in EXPORT_TABLES:
         existing = db.scalar(select(model.id).where(model.institute_id == institute.id).limit(1))
         rows_in = list(tables.get(table_name) or [])
-        if existing is not None:
-            # Keep existing catalogue; still build id map empty so FKs to missing stay null
+        if existing is not None and not replace_catalogue:
             id_maps[table_name] = {}
             counts[table_name] = 0
             continue
@@ -263,11 +268,9 @@ def apply_snapshot(
                     body[field] = None
                     continue
                 body[field] = id_maps.get(ref_table, {}).get(str(raw))
-            # Drop unknown columns and coerce ISO datetimes for UTCDateTime columns
             allowed = {c.name for c in model.__table__.columns} - SKIP_ALWAYS - extra_skip
             clean = {k: v for k, v in body.items() if k in allowed}
             clean = _coerce_row_types(model, clean)
-            # Unique-ish codes for referrals
             if table_name == "referral_codes" and clean.get("code"):
                 clean["code"] = f"{institute.id.hex[:4].upper()}-{clean['code']}"[:40]
             row = model(institute_id=institute.id, **clean)
@@ -310,6 +313,16 @@ def _row_to_dict(row: Any, skip: set[str]) -> dict[str, Any]:
         value = getattr(row, col.name)
         out[col.name] = _jsonable(value)
     return out
+
+
+def _clear_snapshot_tables(db: Session, institute_id: uuid.UUID) -> None:
+    """Delete catalogue rows that the snapshot package owns (children first)."""
+    for table_name, model, _extra, _fks in reversed(EXPORT_TABLES):
+        rows = list(db.scalars(select(model).where(model.institute_id == institute_id)).all())
+        for row in rows:
+            db.delete(row)
+        if rows:
+            db.flush()
 
 
 def _coerce_row_types(model: type, body: dict[str, Any]) -> dict[str, Any]:
