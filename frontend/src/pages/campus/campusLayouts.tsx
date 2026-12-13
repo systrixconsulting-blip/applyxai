@@ -902,15 +902,20 @@ function platformCopy(copy: Copy) {
   };
 }
 
-function ContactLines({ campus }: { campus: CampusPublic }) {
+function ContactLines({ campus, compact = false }: { campus: CampusPublic; compact?: boolean }) {
   const email = (campus.contact_email || campus.support_email || "").trim();
   const phone = (campus.contact_phone || campus.phone || "").trim();
   const address = (campus.contact_address || "").trim();
   const hours = (campus.contact_hours || "").trim();
   const mapUrl = (campus.contact_map_url || "").trim();
   const locations = campus.locations || [];
-  const showLocationList = locations.length > 0;
-  if (!email && !phone && !address && !hours && !showLocationList) return null;
+  const primaryLocation =
+    locations.find((loc) => loc.is_primary)
+    || locations[0]
+    || null;
+  const showLocationList = !compact && locations.length > 0;
+  const showPrimaryOnly = compact && Boolean(primaryLocation);
+  if (!email && !phone && !address && !hours && !showLocationList && !showPrimaryOnly) return null;
   return (
     <div className="mt-4 space-y-2.5 text-sm">
       {email ? (
@@ -918,7 +923,7 @@ function ContactLines({ campus }: { campus: CampusPublic }) {
           <a className="underline underline-offset-2" href={`mailto:${email}`}>{email}</a>
         </p>
       ) : null}
-      {!showLocationList && phone ? <p className="break-words font-medium">{phone}</p> : null}
+      {phone && (compact || !showLocationList) ? <p className="break-words font-medium">{phone}</p> : null}
       {showLocationList ? (
         <ul className="space-y-2.5">
           {locations.map((loc) => {
@@ -933,6 +938,22 @@ function ContactLines({ campus }: { campus: CampusPublic }) {
             );
           })}
         </ul>
+      ) : showPrimaryOnly && primaryLocation ? (
+        <div className="leading-6">
+          <p className="font-semibold">
+            {(primaryLocation.name || "").trim()
+              || (primaryLocation.city || "").trim()
+              || "Campus office"}
+            {locations.length > 1 ? " · Main" : ""}
+          </p>
+          {formatCampusLocationLine(primaryLocation) ? (
+            <p className="opacity-90">{formatCampusLocationLine(primaryLocation)}</p>
+          ) : null}
+          {primaryLocation.phone ? <p className="font-medium">{primaryLocation.phone}</p> : null}
+          {locations.length > 1 ? (
+            <p className="mt-1 text-xs opacity-80">+{locations.length - 1} more location{locations.length > 2 ? "s" : ""}</p>
+          ) : null}
+        </div>
       ) : address ? (
         <p className="leading-6 text-slate-600">
           {mapUrl ? (
@@ -944,7 +965,7 @@ function ContactLines({ campus }: { campus: CampusPublic }) {
           )}
         </p>
       ) : null}
-      {hours ? <p className="text-slate-500">{hours}</p> : null}
+      {hours ? <p className={compact ? "opacity-80" : "text-slate-500"}>{hours}</p> : null}
     </div>
   );
 }
@@ -1057,11 +1078,11 @@ function ClassicLayout({ model }: { model: CampusHomeModel }) {
         <CampusLocationsSection campus={campus} />
         {isSectionEnabled(campus, "join") && copy.steps.length > 0 ? (
         <section id="join" className="scroll-mt-24 border-y border-slate-200/70 bg-gradient-to-b from-slate-50/90 to-white">
-          <div className="mx-auto grid max-w-6xl gap-5 px-4 py-10 sm:gap-6 sm:px-6 sm:py-12 lg:grid-cols-[1.15fr_0.85fr] lg:items-stretch">
-            <div className="min-w-0 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200/70 sm:p-6">
+          <div className="mx-auto grid max-w-6xl gap-5 px-4 py-10 sm:gap-6 sm:px-6 sm:py-12 lg:grid-cols-[1.2fr_0.8fr] lg:items-start">
+            <div className="min-w-0 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200/70 sm:p-6 lg:p-7">
               <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-brand-700">Get started</p>
               <h2 className="mt-1.5 text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl">{copy.stepsTitle}</h2>
-              <ol className="mt-5 space-y-0">
+              <ol className="mt-6 space-y-0">
                 {copy.steps.map((step, index) => {
                   const Icon = STEP_ICONS[index % STEP_ICONS.length];
                   return (
@@ -1080,43 +1101,54 @@ function ClassicLayout({ model }: { model: CampusHomeModel }) {
                   );
                 })}
               </ol>
-              <JoinAction href={joinHref} label={joinLabel} />
+              <div className="mt-2 border-t border-slate-100 pt-5">
+                <JoinAction href={joinHref} label={joinLabel} />
+              </div>
             </div>
             {isSectionEnabled(campus, "contact") ? (
             <div
               id="contact"
-              className="scroll-mt-24 relative flex flex-col overflow-hidden rounded-2xl bg-brand-700 p-5 text-white shadow-sm ring-1 ring-brand-800/20 sm:p-6"
+              className="scroll-mt-24 relative flex flex-col overflow-hidden rounded-2xl bg-brand-700 p-5 text-white shadow-sm ring-1 ring-brand-800/20 sm:p-6 lg:min-h-full lg:p-7"
             >
               <img
                 src="/institute-hero.jpg"
                 alt=""
-                className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-25"
+                className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-20"
                 loading="lazy"
               />
               <div className="absolute inset-0 bg-gradient-to-br from-brand-700/95 via-brand-700/90 to-brand-900/95" aria-hidden />
               <div className="relative flex flex-1 flex-col">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-white/70">
-                  {(campus.locations || []).length > 1 ? "Campus offices" : "Campus office"}
-                </p>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-white/70">Talk to us</p>
                 <h2 className="mt-1.5 text-lg font-semibold tracking-tight sm:text-xl">{copy.contactTitle}</h2>
-                <p className="mt-2 text-sm leading-6 text-white/85">{copy.contactNote}</p>
-                <div className="mt-2 text-sm text-white [&_a]:text-white [&_a]:underline [&_a]:underline-offset-2">
-                  <ContactLines campus={campus} />
+                {copy.contactNote ? (
+                  <p className="mt-2 text-sm leading-6 text-white/85">{copy.contactNote}</p>
+                ) : null}
+                <div className="mt-1 text-sm text-white [&_a]:text-white [&_a]:underline [&_a]:underline-offset-2">
+                  <ContactLines campus={campus} compact />
                 </div>
-                <div className="mt-auto flex flex-wrap gap-2.5 pt-5">
+                <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
                   <Link
                     to="/contact"
-                    className="inline-flex items-center justify-center gap-2 rounded-lg bg-white px-3.5 py-2 text-sm font-semibold text-brand-700 hover:bg-brand-50"
+                    className="inline-flex items-center justify-center gap-2 rounded-lg bg-white px-3.5 py-2.5 text-sm font-semibold text-brand-700 hover:bg-brand-50"
                   >
                     {contactCtaLabel(campus, "Contact us")}
                     <ArrowRight className="h-4 w-4" aria-hidden />
                   </Link>
-                  <Cta
-                    href={ctaHref}
-                    className="inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold text-white ring-1 ring-white/40 hover:bg-white/10"
-                  >
-                    {copy.ctaLabel}
-                  </Cta>
+                  {(campus.locations || []).length > 1 ? (
+                    <Link
+                      to="/#locations"
+                      className="inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2.5 text-sm font-semibold text-white ring-1 ring-white/35 hover:bg-white/10"
+                    >
+                      All locations
+                    </Link>
+                  ) : (
+                    <Cta
+                      href={ctaHref}
+                      className="inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2.5 text-sm font-semibold text-white ring-1 ring-white/35 hover:bg-white/10"
+                    >
+                      {copy.ctaLabel}
+                    </Cta>
+                  )}
                 </div>
               </div>
             </div>
