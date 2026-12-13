@@ -26,7 +26,9 @@ from backend.app.services.edge_proxy import allowlist as render_allowlist
 
 log = logging.getLogger("applyxai.edge_allowlist")
 
-_LOCK_NAME = ".applyxai-host-allowlist.lock"
+# Prefer a world-writable lock path: /etc/nginx/snippets is often root-owned while the
+# allowlist file itself is app-writable, so creating a sibling lock file can fail.
+_LOCK_PATH = Path("/tmp/applyxai-host-allowlist.lock")
 
 
 def active_hostnames(db: Session) -> list[str]:
@@ -207,8 +209,7 @@ def reload_nginx() -> dict:
 def sync_edge(db: Session, *, reload: bool = True) -> dict:
     """Rewrite allowlist (+ custom vhosts when directory is writable) and optionally reload nginx."""
     hosts = active_hostnames(db)
-    lock_path = Path(settings.EDGE_ALLOWLIST_PATH).parent / _LOCK_NAME
-    with _file_lock(lock_path):
+    with _file_lock(_LOCK_PATH):
         allow_path = write_allowlist(hosts)
         custom: list[str] = []
         try:
@@ -253,8 +254,16 @@ def sync_edge_best_effort(db: Session, *, reason: str = "") -> dict:
 
 
 def _atomic_write(target: Path, text: str) -> None:
+    """Write ``text`` to ``target``. Prefer same-dir replace; fall back if the parent is not writable."""
     target.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent))
+    try:
+        fd, tmp_name = tempfile.mkstemp(
+            prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent),
+        )
+    except OSError:
+        # Root-owned nginx snippet dirs: app can overwrite the file but cannot create siblings.
+        target.write_text(text, encoding="utf-8", newline="\n")
+        return
     tmp_path = Path(tmp_name)
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
