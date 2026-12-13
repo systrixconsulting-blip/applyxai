@@ -305,6 +305,8 @@ def test_edge_config_rejects_wildcard_install_and_preserves_apex_controls():
     assert "default_server" in enabled
     assert "ssl_reject_handshake on" in enabled
     assert "includeSubDomains" in enabled
+    assert "return 404" in enabled
+    assert "return 444" not in enabled.split("server_name *.applyxai.com")[1].split("location /api/")[0]
     names = allowlist(["abc.applyxai.com", "college.edu.in", "careers.college.edu.in"])
     assert names == "abc.applyxai.com 1;\ncollege.edu.in 1;\ncareers.college.edu.in 1;\n"
     with pytest.raises(AppError):

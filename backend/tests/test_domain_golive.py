@@ -110,9 +110,23 @@ def test_allowlist_renderer_exact_hosts(tmp_path, db, auto, monkeypatch):
     monkeypatch.setattr(settings, "EDGE_NGINX_RELOAD_CMD", "")
     _admin_institute(db)
     result = edge_allowlist_service.sync_edge(db, reload=False)
+    assert result["ok"] is True
     assert "demo-campus.applyxai.com" in result["hosts"]
     text = (tmp_path / "allow.conf").read_text(encoding="utf-8")
     assert "demo-campus.applyxai.com" in text
+    assert text.startswith("# Managed by ApplyXAI - do not edit by hand\n")
+
+
+def test_sync_edge_marks_reload_failure(tmp_path, db, auto, monkeypatch):
+    monkeypatch.setattr(settings, "EDGE_ALLOWLIST_PATH", str(tmp_path / "allow.conf"))
+    monkeypatch.setattr(settings, "EDGE_CUSTOM_VHOST_DIR", str(tmp_path / "custom"))
+    monkeypatch.setattr(settings, "EDGE_NGINX_RELOAD_CMD", "exit 1")
+    monkeypatch.delenv("APPLYXAI_SKIP_NGINX_RELOAD", raising=False)
+    _admin_institute(db)
+    result = edge_allowlist_service.sync_edge(db, reload=True)
+    assert result["ok"] is False
+    assert result["reload"]["reloaded"] is False
+    assert "demo-campus.applyxai.com" in (tmp_path / "allow.conf").read_text(encoding="utf-8")
 
 
 def test_go_live_custom_domain_with_map_resolvers(db, auto, monkeypatch, tmp_path):

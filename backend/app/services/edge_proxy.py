@@ -37,8 +37,9 @@ server {
     include /etc/letsencrypt/options-ssl-nginx.conf;
 
     # The registry allowlist is exact hostnames. The wildcard certificate is not a tenant.
+    # Prefer 404 over 444 — 444 becomes ERR_HTTP2_PROTOCOL_ERROR in browsers.
     if ($applyxai_tenant_host = 0) {
-        return 444;
+        return 404;
     }
 
     location /api/ {

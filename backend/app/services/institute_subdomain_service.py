@@ -131,11 +131,10 @@ def provision(
                 if domain.is_active and os.environ.get("APPLYXAI_SKIP_NGINX_RELOAD", "").strip() not in {
                     "1", "true", "yes",
                 }:
-                    try:
-                        from backend.app.services import edge_allowlist_service
-                        edge_allowlist_service.sync_edge(db, reload=True)
-                    except Exception:
-                        logger.exception("edge_sync_after_provision_failed")
+                    from backend.app.services import edge_allowlist_service
+                    edge_allowlist_service.sync_edge_best_effort(
+                        db, reason=f"provision:{normalized.hostname}",
+                    )
                 return domain
         logger.warning("institute_subdomain_exhausted", extra={"institute_id": str(institute.id)})
     except AppError:
@@ -187,6 +186,9 @@ def activate_platform_when_edge_ready(db: Session) -> list[InstituteDomain]:
         activated.append(domain)
     if activated:
         db.flush()
+        if os.environ.get("APPLYXAI_SKIP_NGINX_RELOAD", "").strip() not in {"1", "true", "yes"}:
+            from backend.app.services import edge_allowlist_service
+            edge_allowlist_service.sync_edge_best_effort(db, reason="activate_platform_when_edge_ready")
     return activated
 
 

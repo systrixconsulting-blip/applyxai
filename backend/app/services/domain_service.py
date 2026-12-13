@@ -212,6 +212,8 @@ def activate_domain(db: Session, admin: User, institute_id: uuid.UUID, domain_id
     if domain.is_primary:
         _event(db, domain, admin, DomainEventType.PRIMARY_SET, "", "primary", "")
     _admin(db, admin, institute, domain, "domain.activate")
+    from backend.app.services import edge_allowlist_service
+    edge_allowlist_service.sync_edge_best_effort(db, reason=f"activate:{domain.hostname}")
     return public_domain(domain)
 
 
@@ -261,6 +263,8 @@ def suspend_domain(
     _admin(db, admin, institute, domain, "domain.suspend", reason=reason)
     if was_primary:
         _promote_primary(db, admin, institute, except_id=domain.id)
+    from backend.app.services import edge_allowlist_service
+    edge_allowlist_service.sync_edge_best_effort(db, reason=f"suspend:{domain.hostname}")
     return public_domain(domain)
 
 
@@ -282,6 +286,8 @@ def reinstate_domain(db: Session, admin: User, institute_id: uuid.UUID, domain_i
     db.flush()
     _event(db, domain, admin, DomainEventType.REINSTATED, previous, _label(domain), "")
     _admin(db, admin, institute, domain, "domain.reinstate")
+    from backend.app.services import edge_allowlist_service
+    edge_allowlist_service.sync_edge_best_effort(db, reason=f"reinstate:{domain.hostname}")
     return public_domain(domain)
 
 
@@ -314,6 +320,8 @@ def remove_domain(
     _admin(db, admin, institute, domain, "domain.remove", reason=reason)
     if was_primary:
         _promote_primary(db, admin, institute, except_id=domain.id)
+    from backend.app.services import edge_allowlist_service
+    edge_allowlist_service.sync_edge_best_effort(db, reason=f"remove:{domain.hostname}")
     return public_domain(domain)
 
 

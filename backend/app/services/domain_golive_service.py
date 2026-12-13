@@ -140,10 +140,16 @@ def go_live(
     else:
         steps.append({"step": "activate", "ok": True, "detail": "Already active"})
 
-    # 5) Edge sync
+    # 5) Edge sync (must reload nginx or the host keeps failing closed at the edge)
     try:
         sync = edge_allowlist_service.sync_edge(db, reload=True)
-        steps.append({"step": "edge_sync", "ok": True, "detail": "Allowlist updated", "sync": sync})
+        sync_ok = bool(sync.get("ok", True))
+        steps.append({
+            "step": "edge_sync",
+            "ok": sync_ok,
+            "detail": "Allowlist updated" if sync_ok else "Allowlist write/reload failed",
+            "sync": sync,
+        })
     except Exception as exc:
         log.exception("edge_sync_failed")
         steps.append({"step": "edge_sync", "ok": False, "detail": str(exc)})

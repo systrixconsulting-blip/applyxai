@@ -73,6 +73,19 @@ async def _lifespan(_app: FastAPI):
             settings.PAYMENT_PROVIDER,
             bool((settings.CLAMAV_HOST or "").strip()),
         )
+        # Self-heal nginx allowlist drift (written but not reloaded) after process restart.
+        if getattr(settings, "WILDCARD_EDGE_READY", False):
+            try:
+                with SessionLocal() as db:
+                    from backend.app.services import edge_allowlist_service
+                    result = edge_allowlist_service.sync_edge_best_effort(db, reason="startup")
+                    logger.info(
+                        "Startup edge allowlist sync ok=%s hosts=%s",
+                        result.get("ok"),
+                        len(result.get("hosts") or []),
+                    )
+            except Exception:
+                logger.exception("Startup edge allowlist sync failed")
     yield
 
 
