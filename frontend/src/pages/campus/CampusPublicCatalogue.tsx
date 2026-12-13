@@ -67,7 +67,7 @@ function useCatalogueItems(
   });
 }
 
-function CatalogueShell({
+export function CatalogueShell({
   title,
   description,
   children,
@@ -1246,7 +1246,7 @@ export function CampusTrainerDetailPage() {
                         if (!items.length) return null;
                         return (
                           <div key={String(label)}>
-                            <p className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-400">{label}</p>
+                            <p className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-400">{String(label)}</p>
                             <div className="mt-2"><ChipList items={items} /></div>
                           </div>
                         );

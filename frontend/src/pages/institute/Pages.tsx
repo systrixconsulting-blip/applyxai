@@ -4078,12 +4078,7 @@ function HomePageSettings({
                       setForm((current) => ({
                         ...current,
                         site_social_links: {
-                          facebook: "",
-                          instagram: "",
-                          linkedin: "",
-                          youtube: "",
-                          x: "",
-                          ...(current.site_social_links || {}),
+                          ...normalizeSiteSocialLinks(current.site_social_links),
                           [key]: value,
                         },
                       }))

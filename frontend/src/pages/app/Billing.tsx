@@ -281,7 +281,7 @@ export function BillingPage() {
           <>
             You keep {sub.plan.name} until {formatDate(sub.current_period_end)} and won't be charged again. After that
             you're on the Free plan
-            {freePlan ? ` (${freePlan.limits.applications_per_month.toLocaleString()} applications a month)` : ""}.
+            {freePlan ? ` (${(freePlan.limits.applications_per_month ?? 0).toLocaleString()} applications a month)` : ""}.
           </>
         ) : ""}
       />
@@ -351,9 +351,9 @@ function PlanCard({ plan: p, sub, busy, loading, checkoutAvailable, onChoose }: 
         {p.price_cents > 0 && <span className="text-sm font-normal text-slate-500"> / {p.interval}</span>}
       </p>
       <p className="mt-2 text-sm text-slate-600">
-        {p.limits.applications_per_month.toLocaleString()} applications / month &middot;{" "}
+        {(p.limits.applications_per_month ?? 0).toLocaleString()} applications / month &middot;{" "}
         {(p.limits.mock_interviews_per_month ?? 0).toLocaleString()} mock interviews / month &middot;{" "}
-        {formatResumeLimit(p.limits.resumes)} resumes / month
+        {formatResumeLimit(p.limits.resumes ?? 0)} resumes / month
       </p>
       {!current && p.price_cents > 0 && (
         <Button

@@ -116,7 +116,7 @@ function safeCustomHref(raw: string): string {
 function targetAvailable(
   target: CampusMenuTarget,
   campus: CampusPublic,
-  catalog: CampusCatalog,
+  _catalog: CampusCatalog,
   opts: NavBuildOpts,
 ): boolean {
   const homeAnchors = opts.homeAnchors !== false;
