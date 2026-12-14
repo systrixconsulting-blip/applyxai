@@ -3405,7 +3405,7 @@ function HomePageSettings({
                   onChange={(site_banner_url) => setForm((current) => ({ ...current, site_banner_url }))}
                   maxLength={512}
                   placeholder="https://cdn.college.edu.in/campus-hero.jpg"
-                  hint="https address only. Save the home page settings to apply a typed address."
+                  hint="https address or a site path like /gallery/campus-facade.jpg. Save the home page settings to apply a typed address."
                 />
               </div>
             </div>

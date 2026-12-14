@@ -2509,10 +2509,31 @@ def _normalize_banner_url(raw: object, institute_id: uuid.UUID) -> str:
         return ""
     if institute_logo_service.is_own_upload_url(institute_id, text, "banner"):
         return text
+    # The banner is used as a CSS background, so quotes and parentheses stay forbidden.
+    if (len(text) > 512 or any(ch.isspace() for ch in text) or any(ch in text for ch in "\"'()\\<>")
+            or ".." in text):
+        raise AppError(
+            "BANNER_URL_INVALID",
+            "Banner image must be an https address, an uploaded banner, or a site path like /gallery/photo.jpg.",
+            422,
+        )
+    if text.startswith("/api/institute/banner/"):
+        raise AppError(
+            "BANNER_URL_INVALID",
+            "Banner image must be an https address, an uploaded banner, or a site path like /gallery/photo.jpg.",
+            422,
+        )
+    if text.startswith("/api/"):
+        return text
+    if text.startswith("/") and not text.startswith("//"):
+        return text
     parsed = urlparse(text)
-    if (len(text) > 512 or parsed.scheme != "https" or not parsed.netloc or any(ch.isspace() for ch in text)
-            or any(ch in text for ch in "\"'()\\<>")):  # the banner is used as a CSS background
-        raise AppError("BANNER_URL_INVALID", "Banner image must be an https address.", 422)
+    if parsed.scheme != "https" or not parsed.netloc:
+        raise AppError(
+            "BANNER_URL_INVALID",
+            "Banner image must be an https address, an uploaded banner, or a site path like /gallery/photo.jpg.",
+            422,
+        )
     return text
 
 
@@ -3615,7 +3636,13 @@ def public_campus(db: Session, raw_host: str) -> dict:
     if not (favicon.startswith("/api/institute/favicon/") or favicon.startswith("https://")):
         favicon = ""
     banner = str(stored.get("site_banner_url") or "").strip()
-    if not (banner.startswith("/api/institute/banner/") or banner.startswith("https://")):
+    banner_ok = (
+        banner.startswith("/api/institute/banner/")
+        or banner.startswith("https://")
+        or banner.startswith("/api/")
+        or (banner.startswith("/") and not banner.startswith("//") and ".." not in banner)
+    )
+    if (not banner_ok or any(ch.isspace() for ch in banner) or any(ch in banner for ch in "\"'()\\<>")):
         banner = ""
     cta_label = str(stored.get("site_cta_label") or "").strip()
     cta_url = str(stored.get("site_cta_url") or "").strip()

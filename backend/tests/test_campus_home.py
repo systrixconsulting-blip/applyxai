@@ -105,6 +105,19 @@ def test_unsafe_hero_links_are_rejected(app, db, body, code):
     assert response.json()["error"]["code"] == code
 
 
+def test_banner_accepts_a_site_path_used_by_dummy_campus_data(app, db):
+    client, _institute = _admin_client(app, db)
+    saved = client.put(
+        "/api/institute/settings",
+        json={"site_banner_url": "/gallery/campus-facade.jpg", "site_headline": "Harbor home"},
+        headers=csrf_headers(client),
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["data"]["settings"]["site_banner_url"] == "/gallery/campus-facade.jpg"
+    page = TestClient(app, base_url=f"http://{HOST}").get("/api/site/campus").json()["data"]
+    assert page["banner_url"] == "/gallery/campus-facade.jpg"
+
+
 def test_banner_upload_is_public_and_can_be_removed(app, db):
     client, institute = _admin_client(app, db)
     uploaded = client.post("/api/institute/banner", files={"file": ("b.png", PNG, "image/png")},
