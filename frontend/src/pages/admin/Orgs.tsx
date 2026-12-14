@@ -1338,12 +1338,6 @@ function centsToInrInput(cents: number): string {
   return Number.isInteger(rupees) ? String(rupees) : rupees.toFixed(2).replace(/\.?0+$/, "");
 }
 
-function inrInputToCents(raw: string): number | null {
-  const n = parseFloat(raw.trim());
-  if (!Number.isFinite(n) || n <= 0) return null;
-  return Math.round(n * 100);
-}
-
 function PartnerCommissionFields({ mode, onModeChange, commissionPercent, onCommissionPercent,
   percentError }: {
   mode: CommissionMode;
