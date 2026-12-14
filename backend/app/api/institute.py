@@ -143,6 +143,22 @@ def student_placement_checkout(
     return ok(result)
 
 
+@router.post("/students/{assignment_id}/balance-checkout")
+def student_balance_checkout(
+    assignment_id: uuid.UUID,
+    ctx=Depends(require_institute_member),
+    db: Session = Depends(get_db),
+    provider=Depends(get_payment_provider),
+):
+    """Collect final placement balance after advance; partner commission accrues on payment."""
+    user, institute, _member = ctx
+    result = institute_service.start_balance_checkout(
+        db, institute, user, provider, assignment_id,
+    )
+    db.commit()
+    return ok(result)
+
+
 @router.get("/students/orders/{order_id}")
 def student_order(order_id: uuid.UUID, ctx=Depends(require_institute_member), db: Session = Depends(get_db)):
     _user, institute, _member = ctx

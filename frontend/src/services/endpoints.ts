@@ -1303,6 +1303,7 @@ export const institute = {
     request<{
       order: {
         id: string;
+        kind?: string;
         status: string;
         candidate_email: string;
         candidate_name: string;
@@ -1310,6 +1311,7 @@ export const institute = {
         gst_rupees: number;
         total_rupees: number;
         advance_cents: number;
+        balance_cents?: number;
         currency: string;
         payment_url: string | null;
         assignment_id: string | null;
@@ -1322,9 +1324,32 @@ export const institute = {
       method: "POST",
       body: { fee_category: body.fee_category, note: body.note || "" },
     }),
+  balanceCheckout: (assignmentId: string) =>
+    request<{
+      order: {
+        id: string;
+        kind?: string;
+        status: string;
+        candidate_email: string;
+        candidate_name: string;
+        fee_rupees: number;
+        gst_rupees: number;
+        total_rupees: number;
+        advance_cents: number;
+        balance_cents?: number;
+        currency: string;
+        payment_url: string | null;
+        assignment_id: string | null;
+        created_at: string | null;
+      };
+      payment_url: string | null;
+      amount_cents: number;
+      already_paid: boolean;
+    }>(`/institute/students/${assignmentId}/balance-checkout`, { method: "POST" }),
   studentOrder: (id: string) =>
     request<{
       id: string;
+      kind?: string;
       status: string;
       candidate_email: string;
       candidate_name: string;
@@ -1332,6 +1357,7 @@ export const institute = {
       gst_rupees: number;
       total_rupees: number;
       advance_cents: number;
+      balance_cents?: number;
       currency: string;
       payment_url: string | null;
       assignment_id: string | null;

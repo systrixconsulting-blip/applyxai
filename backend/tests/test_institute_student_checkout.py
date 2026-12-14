@@ -131,3 +131,60 @@ def test_checkout_endpoint_with_null_provider(app, db):
     status = client.get(f"/api/institute/students/orders/{data['order']['id']}")
     assert status.status_code == 200
     assert status.json()["data"]["status"] == "paid"
+
+
+class BalancePaidProvider:
+    name = "null"
+
+    def create_payment_link(self, **kwargs):
+        assert kwargs["purpose"] == "campus_student_balance"
+        return RemotePaymentLink(id="null_bal_1", url="", status="paid")
+
+
+def test_advance_does_not_complete_fee_and_balance_checkout_works(db):
+    dean, institute = _campus(db)
+    adv = institute_service.start_student_checkout(
+        db, institute, dean, PaidNullProvider(),
+        email="final@example.com", name="Final Fee", phone="9876543210",
+        details={"fee_category": "non_it_fresher"},
+    )
+    db.commit()
+    assignment = db.get(InstituteAssignment, uuid.UUID(adv["order"]["assignment_id"]))
+    assert assignment is not None
+    assert assignment.details.get("placement_advance_paid") is True
+    assert not assignment.details.get("placement_fee_complete")
+    out = institute_service.assignment_out(assignment, db)
+    assert out["placement_advance_paid"] is True
+    assert out["placement_fee_complete"] is False
+    assert out["balance_due_cents"] > 0
+
+    bal = institute_service.start_balance_checkout(
+        db, institute, dean, BalancePaidProvider(), assignment.id,
+    )
+    db.commit()
+    assert bal["already_paid"] is True
+    assert bal["order"]["kind"] == "balance"
+    db.refresh(assignment)
+    assert assignment.details.get("placement_fee_complete") is True
+    out2 = institute_service.assignment_out(assignment, db)
+    assert out2["placement_fee_complete"] is True
+    assert out2["balance_due_cents"] == 0
+
+
+def test_balance_checkout_rejected_for_training(db):
+    dean, institute = _campus(db)
+    assignment = InstituteAssignment(
+        institute_id=institute.id,
+        candidate_email="train@example.com",
+        status=AssignmentStatus.ACTIVE,
+        details={"enrollment_track": "training"},
+    )
+    db.add(assignment)
+    db.commit()
+    try:
+        institute_service.start_balance_checkout(
+            db, institute, dean, BalancePaidProvider(), assignment.id,
+        )
+        assert False, "expected AppError"
+    except Exception as exc:
+        assert getattr(exc, "code", None) == "NOT_PLACEMENT"

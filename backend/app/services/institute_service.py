@@ -1340,15 +1340,16 @@ def invite_candidate(
     db.flush()
     if is_placement_track(clean_details):
         _auto_assign_internal_agent(db, existing_user.id, invited_by.id)
-        from backend.app.services import partner_service
-        partner_service.maybe_accrue_candidate_commission(db, assignment)
     notify_invite_accepted(db, assignment)
     return assignment, temp_password
 
 
 def student_order_out(order: InstituteStudentOrder) -> dict:
+    kind = (order.kind or "advance").strip().lower() or "advance"
+    amount_cents = order.balance_cents if kind == "balance" else order.advance_cents
     return {
         "id": str(order.id),
+        "kind": kind,
         "status": order.status,
         "candidate_email": order.candidate_email,
         "candidate_name": order.candidate_name,
@@ -1356,11 +1357,63 @@ def student_order_out(order: InstituteStudentOrder) -> dict:
         "gst_rupees": order.gst_rupees,
         "total_rupees": order.total_rupees,
         "advance_cents": order.advance_cents,
+        "balance_cents": order.balance_cents,
         "currency": order.currency,
         "payment_url": order.provider_link_url or None,
         "assignment_id": str(order.assignment_id) if order.assignment_id else None,
+        "amount_cents": amount_cents,
         "created_at": _iso(order.created_at),
     }
+
+
+def _placement_fee_amounts(details: dict) -> tuple[int, int, int]:
+    """Return (fee_rupees, total_cents, advance_cents) from assignment/order details."""
+    fee_rupees = int(details.get("fee_rupees") or 0)
+    total_rupees = int(details.get("total_rupees") or 0)
+    if "advance_rupees" in details:
+        advance_cents = int(details.get("advance_rupees") or 0) * 100
+    else:
+        advance_cents = int(round(total_rupees * 100 * STUDENT_ADVANCE_PERCENT / 100))
+    total_cents = total_rupees * 100
+    return fee_rupees, total_cents, advance_cents
+
+
+def placement_advance_paid(assignment: InstituteAssignment, db: Session | None = None) -> bool:
+    details = dict(assignment.details or {})
+    if details.get("placement_fee_complete") or details.get("placement_advance_paid"):
+        return True
+    if details.get("advance_order_id") or details.get("placement_order_id"):
+        return True
+    if db is None:
+        return False
+    paid = db.scalar(
+        select(InstituteStudentOrder.id).where(
+            InstituteStudentOrder.assignment_id == assignment.id,
+            InstituteStudentOrder.status == "paid",
+            or_(
+                InstituteStudentOrder.kind == "advance",
+                InstituteStudentOrder.kind.is_(None),
+                InstituteStudentOrder.kind == "",
+            ),
+        )
+    )
+    if paid is not None:
+        return True
+    # Legacy rows before kind column / flags: any paid order for this email at the campus.
+    return (
+        db.scalar(
+            select(InstituteStudentOrder.id).where(
+                InstituteStudentOrder.institute_id == assignment.institute_id,
+                InstituteStudentOrder.candidate_email == assignment.candidate_email,
+                InstituteStudentOrder.status == "paid",
+            ).limit(1)
+        )
+        is not None
+    )
+
+
+def placement_fee_complete(assignment: InstituteAssignment) -> bool:
+    return bool((assignment.details or {}).get("placement_fee_complete"))
 
 
 def _validate_student_draft(
@@ -1444,10 +1497,12 @@ def start_student_checkout(
         note=(note or "").strip()[:500],
         draft_password=(password or "").strip(),
         details=clean_details,
+        kind="advance",
         fee_rupees=fee_rupees,
         gst_rupees=gst_rupees,
         total_rupees=total_rupees,
         advance_cents=advance_cents,
+        balance_cents=max(0, total_rupees * 100 - advance_cents),
         currency="INR",
         status="pending",
         provider=getattr(provider, "name", "null") or "null",
@@ -1478,8 +1533,24 @@ def start_student_checkout(
     }
 
 
+def _mark_assignment_advance_paid(assignment: InstituteAssignment, order: InstituteStudentOrder, extra: dict | None = None) -> None:
+    merged = dict(assignment.details or {})
+    if extra:
+        merged.update(extra)
+    merged["enrollment_track"] = ENROLLMENT_TRACK_PLACEMENT
+    merged["placement_advance_paid"] = True
+    merged["placement_fee_complete"] = bool(merged.get("placement_fee_complete"))
+    merged["advance_order_id"] = str(order.id)
+    if not merged.get("fee_rupees") and order.fee_rupees:
+        merged["fee_rupees"] = str(order.fee_rupees)
+        merged["gst_rupees"] = str(order.gst_rupees)
+        merged["total_rupees"] = str(order.total_rupees)
+        merged["advance_rupees"] = str(order.advance_cents // 100)
+    assignment.details = merged
+
+
 def fulfill_student_order(db: Session, order_id: str, *, payment_id: str = "") -> bool:
-    """Mark a campus student advance paid and activate the roster seat. Idempotent."""
+    """Fulfill advance (activate seat) or balance (complete fee + partner commission). Idempotent."""
     try:
         oid = uuid.UUID(order_id)
     except ValueError:
@@ -1487,6 +1558,11 @@ def fulfill_student_order(db: Session, order_id: str, *, payment_id: str = "") -
     order = db.get(InstituteStudentOrder, oid)
     if order is None:
         return False
+    kind = (order.kind or "advance").strip().lower() or "advance"
+
+    if kind == "balance":
+        return _fulfill_balance_order(db, order, payment_id=payment_id)
+
     if order.status == "paid" and order.assignment_id is not None:
         return True
     if order.status not in ("pending", "paid"):
@@ -1517,19 +1593,15 @@ def fulfill_student_order(db: Session, order_id: str, *, payment_id: str = "") -
         if assignment.status not in (*OPEN_ASSIGNMENT_STATUSES, AssignmentStatus.SUSPENDED):
             return False
         # Upgrade existing roster row; agent helper is idempotent if already assigned.
-        merged = dict(assignment.details or {})
-        merged.update({k: v for k, v in details.items() if k != "push_assignment_id"})
-        merged["enrollment_track"] = ENROLLMENT_TRACK_PLACEMENT
-        merged["placement_pushed_at"] = merged.get("placement_pushed_at") or _now().isoformat()
-        merged["placement_order_id"] = str(order.id)
-        assignment.details = merged
+        extra = {k: v for k, v in details.items() if k != "push_assignment_id"}
+        extra["placement_pushed_at"] = (assignment.details or {}).get("placement_pushed_at") or _now().isoformat()
+        extra["placement_order_id"] = str(order.id)
+        _mark_assignment_advance_paid(assignment, order, extra)
         if order.note and not assignment.note:
             assignment.note = order.note[:500]
         db.flush()
         if assignment.student_user_id:
             _auto_assign_internal_agent(db, assignment.student_user_id, actor.id)
-            from backend.app.services import partner_service
-            partner_service.maybe_accrue_candidate_commission(db, assignment)
     else:
         password = order.draft_password.strip() or None
         assignment, temp_password = invite_candidate(
@@ -1543,6 +1615,7 @@ def fulfill_student_order(db: Session, order_id: str, *, payment_id: str = "") -
             password=password,
             details=details,
         )
+        _mark_assignment_advance_paid(assignment, order)
 
     order.status = "paid"
     order.assignment_id = assignment.id
@@ -1587,6 +1660,59 @@ def fulfill_student_order(db: Session, order_id: str, *, payment_id: str = "") -
     elif push_raw:
         order.credentials_sent = True
     db.flush()
+    return True
+
+
+def _fulfill_balance_order(db: Session, order: InstituteStudentOrder, *, payment_id: str = "") -> bool:
+    if order.status == "paid":
+        return True
+    if order.status != "pending":
+        return False
+    if order.assignment_id is None:
+        return False
+
+    institute = db.get(Institute, order.institute_id)
+    actor = db.get(User, order.created_by_user_id)
+    assignment = db.get(InstituteAssignment, order.assignment_id)
+    if institute is None or actor is None or assignment is None:
+        return False
+    if assignment.institute_id != institute.id:
+        return False
+
+    payment_row: Payment | None = None
+    order.status = "paid"
+    if payment_id:
+        order.payment_id = payment_id[:255]
+        payment_row = db.scalar(select(Payment).where(Payment.provider_payment_id == payment_id[:255]))
+        if payment_row is None:
+            payment_row = Payment(
+                user_id=actor.id,
+                provider=order.provider or "null",
+                provider_payment_id=payment_id[:255],
+                amount_cents=order.balance_cents or max(0, order.total_rupees * 100 - order.advance_cents),
+                currency=order.currency or "INR",
+                status="captured",
+                method="payment_link",
+                description=f"Student balance · {order.candidate_email}",
+                paid_at=_now(),
+            )
+            db.add(payment_row)
+            db.flush()
+
+    merged = dict(assignment.details or {})
+    merged["enrollment_track"] = ENROLLMENT_TRACK_PLACEMENT
+    merged["placement_advance_paid"] = True
+    merged["placement_fee_complete"] = True
+    merged["balance_order_id"] = str(order.id)
+    if order.fee_rupees and not merged.get("fee_rupees"):
+        merged["fee_rupees"] = str(order.fee_rupees)
+        merged["gst_rupees"] = str(order.gst_rupees)
+        merged["total_rupees"] = str(order.total_rupees)
+    assignment.details = merged
+    db.flush()
+
+    from backend.app.services import partner_service
+    partner_service.maybe_accrue_placement_commission(db, assignment, payment_row)
     return True
 
 
@@ -1660,13 +1786,16 @@ def start_placement_push_checkout(
         note=(note or "").strip()[:500],
         draft_password="",
         details=clean_details,
+        kind="advance",
         fee_rupees=fee_rupees,
         gst_rupees=gst_rupees,
         total_rupees=total_rupees,
         advance_cents=advance_cents,
+        balance_cents=max(0, total_rupees * 100 - advance_cents),
         currency="INR",
         status="pending",
         provider=getattr(provider, "name", "null") or "null",
+        assignment_id=assignment.id,
     )
     db.add(order)
     db.flush()
@@ -1690,6 +1819,144 @@ def start_placement_push_checkout(
         "order": student_order_out(order),
         "payment_url": order.provider_link_url or None,
         "amount_cents": order.advance_cents,
+        "already_paid": order.status == "paid",
+    }
+
+
+def start_balance_checkout(
+    db: Session,
+    institute: Institute,
+    actor: User,
+    provider,
+    assignment_id: uuid.UUID,
+) -> dict:
+    """Collect final placement balance after advance; partner commission accrues on fulfill."""
+    require_active(institute)
+    assignment = db.get(InstituteAssignment, assignment_id)
+    if assignment is None or assignment.institute_id != institute.id:
+        raise AppError("NOT_FOUND", "Student not found.", 404)
+    if assignment.status not in (*OPEN_ASSIGNMENT_STATUSES, AssignmentStatus.SUSPENDED):
+        raise AppError("INVALID_STATUS", "This student is not on the active roster.", 422)
+    if not is_placement_track(assignment.details):
+        raise AppError(
+            "NOT_PLACEMENT",
+            "Final payment is only for placement students. Training students have no ApplyXAI placement fee.",
+            422,
+        )
+    if placement_fee_complete(assignment):
+        raise AppError("FEE_COMPLETE", "Placement fee is already fully paid for this student.", 409)
+    if not placement_advance_paid(assignment, db):
+        raise AppError("ADVANCE_REQUIRED", "Pay the placement advance before collecting the final balance.", 422)
+
+    pending = db.scalar(select(InstituteStudentOrder).where(
+        InstituteStudentOrder.institute_id == institute.id,
+        InstituteStudentOrder.assignment_id == assignment.id,
+        InstituteStudentOrder.status == "pending",
+    ))
+    if pending is None:
+        pending = db.scalar(select(InstituteStudentOrder).where(
+            InstituteStudentOrder.institute_id == institute.id,
+            InstituteStudentOrder.candidate_email == assignment.candidate_email,
+            InstituteStudentOrder.status == "pending",
+        ))
+    if pending is not None:
+        if (pending.kind or "advance") == "balance" and pending.provider_link_url:
+            return {
+                "order": student_order_out(pending),
+                "payment_url": pending.provider_link_url or None,
+                "amount_cents": pending.balance_cents,
+                "already_paid": False,
+            }
+        raise AppError("CHECKOUT_PENDING", "A payment for this student is already in progress.", 409)
+
+    details = candidate_details({
+        **dict(assignment.details or {}),
+        "enrollment_track": ENROLLMENT_TRACK_PLACEMENT,
+    })
+    if not details.get("fee_category") and not details.get("fee_rupees"):
+        raise AppError("INVALID_DETAILS", "This student has no placement fee on file.", 422)
+
+    fee_rupees = int(details.get("fee_rupees") or 0)
+    gst_rupees = int(details.get("gst_rupees") or 0)
+    total_rupees = int(details.get("total_rupees") or 0)
+    if total_rupees <= 0 and fee_rupees > 0:
+        total_rupees = fee_rupees + gst_rupees
+    _, total_cents, advance_cents = _placement_fee_amounts({
+        **details,
+        "fee_rupees": fee_rupees,
+        "total_rupees": total_rupees,
+    })
+    # Prefer amounts already stored from the advance order when present.
+    paid_advance = db.scalar(
+        select(InstituteStudentOrder).where(
+            InstituteStudentOrder.assignment_id == assignment.id,
+            InstituteStudentOrder.status == "paid",
+            or_(
+                InstituteStudentOrder.kind == "advance",
+                InstituteStudentOrder.kind.is_(None),
+                InstituteStudentOrder.kind == "",
+            ),
+        ).order_by(InstituteStudentOrder.created_at.desc())
+    )
+    if paid_advance is not None:
+        fee_rupees = paid_advance.fee_rupees or fee_rupees
+        gst_rupees = paid_advance.gst_rupees or gst_rupees
+        total_rupees = paid_advance.total_rupees or total_rupees
+        advance_cents = paid_advance.advance_cents or advance_cents
+        total_cents = total_rupees * 100
+    balance_cents = max(0, total_cents - advance_cents)
+    if balance_cents < 100:
+        raise AppError("INVALID_DETAILS", "Balance amount is too small to charge.", 422)
+
+    name = ""
+    if assignment.student_user_id:
+        student = db.get(User, assignment.student_user_id)
+        if student is not None:
+            name = f"{student.first_name} {student.last_name}".strip()
+    name = name or assignment.candidate_email
+
+    order = InstituteStudentOrder(
+        institute_id=institute.id,
+        created_by_user_id=actor.id,
+        candidate_name=name[:190],
+        candidate_phone="",
+        candidate_email=assignment.candidate_email,
+        note="",
+        draft_password="",
+        details=details,
+        kind="balance",
+        fee_rupees=fee_rupees,
+        gst_rupees=gst_rupees,
+        total_rupees=total_rupees,
+        advance_cents=advance_cents,
+        balance_cents=balance_cents,
+        currency="INR",
+        status="pending",
+        provider=getattr(provider, "name", "null") or "null",
+        assignment_id=assignment.id,
+    )
+    db.add(order)
+    db.flush()
+
+    label = str(details.get("fee_category") or "student").replace("_", " ")
+    link = provider.create_payment_link(
+        amount_cents=balance_cents,
+        currency="INR",
+        description=f"Campus placement balance · {label} · {name}",
+        customer_name=institute.contact_name or institute.name,
+        customer_email=actor.email,
+        order_id=str(order.id),
+        purpose="campus_student_balance",
+    )
+    order.provider_link_id = (link.id or "")[:128]
+    order.provider_link_url = (link.url or "")[:1024]
+    if link.status == "paid":
+        fulfill_student_order(db, str(order.id), payment_id=link.id or f"null_{order.id}")
+    db.flush()
+    return {
+        "order": student_order_out(order),
+        "payment_url": order.provider_link_url or None,
+        "amount_cents": order.balance_cents,
         "already_paid": order.status == "paid",
     }
 
@@ -1781,6 +2048,20 @@ def assignment_out(row: InstituteAssignment, db: Session | None = None) -> dict:
                 phone = (profile.phone or "").strip()
     details = dict(row.details or {})
     track = enrollment_track_of(details)
+    fee_complete = bool(details.get("placement_fee_complete"))
+    advance_paid = bool(
+        details.get("placement_advance_paid")
+        or details.get("advance_order_id")
+        or details.get("placement_order_id")
+        or fee_complete
+    )
+    balance_due_cents = 0
+    if track == ENROLLMENT_TRACK_PLACEMENT and advance_paid and not fee_complete:
+        try:
+            _, total_cents, advance_cents = _placement_fee_amounts(details)
+            balance_due_cents = max(0, total_cents - advance_cents)
+        except (TypeError, ValueError):
+            balance_due_cents = 0
     return {
         "id": str(row.id),
         "candidate_email": row.candidate_email,
@@ -1793,6 +2074,9 @@ def assignment_out(row: InstituteAssignment, db: Session | None = None) -> dict:
         "details": details,
         "enrollment_track": track,
         "placement_pushed_at": details.get("placement_pushed_at") or None,
+        "placement_advance_paid": advance_paid if track == ENROLLMENT_TRACK_PLACEMENT else False,
+        "placement_fee_complete": fee_complete if track == ENROLLMENT_TRACK_PLACEMENT else False,
+        "balance_due_cents": balance_due_cents,
         "accepted_at": _iso(row.accepted_at),
         "released_at": _iso(row.released_at),
         "created_at": _iso(row.created_at),
@@ -2041,9 +2325,6 @@ def accept_invite(db: Session, user: User, raw_token: str) -> InstituteAssignmen
         if seat is not None:
             seat.status = SeatStatus.ASSIGNED
     db.flush()
-    from backend.app.services import partner_service
-
-    partner_service.maybe_accrue_candidate_commission(db, assignment)
     notify_invite_accepted(db, assignment)
     return assignment
 

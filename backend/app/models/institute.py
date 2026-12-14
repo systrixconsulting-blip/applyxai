@@ -95,7 +95,7 @@ class InstituteInvite(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 
 class InstituteStudentOrder(UUIDPrimaryKeyMixin, TimestampMixin, Base):
-    """Pending student enrollment paid by the institute (student-type advance)."""
+    """Institute-paid placement fee installment (advance or final balance)."""
 
     __tablename__ = "institute_student_orders"
 
@@ -108,10 +108,13 @@ class InstituteStudentOrder(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     # Short-lived; cleared after fulfill.
     draft_password: Mapped[str] = mapped_column(Text, default="")
     details: Mapped[dict] = mapped_column(JSONType, default=dict)
+    # advance | balance — advance enrolls the seat; balance completes the fee.
+    kind: Mapped[str] = mapped_column(String(16), default="advance", index=True)
     fee_rupees: Mapped[int] = mapped_column(Integer, default=0)
     gst_rupees: Mapped[int] = mapped_column(Integer, default=0)
     total_rupees: Mapped[int] = mapped_column(Integer, default=0)
     advance_cents: Mapped[int] = mapped_column(Integer, default=0)
+    balance_cents: Mapped[int] = mapped_column(Integer, default=0)
     currency: Mapped[str] = mapped_column(String(8), default="INR")
     status: Mapped[str] = mapped_column(String(16), default="pending", index=True)  # pending, paid, cancelled, expired
     provider: Mapped[str] = mapped_column(String(32), default="null")

@@ -1094,7 +1094,7 @@ describe("admin area", () => {
     expect(await screen.findByText("West Coast Referral")).toBeInTheDocument();
     expect(screen.getByText("Alex West")).toBeInTheDocument();
     expect(screen.getByText("Code WCR1")).toBeInTheDocument();
-    expect(screen.getByText("10%")).toBeInTheDocument();
+    expect(screen.getByText("10% of placement fee")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "View" })).toHaveAttribute("href", "/admin/partners/p1");
     expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Disable" })).toBeInTheDocument();

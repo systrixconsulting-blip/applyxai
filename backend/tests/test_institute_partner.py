@@ -4,9 +4,9 @@ from sqlalchemy import select
 
 from backend.app.core.security import hash_password
 from backend.app.models import (
-    AssignmentStatus, CommissionStatus, Institute, InstituteAssignment, InstituteSeat, InstituteStatus,
-    KycStatus, Partner, PartnerCommission, PartnerCommissionMode, PartnerStatus, Payment, Plan, PlanKind, SeatStatus,
-    Subscription, SubscriptionStatus, User,
+    AssignmentStatus, CommissionStatus, Institute, InstituteAssignment, InstituteMember, InstituteMemberRole,
+    InstituteSeat, InstituteStatus, KycStatus, Partner, PartnerCommission, PartnerCommissionMode, PartnerStatus,
+    Payment, Plan, PlanKind, SeatStatus, Subscription, SubscriptionStatus, User,
 )
 from backend.tests.conftest import PASSWORD, csrf_headers
 
@@ -422,10 +422,14 @@ def test_partner_enroll_creates_institute(api, db, outbox):
     assert enrolled.json()["data"]["source"] == "partner"
 
 
-def test_commission_accrues_only_when_approved_and_kyc(api, db, outbox):
+def test_subscription_payment_does_not_accrue_partner_commission(api, db, outbox):
+    """Campus SaaS subscriptions no longer pay partners — placement final fee only."""
     _register(api, "ally@example.com", "partner", db=db, organization="Ally")
     _login(api, "ally@example.com")
     partner = db.scalars(select(Partner)).one()
+    partner.status = PartnerStatus.APPROVED
+    partner.kyc_status = KycStatus.VERIFIED
+    db.flush()
     api.post("/api/auth/logout", headers=csrf_headers(api))
 
     _register(api, "campus@example.com", "institute", institute_name="Pay College", agreed=True,
@@ -455,50 +459,8 @@ def test_commission_accrues_only_when_approved_and_kyc(api, db, outbox):
     from backend.app.services import partner_service
     assert partner_service.maybe_accrue_commission(db, payment, sub) is None
 
-    partner.status = PartnerStatus.APPROVED
-    partner.kyc_status = KycStatus.VERIFIED
-    db.flush()
-    row = partner_service.maybe_accrue_commission(db, payment, sub)
-    db.commit()
-    assert row is not None and row.status == CommissionStatus.ACCRUED
-    assert row.amount_cents == 9980
-    assert partner_service.maybe_accrue_commission(db, payment, sub) is None
 
-
-def test_commission_flat_per_payment(api, db):
-    from backend.app.services import partner_service
-
-    _register(api, "ally@example.com", "partner", db=db, organization="Ally")
-    partner = db.scalars(select(Partner)).one()
-    partner.status = PartnerStatus.APPROVED
-    partner.kyc_status = KycStatus.VERIFIED
-    partner.commission_mode = PartnerCommissionMode.FLAT_PAYMENT
-    partner.commission_flat_cents = 50000
-    db.flush()
-
-    institute = Institute(name="Flat Pay U", email="flat@example.com", status=InstituteStatus.ACTIVE, partner_id=partner.id, source="referral")
-    db.add(institute)
-    db.flush()
-    campus = db.scalar(select(Plan).where(Plan.code == "campus_it_fresher"))
-    if campus is None:
-        from backend.app.services import billing_service
-        billing_service.seed_plans(db)
-        db.commit()
-        campus = db.scalar(select(Plan).where(Plan.code == "campus_it_fresher"))
-    payer = db.scalar(select(User).where(User.email == "ally@example.com"))
-    sub = Subscription(user_id=payer.id, institute_id=institute.id, plan_id=campus.id, plan=campus,
-                       status=SubscriptionStatus.ACTIVE, provider="razorpay")
-    db.add(sub)
-    db.flush()
-    payment = Payment(user_id=payer.id, subscription_id=sub.id, provider="razorpay",
-                      provider_payment_id="pay_flat_1", amount_cents=49900, currency="INR", status="captured")
-    db.add(payment)
-    db.flush()
-    row = partner_service.maybe_accrue_commission(db, payment, sub)
-    assert row is not None and row.amount_cents == 50000
-
-
-def test_commission_flat_per_candidate(api, db):
+def test_seat_activation_does_not_accrue_partner_commission(api, db):
     from backend.app.services import partner_service
 
     _register(api, "ally@example.com", "partner", db=db, organization="Ally")
@@ -516,12 +478,80 @@ def test_commission_flat_per_candidate(api, db):
         institute_id=institute.id,
         candidate_email="student@example.com",
         status=AssignmentStatus.ACTIVE,
+        details={"enrollment_track": "placement", "fee_rupees": "100000"},
     )
     db.add(assignment)
     db.flush()
-    row = partner_service.maybe_accrue_candidate_commission(db, assignment)
-    assert row is not None and row.amount_cents == 25000
     assert partner_service.maybe_accrue_candidate_commission(db, assignment) is None
+
+
+def test_placement_balance_accrues_percent_of_fee_ex_gst(api, db):
+    import uuid
+
+    from backend.app.services import institute_service, partner_service
+    from backend.app.services.payments.base import RemotePaymentLink
+
+    _register(api, "ally@example.com", "partner", db=db, organization="Ally")
+    partner = db.scalars(select(Partner)).one()
+    partner.status = PartnerStatus.APPROVED
+    partner.kyc_status = KycStatus.VERIFIED
+    partner.commission_mode = PartnerCommissionMode.PERCENT_PAYMENT
+    partner.commission_bps = 2000  # 20%
+    db.flush()
+
+    dean = User(
+        email="place.dean@example.com", password_hash=hash_password(PASSWORD),
+        is_verified=True, first_name="Place", last_name="Dean",
+    )
+    institute = Institute(
+        name="Place U", email="place@example.com", status=InstituteStatus.ACTIVE,
+        partner_id=partner.id, source="referral",
+    )
+    db.add_all([dean, institute])
+    db.flush()
+    db.add(InstituteMember(
+        institute_id=institute.id, user_id=dean.id, role=InstituteMemberRole.ADMIN, status="active",
+    ))
+    db.flush()
+
+    class AdvPaid:
+        name = "null"
+
+        def create_payment_link(self, **kwargs):
+            assert kwargs["purpose"] == "campus_student_advance"
+            return RemotePaymentLink(id="adv1", url="", status="paid")
+
+    class BalPaid:
+        name = "null"
+
+        def create_payment_link(self, **kwargs):
+            assert kwargs["purpose"] == "campus_student_balance"
+            return RemotePaymentLink(id="bal1", url="", status="paid")
+
+    adv = institute_service.start_student_checkout(
+        db, institute, dean, AdvPaid(),
+        email="placed@example.com", name="Placed Student", phone="9876543210",
+        details={"fee_category": "non_it_fresher"},
+    )
+    db.flush()
+    assert adv["already_paid"] is True
+    assignment = db.get(InstituteAssignment, uuid.UUID(adv["order"]["assignment_id"]))
+    assert assignment is not None
+    assert (assignment.details or {}).get("placement_advance_paid") is True
+    assert partner_service.maybe_accrue_placement_commission(db, assignment) is None
+    assert db.scalar(select(PartnerCommission).where(PartnerCommission.assignment_id == assignment.id)) is None
+
+    bal = institute_service.start_balance_checkout(db, institute, dean, BalPaid(), assignment.id)
+    db.commit()
+    assert bal["already_paid"] is True
+    db.refresh(assignment)
+    assert (assignment.details or {}).get("placement_fee_complete") is True
+    row = db.scalar(select(PartnerCommission).where(PartnerCommission.assignment_id == assignment.id))
+    assert row is not None
+    assert row.status == CommissionStatus.ACCRUED
+    # 20% of ₹50,000 fee ex-GST = ₹10,000 = 1_000_000 paise
+    assert row.amount_cents == 1_000_000
+    assert partner_service.maybe_accrue_placement_commission(db, assignment) is None
 
 
 def test_admin_impersonate_writes_audit(api, db, outbox):

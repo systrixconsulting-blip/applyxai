@@ -1004,7 +1004,7 @@ export function AdminPartnersPage() {
     <>
       <PageHeader
         title="Partners"
-        description="Referral partners who enroll campuses and earn commission on seat payments."
+        description="Referral partners who bring institutes to ApplyXAI and earn on completed placement fees."
         actions={<Button onClick={() => setAdding(true)}>Add partner</Button>}
       />
       <Card>
@@ -1098,8 +1098,6 @@ function AddPartnerDialog({ onClose }: { onClose: () => void }) {
   });
   const set = (key: keyof typeof form) => (value: string | boolean) => setForm((f) => ({ ...f, [key]: value }));
   const commissionBps = percentInputToBps(form.commission_percent);
-  const commissionFlatCents = inrInputToCents(form.commission_inr);
-  const isPercent = form.commission_mode === "percent_payment";
   const save = useMutation({
     mutationFn: () => admin.createPartner({
       organization: form.organization.trim(),
@@ -1108,9 +1106,9 @@ function AddPartnerDialog({ onClose }: { onClose: () => void }) {
       contact_name: form.contact_name.trim(),
       phone: form.phone.trim(),
       approve: form.approve,
-      commission_mode: form.commission_mode,
-      commission_bps: isPercent ? (commissionBps ?? 2000) : 0,
-      commission_flat_cents: isPercent ? 0 : commissionFlatCents!,
+      commission_mode: "percent_payment",
+      commission_bps: commissionBps ?? 2000,
+      commission_flat_cents: 0,
     }),
     onSuccess: (partner) => {
       toast.success(`${partner.organization} added.`);
@@ -1121,7 +1119,7 @@ function AddPartnerDialog({ onClose }: { onClose: () => void }) {
   });
   const errors = fieldErrors(save.error);
   const invalid = !form.organization.trim() || !form.email.trim() || form.password.length < 10
-    || (isPercent ? commissionBps === null : commissionFlatCents === null);
+    || commissionBps === null;
 
   return (
     <Modal open onClose={onClose} title="Add partner" footer={
@@ -1146,8 +1144,7 @@ function AddPartnerDialog({ onClose }: { onClose: () => void }) {
           onCommissionPercent={set("commission_percent")}
           commissionInr={form.commission_inr}
           onCommissionInr={set("commission_inr")}
-          percentError={isPercent && commissionBps === null ? "Enter a percentage from 0 to 100." : undefined}
-          inrError={!isPercent && commissionFlatCents === null ? "Enter a positive amount in INR." : undefined}
+          percentError={commissionBps === null ? "Enter a percentage from 0 to 100." : undefined}
         />
         <Toggle label="Approve now" checked={form.approve} onChange={set("approve")}
                 hint="Approved partners can enroll institutes. KYC is marked as not required." />
@@ -1180,17 +1177,15 @@ function EditPartnerDialog({ partner, onClose, loginEmail }: {
   });
   const set = (key: keyof typeof form) => (value: string) => setForm((f) => ({ ...f, [key]: value }));
   const commissionBps = percentInputToBps(form.commission_percent);
-  const commissionFlatCents = inrInputToCents(form.commission_inr);
-  const isPercent = form.commission_mode === "percent_payment";
   const canEditLoginEmail = typeof loginEmail === "string";
   const save = useMutation({
     mutationFn: () => admin.updatePartner(partner.id, {
       organization: form.organization.trim(),
       contact_name: form.contact_name.trim(),
       phone: form.phone.trim(),
-      commission_mode: form.commission_mode,
-      commission_bps: isPercent ? commissionBps! : 0,
-      commission_flat_cents: isPercent ? 0 : commissionFlatCents!,
+      commission_mode: "percent_payment",
+      commission_bps: commissionBps!,
+      commission_flat_cents: 0,
       status: form.status,
       kyc_status: form.kyc_status,
       gstin: form.gstin.trim(),
@@ -1208,7 +1203,7 @@ function EditPartnerDialog({ partner, onClose, loginEmail }: {
   });
   const errors = fieldErrors(save.error);
   const invalid = !form.organization.trim()
-    || (isPercent ? commissionBps === null : commissionFlatCents === null)
+    || commissionBps === null
     || (canEditLoginEmail && !form.email.trim());
 
   return (
@@ -1254,8 +1249,7 @@ function EditPartnerDialog({ partner, onClose, loginEmail }: {
             onCommissionPercent={set("commission_percent")}
             commissionInr={form.commission_inr}
             onCommissionInr={set("commission_inr")}
-            percentError={isPercent && commissionBps === null ? "Enter a percentage from 0 to 100." : undefined}
-            inrError={!isPercent && commissionFlatCents === null ? "Enter a positive amount in INR." : undefined}
+            percentError={commissionBps === null ? "Enter a percentage from 0 to 100." : undefined}
           />
         </section>
         <section className="space-y-4">
@@ -1301,10 +1295,7 @@ function kycBadge(status: string) {
 }
 
 const COMMISSION_MODES = [
-  { value: "percent_payment", label: "Percent of campus payment" },
-  { value: "flat_payment", label: "Fixed INR per payment" },
-  { value: "flat_seat", label: "Fixed INR per seat purchased" },
-  { value: "flat_candidate", label: "Fixed INR per active candidate" },
+  { value: "percent_payment", label: "Percent of placement fee (ex-GST)" },
 ] as const;
 
 type CommissionMode = (typeof COMMISSION_MODES)[number]["value"];
@@ -1314,13 +1305,17 @@ function rateLabel(bps: number): string {
 }
 
 function commissionSummary(p: Pick<Partner, "commission_mode" | "commission_bps" | "commission_flat_cents">): string {
+  if (p.commission_mode === "percent_payment" || !p.commission_mode) {
+    return `${rateLabel(p.commission_bps ?? 0)} of placement fee`;
+  }
+  // Legacy modes no longer accrue; still show stored config if present.
   switch (p.commission_mode) {
     case "flat_payment":
-      return `${formatMoney(p.commission_flat_cents, "INR")} / payment`;
+      return `${formatMoney(p.commission_flat_cents, "INR")} / payment (legacy)`;
     case "flat_seat":
-      return `${formatMoney(p.commission_flat_cents, "INR")} / seat`;
+      return `${formatMoney(p.commission_flat_cents, "INR")} / seat (legacy)`;
     case "flat_candidate":
-      return `${formatMoney(p.commission_flat_cents, "INR")} / candidate`;
+      return `${formatMoney(p.commission_flat_cents, "INR")} / candidate (legacy)`;
     default:
       return rateLabel(p.commission_bps ?? 0);
   }
@@ -1349,35 +1344,39 @@ function inrInputToCents(raw: string): number | null {
   return Math.round(n * 100);
 }
 
-function PartnerCommissionFields({ mode, onModeChange, commissionPercent, onCommissionPercent, commissionInr, onCommissionInr,
-  percentError, inrError }: {
+function PartnerCommissionFields({ mode, onModeChange, commissionPercent, onCommissionPercent,
+  percentError }: {
   mode: CommissionMode;
   onModeChange: (value: CommissionMode) => void;
   commissionPercent: string;
   onCommissionPercent: (value: string) => void;
-  commissionInr: string;
-  onCommissionInr: (value: string) => void;
+  commissionInr?: string;
+  onCommissionInr?: (value: string) => void;
   percentError?: string;
   inrError?: string;
 }) {
-  const isPercent = mode === "percent_payment";
-  const flatHint = mode === "flat_payment"
-    ? "Paid once per successful referred campus subscription payment."
-    : mode === "flat_seat"
-      ? "Multiplied by seats in the campus plan for each payment."
-      : "Paid when a referred campus student accepts their seat and becomes active.";
   return (
     <div className="space-y-4">
-      <Select label="Commission basis" value={mode} onChange={(v) => onModeChange(v as CommissionMode)}
-              options={COMMISSION_MODES.map((o) => ({ value: o.value, label: o.label }))}
-              hint="Choose one basis. Changes apply to new accruals only." />
-      {isPercent ? (
-        <TextInput label="Commission rate (%)" required value={commissionPercent} onChange={onCommissionPercent}
-                   error={percentError} hint="Share of referred campus payment amount (0–100)." />
-      ) : (
-        <TextInput label="Commission amount (INR)" required value={commissionInr} onChange={onCommissionInr}
-                   error={inrError} hint={flatHint} />
-      )}
+      <Select
+        label="Commission basis"
+        value="percent_payment"
+        onChange={(v) => onModeChange(v as CommissionMode)}
+        options={COMMISSION_MODES.map((o) => ({ value: o.value, label: o.label }))}
+        hint="Accrues only when a referred campus completes the final placement fee (not advance, not training)."
+      />
+      <TextInput
+        label="Commission rate (%)"
+        required
+        value={commissionPercent}
+        onChange={onCommissionPercent}
+        error={percentError}
+        hint="Share of the placement fee excluding GST (0–100). Ignored until final/balance payment."
+      />
+      {mode !== "percent_payment" ? (
+        <p className="text-xs text-amber-700">
+          This partner still has a legacy flat mode stored ({mode}). Saving switches to percent of placement fee.
+        </p>
+      ) : null}
     </div>
   );
 }

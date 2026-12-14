@@ -124,13 +124,13 @@ describe("partner portal wiring", () => {
         referral_path: "/r/WCR1",
         assets: [
           { title: "Institute signup", text: "Share your referral link with training institutes." },
-          { title: "Per-student campus billing", text: "Refer institutes and earn commission on verified per-student campus payments (not seat packs)." },
+          { title: "Placement fee share", text: "Earn when a referred institute completes a placement student's final fee (not training students, not the advance)." },
         ],
       },
     });
     renderPage(<PartnerMarketingPage />);
     expect(await screen.findByText("Your referral link")).toBeInTheDocument();
-    expect(screen.getByText(/Per-student campus billing/i)).toBeInTheDocument();
+    expect(screen.getByText(/Placement fee share/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
   });
 });

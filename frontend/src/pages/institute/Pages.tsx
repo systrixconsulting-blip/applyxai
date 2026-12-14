@@ -1539,6 +1539,23 @@ export function InstituteStudentsPage() {
       toast.error(errorMessage(e));
     },
   });
+  const collectBalance = useMutation({
+    mutationFn: async (assignmentId: string) => {
+      const started = await institute.balanceCheckout(assignmentId);
+      if (started.already_paid || started.order.status === "paid") {
+        return started.order;
+      }
+      if (started.payment_url) {
+        window.open(started.payment_url, "_blank", "noopener,noreferrer");
+      }
+      return pollStudentOrder(started.order.id);
+    },
+    onSuccess: () => {
+      client.invalidateQueries({ queryKey: ["institute"] });
+      toast.success("Final placement payment recorded.");
+    },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
   const release = useMutation({
     mutationFn: institute.release,
     onSuccess: () => { setConfirm(null); client.invalidateQueries({ queryKey: ["institute"] }); toast.success(RELEASE_CANDIDATE_TOAST); },
@@ -1760,6 +1777,10 @@ export function InstituteStudentsPage() {
                       const canRelease = a.status === "active" || a.status === "invited"
                         || a.status === "pending_candidate_acceptance" || a.status === "suspended";
                       const canPush = track === "training" && (a.status === "active" || a.status === "suspended");
+                      const canCollectBalance = track === "placement"
+                        && Boolean(a.placement_advance_paid)
+                        && !a.placement_fee_complete
+                        && (a.status === "active" || a.status === "suspended");
                       return (
                         <tr key={a.id} className={cx("align-top hover:bg-slate-50/80", isSelected && "bg-brand-50/40")}>
                           <td className="px-4 py-3">
@@ -1835,6 +1856,23 @@ export function InstituteStudentsPage() {
                                   <Briefcase className="h-3.5 w-3.5" aria-hidden />
                                   Push to placement
                                 </Button>
+                              ) : null}
+                              {canCollectBalance ? (
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  title="Collect final placement payment"
+                                  disabled={busy || collectBalance.isPending}
+                                  loading={collectBalance.isPending && collectBalance.variables === a.id}
+                                  onClick={() => collectBalance.mutate(a.id)}
+                                >
+                                  Collect final
+                                  {a.balance_due_cents
+                                    ? ` · ${formatMoney(a.balance_due_cents, "INR")}`
+                                    : ""}
+                                </Button>
+                              ) : track === "placement" && a.placement_fee_complete ? (
+                                <span className="px-1 text-xs text-emerald-600">Fee complete</span>
                               ) : track === "placement" ? (
                                 <span className="px-1 text-xs text-slate-400">On placement</span>
                               ) : null}

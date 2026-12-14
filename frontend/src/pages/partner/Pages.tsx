@@ -42,7 +42,7 @@ export function PartnerDashboardPage() {
   const link = referralUrl(data.referral_path);
   return (
     <>
-      <PageHeader title={data.partner.organization} description="Refer institutes and earn on verified campus payments." />
+      <PageHeader title={data.partner.organization} description="Refer institutes to ApplyXAI. Earn when they complete placement fees (not training, not advance)." />
       {user?.partner_status === "pending" && <div className="mb-6"><Pending /></div>}
       <div className="grid gap-4 sm:grid-cols-3">
         <Card><p className="text-sm text-slate-500">Institutes</p><p className="mt-1 text-2xl font-semibold">{data.institutes}</p></Card>

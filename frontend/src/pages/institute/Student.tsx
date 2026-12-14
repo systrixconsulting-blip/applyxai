@@ -188,6 +188,7 @@ export function InstituteStudentPage() {
   const [pushOpen, setPushOpen] = useState(false);
   const [pushFeeCategory, setPushFeeCategory] = useState("");
   const [pushPending, setPushPending] = useState(false);
+  const [balancePending, setBalancePending] = useState(false);
   const { data, isLoading, error } = useQuery({
     queryKey: ["institute", "student", id],
     queryFn: () => institute.student(id),
@@ -241,6 +242,33 @@ export function InstituteStudentPage() {
       toast.error(errorMessage(e));
     },
   });
+  const collectBalance = useMutation({
+    mutationFn: async () => {
+      const started = await institute.balanceCheckout(id);
+      if (started.already_paid || started.order.status === "paid") return started.order;
+      if (started.payment_url) window.open(started.payment_url, "_blank", "noopener,noreferrer");
+      setBalancePending(true);
+      const deadline = Date.now() + 5 * 60_000;
+      while (Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        const order = await institute.studentOrder(started.order.id);
+        if (order.status === "paid") return order;
+        if (order.status === "cancelled" || order.status === "expired") {
+          throw new Error("Payment was cancelled. Try again.");
+        }
+      }
+      throw new Error("Payment is still pending. Finish checkout, then refresh.");
+    },
+    onSuccess: () => {
+      setBalancePending(false);
+      void client.invalidateQueries({ queryKey: ["institute"] });
+      toast.success("Final placement payment recorded.");
+    },
+    onError: (e) => {
+      setBalancePending(false);
+      toast.error(errorMessage(e));
+    },
+  });
 
   const query = params.toString();
   useEffect(() => {
@@ -272,8 +300,12 @@ export function InstituteStudentPage() {
   const canSuspend = assignment.status === "active";
   const canRelease = ["active", "invited", "pending_candidate_acceptance", "suspended"].includes(assignment.status);
   const canPush = track === "training" && (assignment.status === "active" || assignment.status === "suspended");
+  const canCollectBalance = track === "placement"
+    && Boolean(assignment.placement_advance_paid)
+    && !assignment.placement_fee_complete
+    && (assignment.status === "active" || assignment.status === "suspended");
   const pushFee = studentFeeQuote(pushFeeCategory);
-  const busy = release.isPending || suspend.isPending;
+  const busy = release.isPending || suspend.isPending || collectBalance.isPending || balancePending;
   const daily = data.applications_daily ?? [];
   const hasDaily = daily.some((d) => d.applied || d.failed);
   const statusBadges = APPLICATION_STATUSES.filter((s) => (data.applications_by_status[s] ?? 0) > 0);
@@ -303,6 +335,22 @@ export function InstituteStudentPage() {
                 <Briefcase className="h-3.5 w-3.5" aria-hidden /> Push to placement
               </Button>
             )}
+            {canCollectBalance && (
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={collectBalance.isPending || balancePending}
+                onClick={() => collectBalance.mutate()}
+              >
+                Collect final payment
+                {assignment.balance_due_cents
+                  ? ` (${formatMoney(assignment.balance_due_cents, "INR")})`
+                  : ""}
+              </Button>
+            )}
+            {track === "placement" && assignment.placement_fee_complete ? (
+              <Badge tone="green">Fee complete</Badge>
+            ) : null}
             {canSuspend && (
               <Button size="sm" variant="ghost" onClick={() => setConfirm({
                 title: "Suspend this student?", confirm: "Suspend", danger: true,

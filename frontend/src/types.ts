@@ -2250,6 +2250,12 @@ export interface InstituteAssignment {
   note: string;
   enrollment_track?: "training" | "placement" | string;
   placement_pushed_at?: string | null;
+  /** Placement advance paid (seat unlocked). */
+  placement_advance_paid?: boolean;
+  /** Final/balance placement fee paid (partner commission may accrue). */
+  placement_fee_complete?: boolean;
+  /** Remaining balance in paise when advance paid and fee incomplete. */
+  balance_due_cents?: number;
   accepted_at: string | null;
   released_at: string | null;
   created_at: string;

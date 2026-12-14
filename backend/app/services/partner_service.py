@@ -590,42 +590,11 @@ def _commission_snapshot(partner: Partner) -> tuple[PartnerCommissionMode, int, 
 
 
 def maybe_accrue_commission(db: Session, payment: Payment, sub: Subscription | None) -> PartnerCommission | None:
-    if sub is None or sub.institute_id is None or payment is None:
-        return None
-    if (sub.provider or "") == "admin":
-        return None
-    if not payment.amount_cents or (payment.status or "").lower() not in ("paid", "captured", "authorized", "success"):
-        return None
-    if db.scalar(select(PartnerCommission.id).where(PartnerCommission.payment_id == payment.id)):
-        return None
-    institute = db.get(Institute, sub.institute_id)
-    if institute is None or institute.partner_id is None:
-        return None
-    partner = db.get(Partner, institute.partner_id)
-    if partner is None or not commercial_ready(partner):
-        return None
-    computed = _payment_commission(db, partner, payment, sub, institute)
-    if computed is None:
-        return None
-    amount, note = computed
-    mode, rate_bps, rate_flat = _commission_snapshot(partner)
-    row = PartnerCommission(
-        partner_id=partner.id,
-        institute_id=institute.id,
-        subscription_id=sub.id,
-        payment_id=payment.id,
-        amount_cents=amount,
-        currency=payment.currency or "INR",
-        commission_mode=mode,
-        rate_bps=rate_bps,
-        rate_flat_cents=rate_flat,
-        status=CommissionStatus.ACCRUED,
-        note=note,
-    )
-    db.add(row)
-    db.flush()
-    _notify_commission(db, partner, row)
-    return row
+    """Legacy SaaS subscription accrual — disabled.
+
+    Partners earn only on completed placement fees (see maybe_accrue_placement_commission).
+    """
+    return None
 
 
 def _notify_commission(db: Session, partner: Partner, row: PartnerCommission) -> None:
@@ -649,29 +618,60 @@ def _notify_commission(db: Session, partner: Partner, row: PartnerCommission) ->
 
 
 def maybe_accrue_candidate_commission(db: Session, assignment: InstituteAssignment) -> PartnerCommission | None:
-    if assignment.status != AssignmentStatus.ACTIVE:
+    """Legacy seat-activation accrual — disabled (too early; training/placement advance)."""
+    return None
+
+
+def maybe_accrue_placement_commission(
+    db: Session,
+    assignment: InstituteAssignment,
+    payment: Payment | None = None,
+) -> PartnerCommission | None:
+    """Accrue % of placement fee (ex-GST) after final/balance payment completes."""
+    details = dict(assignment.details or {})
+    if str(details.get("enrollment_track") or "").strip().lower() != "placement":
+        return None
+    if not details.get("placement_fee_complete"):
         return None
     if db.scalar(select(PartnerCommission.id).where(PartnerCommission.assignment_id == assignment.id)):
         return None
+    if payment is not None and db.scalar(select(PartnerCommission.id).where(PartnerCommission.payment_id == payment.id)):
+        return None
+
     institute = db.get(Institute, assignment.institute_id)
     if institute is None or institute.partner_id is None:
         return None
     partner = db.get(Partner, institute.partner_id)
     if partner is None or not commercial_ready(partner):
         return None
-    if partner.commission_mode != PartnerCommissionMode.FLAT_CANDIDATE:
+
+    try:
+        fee_rupees = int(details.get("fee_rupees") or 0)
+    except (TypeError, ValueError):
+        fee_rupees = 0
+    if fee_rupees <= 0:
         return None
-    amount = max(0, int(partner.commission_flat_cents))
+
+    # Admin % of placement fee excluding GST (fee_rupees → cents × bps).
+    amount = max(0, int(fee_rupees * 100 * partner.commission_bps // 10_000))
     if amount <= 0:
         return None
+
     mode, rate_bps, rate_flat = _commission_snapshot(partner)
-    note = f"{institute.name} candidate {assignment.candidate_email} (active seat)"
+    # Placement partners use percent_of_fee semantics regardless of legacy mode enum.
+    if mode != PartnerCommissionMode.PERCENT_PAYMENT:
+        mode = PartnerCommissionMode.PERCENT_PAYMENT
+    note = (
+        f"{institute.name} placement · {assignment.candidate_email} "
+        f"({rate_bps / 100:g}% of ₹{fee_rupees:,} fee ex-GST)"
+    )
     row = PartnerCommission(
         partner_id=partner.id,
         institute_id=institute.id,
         assignment_id=assignment.id,
+        payment_id=payment.id if payment is not None else None,
         amount_cents=amount,
-        currency="INR",
+        currency=(payment.currency if payment is not None else None) or "INR",
         commission_mode=mode,
         rate_bps=rate_bps,
         rate_flat_cents=rate_flat,
@@ -680,6 +680,7 @@ def maybe_accrue_candidate_commission(db: Session, assignment: InstituteAssignme
     )
     db.add(row)
     db.flush()
+    _notify_commission(db, partner, row)
     return row
 
 
@@ -815,12 +816,12 @@ def marketing(partner: Partner) -> dict:
     return {
         "referral_path": f"/r/{partner.referral_code}",
         "assets": [
-            {"title": "Institute signup", "text": "Share your referral link with training institutes."},
+            {"title": "Institute signup", "text": "Share your referral link so campuses join ApplyXAI."},
             {
-                "title": "Per-student campus billing",
+                "title": "Placement fee share",
                 "text": (
-                    "Refer institutes and earn commission on verified per-student campus payments "
-                    "(not seat packs)."
+                    "Earn when a referred institute completes a placement student's final fee "
+                    "(not training students, not the advance)."
                 ),
             },
         ],
