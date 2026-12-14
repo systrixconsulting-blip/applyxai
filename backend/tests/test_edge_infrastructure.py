@@ -306,7 +306,24 @@ def test_edge_config_rejects_wildcard_install_and_preserves_apex_controls():
     assert "ssl_reject_handshake on" in enabled
     assert "includeSubDomains" in enabled
     assert "return 404" in enabled
+    assert "$applyxai_reserved_host = 1" in enabled
+    assert "map $host $applyxai_reserved_host" in enabled
+    assert "applyxai-host-allowlist.conf" not in enabled
+    assert "$applyxai_tenant_host" not in enabled
     assert "return 444" not in enabled.split("server_name *.applyxai.com")[1].split("location /api/")[0]
+    from pathlib import Path
+    from backend.app.services.domain_names import RESERVED_LABELS
+    edge = Path(__file__).resolve().parents[2] / "scripts" / "nginx" / "applyxai-edge.conf"
+    live = edge.read_text(encoding="utf-8")
+    assert "map $host $applyxai_reserved_host" in live
+    assert "$applyxai_reserved_host = 1" in live
+    assert "if ($applyxai_reserved_host = 1)" in live
+    assert "$applyxai_tenant_host = 0" not in live
+    assert "applyxai-host-allowlist.conf" not in live
+    assert "proxy_pass http://127.0.0.1:8000" in live
+    for label in RESERVED_LABELS:
+        assert label in enabled.split("map $host $applyxai_reserved_host", 1)[1].split("}", 1)[0]
+        assert label in live.split("map $host $applyxai_reserved_host", 1)[1].split("}", 1)[0]
     names = allowlist(["abc.applyxai.com", "college.edu.in", "careers.college.edu.in"])
     assert names == "abc.applyxai.com 1;\ncollege.edu.in 1;\ncareers.college.edu.in 1;\n"
     with pytest.raises(AppError):

@@ -1,6 +1,7 @@
 """Prepared edge configuration. Nothing in this module reloads a live proxy.
 
-``scripts/update_server.sh`` installs ``scripts/nginx/applyxai.conf`` only.
+``scripts/update_server.sh`` installs ``scripts/nginx/applyxai.conf``, and copies
+``scripts/nginx/applyxai-edge.conf`` when that edge site is already enabled.
 The wildcard server is rendered here and is installable only after a wildcard
 certificate has been observed. HSTS is not changed.
 """
@@ -36,9 +37,9 @@ server {
     ssl_certificate_key /etc/letsencrypt/live/applyxai.com-wildcard/privkey.pem;
     include /etc/letsencrypt/options-ssl-nginx.conf;
 
-    # The registry allowlist is exact hostnames. The wildcard certificate is not a tenant.
+    # Reserved labels are not campus tenants. Unknown campus hosts reach the app.
     # Prefer 404 over 444 — 444 becomes ERR_HTTP2_PROTOCOL_ERROR in browsers.
-    if ($applyxai_tenant_host = 0) {
+    if ($applyxai_reserved_host = 1) {
         return 404;
     }
 
@@ -59,11 +60,11 @@ server {
 """
     return f"""# Prepared ApplyXAI edge. Do not install this over scripts/nginx/applyxai.conf
 # until a wildcard certificate for *.applyxai.com is issued, installed, and renewable.
-# update_server.sh does not copy this file. HSTS includeSubDomains stays in the apex snippet.
+# HSTS includeSubDomains stays in the apex snippet.
 
-map $host $applyxai_tenant_host {{
+map $host $applyxai_reserved_host {{
     default 0;
-    include /etc/nginx/snippets/applyxai-host-allowlist.conf;
+    ~^(api|admin|app|www|mail|smtp|ns|status|static|assets|cdn|auth|login|support|billing|partner|partners|internal|agent|wildcard|localhost)\\.applyxai\\.com$ 1;
 }}
 
 server {{

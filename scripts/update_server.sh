@@ -30,11 +30,15 @@ fi
 
 NGINX_SNIPPET="$APP_DIR/scripts/nginx/applyxai-security-headers.conf"
 NGINX_SITE="$APP_DIR/scripts/nginx/applyxai.conf"
+NGINX_EDGE="$APP_DIR/scripts/nginx/applyxai-edge.conf"
 if [[ -f "$NGINX_SITE" && -f "$NGINX_SNIPPET" ]]; then
   sudo mkdir -p /etc/nginx/snippets
   sudo cp "$NGINX_SNIPPET" /etc/nginx/snippets/applyxai-security-headers.conf
   sudo cp "$NGINX_SITE" /etc/nginx/sites-available/applyxai
   sudo ln -sf /etc/nginx/sites-available/applyxai /etc/nginx/sites-enabled/applyxai
+  if [[ -f "$NGINX_EDGE" && -e /etc/nginx/sites-enabled/applyxai-edge ]]; then
+    sudo cp "$NGINX_EDGE" /etc/nginx/sites-available/applyxai-edge
+  fi
   sudo nginx -t
   sudo systemctl reload nginx
 fi
