@@ -2282,6 +2282,9 @@ def _plan_admin_out(db: Session, plan: Plan, now: datetime) -> dict:
 
 def list_plans(db: Session) -> list[dict]:
     billing_service.seed_plans(db)
+    # Seed may touch ORM rows in this session (legacy catalogue sync). Expire so the
+    # response always reflects committed DB values — admin price edits must not look reverted.
+    db.expire_all()
     now = _now()
     return [_plan_admin_out(db, p, now) for p in db.scalars(select(Plan).order_by(Plan.sort_order, Plan.price_cents))]
 
@@ -2390,6 +2393,7 @@ def update_plan(db: Session, admin: User, provider: PaymentProvider, code: str, 
                 social_accounts_max: int | None = None, ai_gens_per_month_max: int | None = None,
                 storage_mb_max: int | None = None) -> dict:
     billing_service.seed_plans(db)
+    db.expire_all()
     plan = db.scalar(select(Plan).where(Plan.code == code))
     if plan is None:
         raise AppError("PLAN_NOT_FOUND", "That plan doesn't exist.", 404)
