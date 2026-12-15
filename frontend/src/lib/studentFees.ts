@@ -29,18 +29,44 @@ export type StudentFeeQuote = {
   balanceCents: number;
 };
 
-export function studentFeeQuote(id: string | undefined): StudentFeeQuote | null {
+/** Live campus_* plan prices from `/institute/plans` (code → rupees). */
+export type StudentFeePriceMap = Partial<Record<StudentFeeId, number>>;
+
+export function studentPackagesToPriceMap(
+  packages: Array<{ code: string; name?: string; price_cents: number }> | undefined,
+): StudentFeePriceMap {
+  const out: StudentFeePriceMap = {};
+  for (const pack of packages || []) {
+    const id = pack.code.replace(/^campus_/, "") as StudentFeeId;
+    if (!STUDENT_FEES.some((row) => row.id === id)) continue;
+    out[id] = Math.max(0, Math.round(Number(pack.price_cents || 0) / 100));
+  }
+  return out;
+}
+
+export function studentFeeRows(prices?: StudentFeePriceMap) {
+  return STUDENT_FEES.map((row) => ({
+    ...row,
+    rupees: prices?.[row.id] ?? row.rupees,
+  }));
+}
+
+export function studentFeeQuote(
+  id: string | undefined,
+  prices?: StudentFeePriceMap,
+): StudentFeeQuote | null {
   const resolved = (id && FEE_ALIASES[id]) || id;
   const row = STUDENT_FEES.find((fee) => fee.id === resolved);
   if (!row) return null;
-  const feeCents = row.rupees * 100;
+  const rupees = prices?.[row.id] ?? row.rupees;
+  const feeCents = rupees * 100;
   const gstCents = Math.round(feeCents * STUDENT_GST_RATE);
   const totalCents = feeCents + gstCents;
   const advanceCents = Math.round(totalCents * STUDENT_ADVANCE_RATE);
   return {
     id: row.id,
     label: row.label,
-    rupees: row.rupees,
+    rupees,
     feeCents,
     gstCents,
     totalCents,

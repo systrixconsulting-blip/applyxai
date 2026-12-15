@@ -11,12 +11,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.School
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -35,7 +40,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-
 import com.applyxai.careerconnect.CareerConnectApp
 import com.applyxai.careerconnect.data.SessionRepository
 import com.applyxai.careerconnect.data.api.ApiFactory
@@ -56,6 +60,7 @@ import com.applyxai.careerconnect.ui.theme.Canvas
 import com.applyxai.careerconnect.ui.theme.Indigo
 import com.applyxai.careerconnect.ui.theme.Ink
 import com.applyxai.careerconnect.ui.theme.SoftInk
+import com.applyxai.careerconnect.ui.theme.SplashBrush
 import kotlinx.coroutines.launch
 
 @Composable
@@ -89,8 +94,23 @@ fun SplashScreen(
             }
         }
     }
-    Box(Modifier.fillMaxSize().background(Indigo), contentAlignment = Alignment.Center) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(SplashBrush),
+        contentAlignment = Alignment.Center,
+    ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                Modifier
+                    .size(96.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Outlined.School, contentDescription = null, tint = Color.White, modifier = Modifier.size(48.dp))
+            }
+            Spacer(Modifier.height(20.dp))
             BrandMark(large = true, onDark = true)
             Spacer(Modifier.height(28.dp))
             CircularProgressIndicator(color = Color.White)
@@ -141,7 +161,7 @@ fun LoginScreen(onLoggedIn: (UserDto) -> Unit, onForgot: () -> Unit) {
                         color = SoftInk,
                     )
                     Spacer(Modifier.height(18.dp))
-                    PrettyField(email, { email = it }, "Email", leadingIcon = EmailIcon)
+                    PrettyField(email, { email = it }, "Email / Student ID", leadingIcon = EmailIcon)
                     Spacer(Modifier.height(12.dp))
                     PrettyField(
                         password, { password = it }, "Password",
@@ -173,7 +193,7 @@ fun LoginScreen(onLoggedIn: (UserDto) -> Unit, onForgot: () -> Unit) {
                     }
                     Spacer(Modifier.height(4.dp))
                     PrimaryButton(
-                        text = "Sign In",
+                        text = "Login",
                         enabled = email.isNotBlank() && password.isNotBlank(),
                         loading = loading,
                         onClick = {
@@ -214,7 +234,7 @@ fun ForgotPasswordScreen(onBack: () -> Unit) {
         GradientHeader { BrandMark(onDark = true) }
         ScreenCanvas {
             SoftCard {
-                Text("Reset password", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text("Reset password", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Ink)
                 Text(
                     "We'll email a secure link to set a new password.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -256,7 +276,7 @@ fun ResetPasswordScreen(token: String, onDone: () -> Unit) {
     ScreenCanvas {
         Spacer(Modifier.height(40.dp))
         SoftCard {
-            Text("Choose a new password", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text("Choose a new password", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Ink)
             Spacer(Modifier.height(12.dp))
             PrettyField(
                 password, { password = it }, "New password",

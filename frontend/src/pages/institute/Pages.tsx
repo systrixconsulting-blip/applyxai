@@ -127,7 +127,7 @@ import {
 } from "../../components/ui";
 import { Pagination } from "../../components/Pagination";
 import { formatDate, formatMoney } from "../../lib/format";
-import { STUDENT_FEES, studentFeeQuote } from "../../lib/studentFees";
+import { studentFeeQuote, studentFeeRows, studentPackagesToPriceMap } from "../../lib/studentFees";
 import { errorMessage } from "../../services/api";
 import { auth, institute, site } from "../../services/endpoints";
 import type {
@@ -1457,6 +1457,11 @@ export function InstituteStudentsPage() {
     queryFn: () => institute.students(listQuery),
     placeholderData: keepPreviousData,
   });
+  const plansQ = useQuery({
+    queryKey: ["institute", "plans"],
+    queryFn: () => institute.plans(),
+  });
+  const feePrices = studentPackagesToPriceMap(plansQ.data?.student_packages);
 
   async function pollStudentOrder(orderId: string) {
     const deadline = Date.now() + 5 * 60_000;
@@ -1588,13 +1593,14 @@ export function InstituteStudentsPage() {
   });
   const busy = release.isPending || suspend.isPending || bulkSuspend.isPending || bulkRelease.isPending;
   const passwordShort = student.password !== "" && student.password.length < 10;
-  const fee = studentFeeQuote(student.fee_category);
+  const fee = studentFeeQuote(student.fee_category, feePrices);
   const isPlacementAdd = student.enrollment_track === "placement";
   const isTrainingAdd = student.enrollment_track === "training";
   const canInvite = student.name.trim().length > 0 && student.phone.trim().length >= 5
     && student.email.includes("@") && !passwordShort
     && (isTrainingAdd || (isPlacementAdd && fee !== null));
-  const pushFee = studentFeeQuote(pushFeeCategory);
+  const pushFee = studentFeeQuote(pushFeeCategory, feePrices);
+  const feeOptions = studentFeeRows(feePrices);
   const items = list.data?.items ?? [];
   const total = Number(list.data?.total ?? 0);
   const idsOnPage = items.map((a) => a.id);
@@ -2063,7 +2069,7 @@ export function InstituteStudentsPage() {
                 required
                 options={[
                   { value: "", label: "Choose a type" },
-                  ...STUDENT_FEES.map((row) => ({ value: row.id, label: `${row.label} · ${formatMoney(row.rupees * 100, "INR")}` })),
+                  ...feeOptions.map((row) => ({ value: row.id, label: `${row.label} · ${formatMoney(row.rupees * 100, "INR")}` })),
                 ]}
               />
               {fee && (
@@ -2185,7 +2191,7 @@ export function InstituteStudentsPage() {
               required
               options={[
                 { value: "", label: "Choose a type" },
-                ...STUDENT_FEES.map((row) => ({ value: row.id, label: `${row.label} · ${formatMoney(row.rupees * 100, "INR")}` })),
+                ...feeOptions.map((row) => ({ value: row.id, label: `${row.label} · ${formatMoney(row.rupees * 100, "INR")}` })),
               ]}
             />
             {pushFee ? (

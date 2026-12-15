@@ -45,7 +45,11 @@ def _iso(dt: datetime | None) -> str | None:
 
 # ----------------------------------------------------------------------------- plans
 def seed_plans(db: Session) -> int:
-    """Upsert the default catalogue into `plans`. Returns rows added or updated. The caller commits."""
+    """Upsert the default catalogue into `plans`. Returns rows added or updated. The caller commits.
+
+    Existing rows keep admin edits (price, name, sort_order, is_active, and limit overrides).
+    Seed only creates missing plans, repairs kind/interval, and fills missing limit keys.
+    """
     from backend.app.models.enums import PlanKind
 
     changed = 0
@@ -65,14 +69,9 @@ def seed_plans(db: Session) -> int:
             changed += 1
             continue
         dirty = False
-        if row.name != plan["name"]:
-            row.name = plan["name"]
-            dirty = True
+        # Preserve admin name / price / sort_order / is_active — list+update both call seed.
         if row.kind != kind:
             row.kind = kind
-            dirty = True
-        if int(row.price_cents or 0) != int(plan["price_cents"]):
-            row.price_cents = int(plan["price_cents"])
             dirty = True
         if (row.interval or "month") != interval:
             row.interval = interval
@@ -80,13 +79,20 @@ def seed_plans(db: Session) -> int:
             if row.provider_plan_id:
                 row.provider_plan_id = ""
             dirty = True
-        if dict(row.limits or {}) != limits:
-            row.limits = limits
+        current_limits = dict(row.limits or {})
+        missing = {k: v for k, v in limits.items() if k not in current_limits}
+        # Keep Campus OS structural markers aligned with the catalogue when absent.
+        if plan.get("campus_saas"):
+            if not current_limits.get("campus_saas"):
+                missing["campus_saas"] = True
+            if not current_limits.get("campus_tier") and plan.get("campus_tier"):
+                missing["campus_tier"] = plan["campus_tier"]
+            if not current_limits.get("modules") and plan.get("modules"):
+                missing["modules"] = list(plan["modules"])
+        if missing:
+            current_limits.update(missing)
+            row.limits = current_limits
             dirty = True
-        if int(row.sort_order or 0) != order:
-            row.sort_order = order
-            dirty = True
-        # Do not force is_active=True on existing rows — admin may have hidden a package.
         if dirty:
             changed += 1
     for code in OBSOLETE_PLAN_CODES:

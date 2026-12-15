@@ -2,9 +2,12 @@ package com.applyxai.careerconnect.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -16,15 +19,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MailOutline
+import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -41,12 +47,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.applyxai.careerconnect.ui.theme.Canvas
 import com.applyxai.careerconnect.ui.theme.CardWhite
 import com.applyxai.careerconnect.ui.theme.Danger
@@ -63,10 +75,11 @@ import com.applyxai.careerconnect.ui.theme.MutedInk
 import com.applyxai.careerconnect.ui.theme.SoftInk
 import com.applyxai.careerconnect.ui.theme.Violet
 
-private val CardShape = RoundedCornerShape(18.dp)
-private val FieldShape = RoundedCornerShape(14.dp)
-private val ButtonShape = RoundedCornerShape(14.dp)
-private val IconBoxShape = RoundedCornerShape(12.dp)
+val CardShape = RoundedCornerShape(20.dp)
+val FieldShape = RoundedCornerShape(16.dp)
+val ButtonShape = RoundedCornerShape(999.dp)
+val ChipShape = RoundedCornerShape(999.dp)
+private val IconBoxShape = RoundedCornerShape(14.dp)
 
 @Composable
 fun ScreenCanvas(
@@ -96,10 +109,10 @@ fun BrandMark(large: Boolean = false, onDark: Boolean = false) {
     ) {
         Box(
             Modifier
-                .size(if (large) 60.dp else 48.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color.White.copy(alpha = 0.16f))
-                .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(16.dp)),
+                .size(if (large) 72.dp else 52.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color.White.copy(alpha = 0.18f))
+                .border(1.dp, Color.White.copy(alpha = 0.30f), RoundedCornerShape(20.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -109,7 +122,7 @@ fun BrandMark(large: Boolean = false, onDark: Boolean = false) {
                 fontWeight = FontWeight.Bold,
             )
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(14.dp))
         Text(
             "Career Connect",
             style = if (large) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineMedium,
@@ -117,7 +130,7 @@ fun BrandMark(large: Boolean = false, onDark: Boolean = false) {
             fontWeight = FontWeight.Bold,
         )
         Text(
-            "powered by ApplyXAI",
+            "AI Powered Career Companion",
             style = MaterialTheme.typography.bodyMedium,
             color = subtitle,
             fontWeight = FontWeight.Medium,
@@ -131,17 +144,31 @@ fun SoftCard(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .border(1.dp, Line.copy(alpha = 0.85f), CardShape),
-        shape = CardShape,
-        color = CardWhite,
-        shadowElevation = 1.dp,
-        tonalElevation = 0.dp,
-    ) {
+    val body: @Composable () -> Unit = {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 15.dp), content = content)
+    }
+    val cardModifier = modifier
+        .fillMaxWidth()
+        .border(1.dp, Line.copy(alpha = 0.9f), CardShape)
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            modifier = cardModifier,
+            shape = CardShape,
+            color = CardWhite,
+            shadowElevation = 2.dp,
+            tonalElevation = 0.dp,
+            content = body,
+        )
+    } else {
+        Surface(
+            modifier = cardModifier,
+            shape = CardShape,
+            color = CardWhite,
+            shadowElevation = 2.dp,
+            tonalElevation = 0.dp,
+            content = body,
+        )
     }
 }
 
@@ -173,6 +200,25 @@ fun PrimaryButton(
             fontWeight = FontWeight.SemiBold,
             color = if (active) Color.White else DisabledText,
         )
+    }
+}
+
+@Composable
+fun SecondaryButton(
+    text: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.fillMaxWidth().height(52.dp),
+        shape = ButtonShape,
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = Indigo),
+        border = androidx.compose.foundation.BorderStroke(1.5.dp, Indigo),
+    ) {
+        Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = Indigo)
     }
 }
 
@@ -258,6 +304,98 @@ fun SectionLabel(text: String) {
 }
 
 @Composable
+fun PillTabs(
+    tabs: List<String>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .clip(ChipShape)
+            .background(Color(0xFFEEF2FF))
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        tabs.forEachIndexed { index, label ->
+            val active = selected == index
+            Box(
+                Modifier
+                    .clip(ChipShape)
+                    .background(if (active) Indigo else Color.Transparent)
+                    .clickable { onSelect(index) }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (active) Color.White else SoftInk,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun HeroPartnerCard(
+    title: String = "Your Career Partner",
+    subtitle: String = "Ask me anything about jobs, interviews & career growth",
+    cta: String = "Chat now",
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = Color.Transparent,
+        shadowElevation = 0.dp,
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(HeroBrush)
+                .padding(horizontal = 18.dp, vertical = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                Text(subtitle, color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(12.dp))
+                Box(
+                    Modifier
+                        .clip(ChipShape)
+                        .background(Color.White)
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                ) {
+                    Text(cta, color = Indigo, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Box(
+                Modifier
+                    .size(72.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Color.White.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Outlined.SmartToy,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(36.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun NavTile(
     title: String,
     subtitle: String,
@@ -269,9 +407,9 @@ fun NavTile(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
-                    .size(46.dp)
+                    .size(48.dp)
                     .clip(IconBoxShape)
-                    .background(accent.copy(alpha = 0.10f)),
+                    .background(accent.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center,
             ) {
                 if (icon != null) {
@@ -296,27 +434,47 @@ fun StatCard(
     label: String,
     accent: Color,
     modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    onClick: (() -> Unit)? = null,
 ) {
-    Surface(
-        modifier = modifier.border(1.dp, Line.copy(alpha = 0.85f), CardShape),
-        shape = CardShape,
-        color = CardWhite,
-        shadowElevation = 1.dp,
-    ) {
+    val body: @Composable () -> Unit = {
         Column(Modifier.padding(14.dp)) {
             Box(
                 Modifier
-                    .size(30.dp)
-                    .clip(RoundedCornerShape(9.dp))
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(11.dp))
                     .background(accent.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Box(Modifier.size(8.dp).clip(CircleShape).background(accent))
+                if (icon != null) {
+                    Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+                } else {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(accent))
+                }
             }
             Spacer(Modifier.height(10.dp))
             Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Ink)
             Text(label, style = MaterialTheme.typography.bodySmall, color = SoftInk)
         }
+    }
+    val cardModifier = modifier.border(1.dp, Line.copy(alpha = 0.9f), CardShape)
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            modifier = cardModifier,
+            shape = CardShape,
+            color = CardWhite,
+            shadowElevation = 1.dp,
+            content = body,
+        )
+    } else {
+        Surface(
+            modifier = cardModifier,
+            shape = CardShape,
+            color = CardWhite,
+            shadowElevation = 1.dp,
+            content = body,
+        )
     }
 }
 
@@ -324,7 +482,7 @@ fun StatCard(
 fun StatusBadge(text: String, color: Color) {
     Box(
         Modifier
-            .clip(RoundedCornerShape(999.dp))
+            .clip(ChipShape)
             .background(color.copy(alpha = 0.12f))
             .padding(horizontal = 10.dp, vertical = 4.dp),
     ) {
@@ -336,6 +494,24 @@ fun StatusBadge(text: String, color: Color) {
 fun MatchBadge(score: Int?) {
     val label = if (score != null) "$score% Match" else "Match"
     StatusBadge(label, MatchGreen)
+}
+
+@Composable
+fun SkillChip(text: String, onRemove: (() -> Unit)? = null) {
+    Box(
+        Modifier
+            .clip(ChipShape)
+            .background(Indigo.copy(alpha = 0.10f))
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(text, color = Indigo, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+            if (onRemove != null) {
+                Spacer(Modifier.width(6.dp))
+                Text("×", color = Indigo, modifier = Modifier.clickable(onClick = onRemove))
+            }
+        }
+    }
 }
 
 @Composable
@@ -358,12 +534,55 @@ fun AvatarCircle(name: String, size: Int = 48) {
 }
 
 @Composable
+fun ProgressRing(
+    percent: Int,
+    modifier: Modifier = Modifier,
+    size: Dp = 72.dp,
+    stroke: Dp = 7.dp,
+) {
+    val progress = (percent.coerceIn(0, 100) / 100f)
+    Box(modifier.size(size), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val strokePx = stroke.toPx()
+            val diameter = this.size.minDimension - strokePx
+            val topLeft = Offset(strokePx / 2f, strokePx / 2f)
+            val arcSize = Size(diameter, diameter)
+            drawArc(
+                color = Color(0xFFE5E7EB),
+                startAngle = -90f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = strokePx, cap = StrokeCap.Round),
+            )
+            drawArc(
+                color = MatchGreen,
+                startAngle = -90f,
+                sweepAngle = 360f * progress,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = strokePx, cap = StrokeCap.Round),
+            )
+        }
+        Text(
+            "$percent%",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = Ink,
+            fontSize = 13.sp,
+        )
+    }
+}
+
+@Composable
 fun GradientHeader(content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
             .background(LoginHeaderBrush)
-            .padding(horizontal = 24.dp, vertical = 34.dp),
+            .padding(horizontal = 24.dp, vertical = 36.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         content = content,
     )
@@ -373,11 +592,25 @@ fun GradientHeader(content: @Composable ColumnScope.() -> Unit) {
 fun SettingsRow(
     title: String,
     subtitle: String? = null,
+    icon: ImageVector? = null,
+    accent: Color = Indigo,
     onClick: (() -> Unit)? = null,
     trailing: @Composable (() -> Unit)? = null,
 ) {
     SoftCard(onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) {
+                Box(
+                    Modifier
+                        .size(42.dp)
+                        .clip(IconBoxShape)
+                        .background(accent.copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+                }
+                Spacer(Modifier.width(12.dp))
+            }
             Column(Modifier.weight(1f)) {
                 Text(title, style = MaterialTheme.typography.titleMedium, color = Ink)
                 if (!subtitle.isNullOrBlank()) {
@@ -391,13 +624,50 @@ fun SettingsRow(
 }
 
 @Composable
+fun ModuleTile(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
+    Surface(
+        modifier = modifier
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .border(1.dp, Line.copy(alpha = 0.9f), CardShape),
+        shape = CardShape,
+        color = CardWhite,
+        shadowElevation = 1.dp,
+    ) {
+        Column(
+            Modifier.padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(accent.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(24.dp))
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Ink)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = SoftInk)
+        }
+    }
+}
+
+@Composable
 fun CompanyLogo(name: String) {
     val letter = name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "J"
     Box(
         Modifier
-            .size(44.dp)
+            .size(48.dp)
             .clip(IconBoxShape)
-            .background(Brush.linearGradient(listOf(Indigo.copy(alpha = 0.92f), Violet.copy(alpha = 0.88f)))),
+            .background(Brush.linearGradient(listOf(Indigo.copy(alpha = 0.95f), Violet.copy(alpha = 0.88f)))),
         contentAlignment = Alignment.Center,
     ) {
         Text(letter, color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)

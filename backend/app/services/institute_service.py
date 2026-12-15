@@ -1085,8 +1085,25 @@ STUDENT_FEES = {
     "it_up_to_5": 150_000,  # legacy alias for it_below_5
     "it_above_5": 200_000,
 }
+STUDENT_FEE_ALIASES = {"it_up_to_5": "it_below_5"}
 STUDENT_GST_PERCENT = 18
 STUDENT_ADVANCE_PERCENT = 10
+
+
+def student_fee_rupees(fee_category: str, db: Session | None = None) -> int | None:
+    """Per-student package fee in rupees. Prefer the live campus_* plan price when db is given."""
+    raw = str(fee_category or "").strip()
+    if not raw:
+        return None
+    alias = STUDENT_FEE_ALIASES.get(raw, raw)
+    if db is not None:
+        from backend.app.models import Plan
+
+        code = alias if alias.startswith("campus_") else f"campus_{alias}"
+        plan = db.scalar(select(Plan).where(Plan.code == code))
+        if plan is not None:
+            return max(0, int(plan.price_cents or 0) // 100)
+    return STUDENT_FEES.get(alias)
 ENROLLMENT_TRACK_TRAINING = "training"
 ENROLLMENT_TRACK_PLACEMENT = "placement"
 ENROLLMENT_TRACKS = (ENROLLMENT_TRACK_TRAINING, ENROLLMENT_TRACK_PLACEMENT)
@@ -1109,7 +1126,7 @@ def is_placement_track(details: dict | None) -> bool:
     return enrollment_track_of(details) == ENROLLMENT_TRACK_PLACEMENT
 
 
-def candidate_details(raw: dict | None) -> dict:
+def candidate_details(raw: dict | None, db: Session | None = None) -> dict:
     """Clean what the institute typed about a candidate. Empty values are dropped."""
     from datetime import date
 
@@ -1148,13 +1165,13 @@ def candidate_details(raw: dict | None) -> dict:
         out["guardian_phone"] = guardian_phone
     fee_category = str(raw.get("fee_category") or "").strip()
     if fee_category:
-        fee = STUDENT_FEES.get(fee_category)
+        fee = student_fee_rupees(fee_category, db)
         if fee is None:
             raise AppError("INVALID_DETAILS", "Choose a student type from the list.", 422)
         gst = fee * STUDENT_GST_PERCENT // 100
         total = fee + gst
         advance = total * STUDENT_ADVANCE_PERCENT // 100
-        out["fee_category"] = fee_category
+        out["fee_category"] = STUDENT_FEE_ALIASES.get(fee_category, fee_category)
         out["fee_rupees"] = str(fee)
         out["gst_rupees"] = str(gst)
         out["total_rupees"] = str(total)
@@ -1280,7 +1297,7 @@ def invite_candidate(
     email = email.strip().lower()
     name = " ".join((name or "").split())
     phone = (phone or "").strip()
-    clean_details = candidate_details(details)
+    clean_details = candidate_details(details, db)
     if not name:
         raise AppError("INVALID_NAME", "Enter the student name.", 422)
     if len(phone) < 5 or len(phone) > 32:
@@ -1429,7 +1446,7 @@ def _validate_student_draft(
     email = email.strip().lower()
     name = " ".join((name or "").split())
     phone = (phone or "").strip()
-    clean_details = candidate_details(details)
+    clean_details = candidate_details(details, db)
     # Paying the advance always means placement; reject explicit training track.
     raw_track = str((details or {}).get("enrollment_track") or "").strip().lower()
     if raw_track == ENROLLMENT_TRACK_TRAINING:
@@ -1753,7 +1770,7 @@ def start_placement_push_checkout(
         "fee_category": fee_category,
         "enrollment_track": ENROLLMENT_TRACK_PLACEMENT,
         "push_assignment_id": str(assignment.id),
-    })
+    }, db)
     if not clean_details.get("fee_category"):
         raise AppError("INVALID_DETAILS", "Choose a student type before paying the advance.", 422)
 
@@ -1872,7 +1889,7 @@ def start_balance_checkout(
     details = candidate_details({
         **dict(assignment.details or {}),
         "enrollment_track": ENROLLMENT_TRACK_PLACEMENT,
-    })
+    }, db)
     if not details.get("fee_category") and not details.get("fee_rupees"):
         raise AppError("INVALID_DETAILS", "This student has no placement fee on file.", 422)
 

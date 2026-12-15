@@ -661,3 +661,23 @@ def test_price_change_creates_a_new_provider_plan(admin, app, db):
     assert created == [("it_fresher", 59900)] and out["provider_plan_id"] == "plan_new_1"
     db.expire_all()
     assert db.scalar(select(Plan).where(Plan.code == "it_fresher")).price_cents == 59900
+
+
+def test_admin_plan_price_survives_catalogue_seed_on_list(admin, db):
+    """Regression: seed_plans used to reset price_cents on every GET /admin/plans."""
+    data(send(admin, "PUT", "/plans/non_it_fresher", plan_body(
+        name="Non-IT Fresher",
+        price_cents=55_000_00,
+        sort_order=0,
+    )))
+    data(send(admin, "PUT", "/plans/campus_non_it_fresher", plan_body(
+        name="Non-IT Fresher",
+        price_cents=61_000_00,
+        seats=1,
+        sort_order=10,
+    )))
+    db.expire_all()
+    listed = {p["code"]: p for p in data(get(admin, "/plans"))["plans"]}
+    assert listed["non_it_fresher"]["price_cents"] == 55_000_00
+    assert listed["campus_non_it_fresher"]["price_cents"] == 61_000_00
+    assert listed["campus_non_it_fresher"]["limits"]["seats"] == 1

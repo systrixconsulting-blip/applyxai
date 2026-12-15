@@ -1,10 +1,11 @@
 package com.applyxai.careerconnect.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,22 +22,17 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.WorkOutline
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
-import androidx.compose.material3.TabRowDefaults
-import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -63,12 +59,16 @@ import com.applyxai.careerconnect.data.api.UserDto
 import com.applyxai.careerconnect.ui.components.AvatarCircle
 import com.applyxai.careerconnect.ui.components.AwayBanner
 import com.applyxai.careerconnect.ui.components.CompanyLogo
+import com.applyxai.careerconnect.ui.components.HeroPartnerCard
 import com.applyxai.careerconnect.ui.components.MatchBadge
-import com.applyxai.careerconnect.ui.components.NavTile
+import com.applyxai.careerconnect.ui.components.PillTabs
 import com.applyxai.careerconnect.ui.components.PrettyField
 import com.applyxai.careerconnect.ui.components.PrimaryButton
+import com.applyxai.careerconnect.ui.components.ProgressRing
 import com.applyxai.careerconnect.ui.components.ScreenCanvas
+import com.applyxai.careerconnect.ui.components.SecondaryButton
 import com.applyxai.careerconnect.ui.components.SettingsRow
+import com.applyxai.careerconnect.ui.components.SkillChip
 import com.applyxai.careerconnect.ui.components.SoftCard
 import com.applyxai.careerconnect.ui.components.StatCard
 import com.applyxai.careerconnect.ui.components.StatusBadge
@@ -77,10 +77,14 @@ import com.applyxai.careerconnect.ui.theme.Canvas
 import com.applyxai.careerconnect.ui.theme.CardWhite
 import com.applyxai.careerconnect.ui.theme.HeroBrush
 import com.applyxai.careerconnect.ui.theme.Indigo
+import com.applyxai.careerconnect.ui.theme.Ink
 import com.applyxai.careerconnect.ui.theme.InterviewGreen
-import com.applyxai.careerconnect.ui.theme.MatchGreen
 import com.applyxai.careerconnect.ui.theme.OfferPurple
 import com.applyxai.careerconnect.ui.theme.SoftInk
+import com.applyxai.careerconnect.ui.theme.StatApplied
+import com.applyxai.careerconnect.ui.theme.StatInterview
+import com.applyxai.careerconnect.ui.theme.StatJobs
+import com.applyxai.careerconnect.ui.theme.StatOffer
 import com.applyxai.careerconnect.ui.theme.Violet
 import kotlin.math.roundToInt
 
@@ -89,6 +93,7 @@ fun HomeScreen(
     user: UserDto?,
     onOpenChat: () -> Unit,
     onOpenDiscover: () -> Unit,
+    onOpenActivity: (tab: Int) -> Unit = {},
     onOpenMockInterviews: () -> Unit,
     onOpenLiveInterviews: () -> Unit,
     onOpenCampus: () -> Unit = {},
@@ -110,12 +115,17 @@ fun HomeScreen(
         }.getOrDefault(0)
         pipelineInterviews = runCatching { ApiFactory.api.interviews().data?.items.orEmpty().size }.getOrDefault(0)
         offers = runCatching { ApiFactory.api.offers().data?.items.orEmpty().size }.getOrDefault(0)
-        mockCount = runCatching { ApiFactory.api.mockInterviewSessions().data?.total
-            ?: ApiFactory.api.mockInterviewSessions().data?.items.orEmpty().size }.getOrDefault(0)
+        mockCount = runCatching {
+            ApiFactory.api.mockInterviewSessions().data?.total
+                ?: ApiFactory.api.mockInterviewSessions().data?.items.orEmpty().size
+        }.getOrDefault(0)
         liveCount = runCatching { ApiFactory.api.liveInterviews().data?.sessions.orEmpty().size }.getOrDefault(0)
     }
 
-    val name = listOfNotNull(user?.firstName, user?.lastName).joinToString(" ").ifBlank { "there" }
+    val first = user?.firstName?.takeIf { it.isNotBlank() }
+        ?: listOfNotNull(user?.firstName, user?.lastName).joinToString(" ").ifBlank { "there" }
+    val fullName = listOfNotNull(user?.firstName, user?.lastName).joinToString(" ").ifBlank { "there" }
+
     ScreenCanvas {
         Column(
             Modifier
@@ -125,52 +135,51 @@ fun HomeScreen(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Good to see you,", style = MaterialTheme.typography.bodyMedium, color = SoftInk)
-                    Text(name, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Hello, $first!",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Ink,
+                    )
+                    Text("Ready for your next opportunity?", style = MaterialTheme.typography.bodyMedium, color = SoftInk)
                 }
-                AvatarCircle(name)
+                AvatarCircle(fullName)
             }
 
             AwayBanner(user?.awayMode == true)
 
-            SoftCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Your AI Career Partner", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text(
-                            "Chat with your Internal agent for matches, applications, and next steps.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = SoftInk,
-                        )
-                    }
-                    Box(
-                        Modifier
-                            .size(64.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(HeroBrush),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("AI", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
+            HeroPartnerCard(onClick = onOpenChat)
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatCard("$jobsMatched", "Jobs Matched", Indigo, Modifier.weight(1f))
-                StatCard("$applied", "Applied", AppliedBlue, Modifier.weight(1f))
+                StatCard(
+                    "$jobsMatched", "Jobs Matched", StatJobs, Modifier.weight(1f),
+                    Icons.Outlined.WorkOutline, onClick = onOpenDiscover,
+                )
+                StatCard(
+                    "$applied", "Applied", StatApplied, Modifier.weight(1f),
+                    Icons.Outlined.Description, onClick = { onOpenActivity(1) },
+                )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatCard("$pipelineInterviews", "Interviews", InterviewGreen, Modifier.weight(1f))
-                StatCard("$offers", "Job Offers", OfferPurple, Modifier.weight(1f))
+                StatCard(
+                    "$pipelineInterviews", "Interviews", StatInterview, Modifier.weight(1f),
+                    Icons.Outlined.StarOutline, onClick = { onOpenActivity(2) },
+                )
+                StatCard(
+                    "$offers", "Offers", StatOffer, Modifier.weight(1f),
+                    Icons.Outlined.StarOutline, onClick = { onOpenActivity(3) },
+                )
             }
+
+            Text("Interview prep", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Ink)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SoftCard(modifier = Modifier.weight(1f), onClick = onOpenMockInterviews) {
-                    Text("$mockCount", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text("$mockCount", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Ink)
                     Text("Mock interviews", style = MaterialTheme.typography.bodySmall, color = SoftInk)
                     Text("View reports ›", style = MaterialTheme.typography.labelLarge, color = Indigo)
                 }
                 SoftCard(modifier = Modifier.weight(1f), onClick = onOpenLiveInterviews) {
-                    Text("$liveCount", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text("$liveCount", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Ink)
                     Text("Live interviews", style = MaterialTheme.typography.bodySmall, color = SoftInk)
                     Text("View reports ›", style = MaterialTheme.typography.labelLarge, color = Violet)
                 }
@@ -178,62 +187,71 @@ fun HomeScreen(
 
             if (user?.instituteManaged == true) {
                 SoftCard(onClick = onOpenCampus) {
-                    Text("Campus partner", style = MaterialTheme.typography.titleMedium)
-                    Text(user.instituteName ?: "Your training institute", style = MaterialTheme.typography.bodyMedium, color = SoftInk)
-                    val tier = user.instituteTier?.takeIf { it.isNotBlank() }
-                    if (tier != null) {
-                        Text(
-                            "Campus plan: $tier",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = SoftInk,
-                        )
-                    }
-                    val modules = user.instituteModules
-                    val extras = listOfNotNull(
-                        "courses".takeIf { modules["courses"] == true },
-                        "certificates".takeIf { modules["certificates"] == true },
-                        "fee_plans".takeIf { modules["fee_plans"] == true },
-                        "live_classes".takeIf { modules["live_classes"] == true },
-                        "assessments".takeIf { modules["assessments"] == true },
-                    )
-                    if (extras.isNotEmpty()) {
-                        Text(
-                            "Unlocked: ${extras.joinToString(", ")} · Open ›",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Violet,
-                        )
-                    } else {
-                        Text("Open campus ›", style = MaterialTheme.typography.labelLarge, color = Violet)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Violet.copy(alpha = 0.12f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Outlined.School, contentDescription = null, tint = Violet, modifier = Modifier.size(24.dp))
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Campus Hub", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Ink)
+                            Text(
+                                user.instituteName ?: "Your training institute",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = SoftInk,
+                            )
+                            val tier = user.instituteTier?.takeIf { it.isNotBlank() }
+                            if (tier != null) {
+                                Text("Campus plan: $tier", style = MaterialTheme.typography.bodySmall, color = SoftInk)
+                            }
+                        }
+                        Text("›", color = SoftInk, style = MaterialTheme.typography.headlineSmall)
                     }
                 }
             }
 
-            NavTile(
-                title = "Chat with AI",
-                subtitle = "Internal agent · Team · Institute",
-                accent = Indigo,
-                icon = Icons.Outlined.ChatBubbleOutline,
-                onClick = onOpenChat,
-            )
-            NavTile(
-                title = "Discover Jobs",
-                subtitle = "Browse matches · read-only",
-                accent = Violet,
-                icon = Icons.Outlined.WorkOutline,
-                onClick = onOpenDiscover,
-            )
-            Spacer(Modifier.height(12.dp))
+            SoftCard(onClick = onOpenDiscover) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Indigo.copy(alpha = 0.12f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Outlined.WorkOutline, contentDescription = null, tint = Indigo, modifier = Modifier.size(22.dp))
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Discover Jobs", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Ink)
+                        Text("Browse matches · ask your Internal agent to apply", style = MaterialTheme.typography.bodySmall, color = SoftInk)
+                    }
+                    Text("›", color = SoftInk, style = MaterialTheme.typography.headlineSmall)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
         }
     }
 }
 
 @Composable
-fun ActivityScreen() {
-    var tab by remember { mutableIntStateOf(0) }
+fun ActivityScreen(
+    initialTab: Int = 0,
+    onOpenJobs: () -> Unit = {},
+) {
+    var tab by remember { mutableIntStateOf(initialTab.coerceIn(0, 3)) }
     var apps by remember { mutableStateOf<List<ApplicationDto>>(emptyList()) }
     var interviews by remember { mutableStateOf<List<InterviewDto>>(emptyList()) }
     var offers by remember { mutableStateOf<List<OfferDto>>(emptyList()) }
 
+    LaunchedEffect(initialTab) {
+        tab = initialTab.coerceIn(0, 3)
+    }
     LaunchedEffect(Unit) {
         apps = runCatching { ApiFactory.api.applications().data?.items.orEmpty() }.getOrDefault(emptyList())
         interviews = runCatching { ApiFactory.api.interviews().data?.items.orEmpty() }.getOrDefault(emptyList())
@@ -248,36 +266,49 @@ fun ActivityScreen() {
     )
 
     ScreenCanvas {
-        Text("Activity", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text("Activity", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Ink)
         Text("Your pipeline · view only", style = MaterialTheme.typography.bodyMedium, color = SoftInk)
-        Spacer(Modifier.height(12.dp))
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            filters.forEachIndexed { i, label ->
-                FilterChip(
-                    selected = tab == i,
-                    onClick = { tab = i },
-                    label = { Text(label) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Indigo,
-                        selectedLabelColor = Color.White,
-                    ),
-                )
-            }
-        }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(14.dp))
+        PillTabs(tabs = filters, selected = tab, onSelect = { tab = it })
+        Spacer(Modifier.height(14.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
             when (tab) {
                 0 -> {
+                    if (apps.isEmpty() && interviews.isEmpty() && offers.isEmpty()) {
+                        item {
+                            SoftCard(onClick = onOpenJobs) {
+                                Text("No activity yet", style = MaterialTheme.typography.titleMedium, color = Ink)
+                                Text("Browse jobs to get started ›", style = MaterialTheme.typography.bodyMedium, color = Indigo)
+                            }
+                        }
+                    }
                     items(apps, key = { "a-${it.id}" }) { ActivityAppRow(it) }
                     items(interviews, key = { "i-${it.id}" }) { ActivityInterviewRow(it) }
                     items(offers, key = { "o-${it.id}" }) { ActivityOfferRow(it) }
                 }
-                1 -> items(apps, key = { it.id }) { ActivityAppRow(it) }
-                2 -> items(interviews, key = { it.id }) { ActivityInterviewRow(it) }
-                else -> items(offers, key = { it.id }) { ActivityOfferRow(it) }
+                1 -> {
+                    if (apps.isEmpty()) {
+                        item {
+                            SoftCard(onClick = onOpenJobs) {
+                                Text("No applications yet", color = SoftInk)
+                                Text("Discover jobs ›", color = Indigo, style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                    items(apps, key = { it.id }) { ActivityAppRow(it) }
+                }
+                2 -> {
+                    if (interviews.isEmpty()) {
+                        item { SoftCard { Text("No interviews scheduled yet.", color = SoftInk) } }
+                    }
+                    items(interviews, key = { it.id }) { ActivityInterviewRow(it) }
+                }
+                else -> {
+                    if (offers.isEmpty()) {
+                        item { SoftCard { Text("No offers yet.", color = SoftInk) } }
+                    }
+                    items(offers, key = { it.id }) { ActivityOfferRow(it) }
+                }
             }
         }
     }
@@ -290,7 +321,7 @@ private fun ActivityAppRow(item: ApplicationDto) {
             CompanyLogo(item.company.orEmpty())
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(item.jobTitle ?: "Application", style = MaterialTheme.typography.titleMedium)
+                Text(item.jobTitle ?: "Application", style = MaterialTheme.typography.titleMedium, color = Ink)
                 Text(item.company.orEmpty(), style = MaterialTheme.typography.bodySmall, color = SoftInk)
             }
             StatusBadge(item.status?.replaceFirstChar { it.uppercase() } ?: "Applied", AppliedBlue)
@@ -305,8 +336,12 @@ private fun ActivityInterviewRow(item: InterviewDto) {
             CompanyLogo(item.company.orEmpty())
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(item.jobTitle ?: "Interview", style = MaterialTheme.typography.titleMedium)
-                Text(item.scheduledAt.orEmpty().ifBlank { item.company.orEmpty() }, style = MaterialTheme.typography.bodySmall, color = SoftInk)
+                Text(item.jobTitle ?: "Interview", style = MaterialTheme.typography.titleMedium, color = Ink)
+                Text(
+                    item.scheduledAt.orEmpty().ifBlank { item.company.orEmpty() },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SoftInk,
+                )
             }
             StatusBadge("Interview", InterviewGreen)
         }
@@ -320,7 +355,7 @@ private fun ActivityOfferRow(item: OfferDto) {
             CompanyLogo(item.company.orEmpty())
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(item.jobTitle ?: "Offer", style = MaterialTheme.typography.titleMedium)
+                Text(item.jobTitle ?: "Offer", style = MaterialTheme.typography.titleMedium, color = Ink)
                 Text(item.company.orEmpty(), style = MaterialTheme.typography.bodySmall, color = SoftInk)
             }
             StatusBadge(item.status?.replaceFirstChar { it.uppercase() } ?: "Offer", OfferPurple)
@@ -330,68 +365,70 @@ private fun ActivityOfferRow(item: OfferDto) {
 
 @Composable
 fun DiscoverScreen(
+    initialTab: Int = 0,
     onOpenJob: (JobDto) -> Unit = {},
+    onAskAgent: () -> Unit = {},
 ) {
     var jobs by remember { mutableStateOf<List<JobDto>>(emptyList()) }
+    var apps by remember { mutableStateOf<List<ApplicationDto>>(emptyList()) }
     var query by remember { mutableStateOf("") }
-    var chip by remember { mutableStateOf("All") }
-    val chips = listOf("All", "Remote", "Full-time", "Contract")
+    var tab by remember { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
+    val tabs = listOf("All Jobs", "Applied", "Saved")
 
+    LaunchedEffect(initialTab) {
+        tab = initialTab.coerceIn(0, 2)
+    }
     LaunchedEffect(Unit) {
         jobs = runCatching { ApiFactory.api.jobs(pageSize = 50).data?.items.orEmpty() }.getOrDefault(emptyList())
+        apps = runCatching { ApiFactory.api.applications().data?.items.orEmpty() }.getOrDefault(emptyList())
     }
 
+    val appliedTitles = apps.mapNotNull { it.jobTitle?.lowercase() }.toSet()
     val filtered = jobs.filter { job ->
         val q = query.trim()
         val matchesQuery = q.isBlank() ||
             (job.title?.contains(q, true) == true) ||
             (job.company?.contains(q, true) == true) ||
             job.requiredSkills.any { it.contains(q, true) }
-        val matchesChip = when (chip) {
-            "Remote" -> job.workSetting?.contains("remote", true) == true ||
-                job.location?.contains("remote", true) == true
-            "Full-time" -> job.employmentType?.contains("full", true) == true
-            "Contract" -> job.employmentType?.contains("contract", true) == true
+        val matchesTab = when (tab) {
+            1 -> job.title?.lowercase() in appliedTitles
+            2 -> false // Saved is visual-only until a save API exists
             else -> true
         }
-        matchesQuery && matchesChip
+        matchesQuery && matchesTab
     }
 
     ScreenCanvas {
-        Text("Discover Jobs", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text("Jobs", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Ink)
         Text("Browse matches · ask your Internal agent to apply", style = MaterialTheme.typography.bodyMedium, color = SoftInk)
         Spacer(Modifier.height(12.dp))
-        SoftCard {
-            PrettyField(query, { query = it }, "Search by role, skill or company", leadingIcon = Icons.Outlined.Search)
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Outlined.Tune, contentDescription = null, tint = SoftInk, modifier = Modifier.size(20.dp))
-            chips.forEach { label ->
-                FilterChip(
-                    selected = chip == label,
-                    onClick = { chip = label },
-                    label = { Text(label) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Indigo,
-                        selectedLabelColor = Color.White,
-                    ),
-                )
-            }
-        }
+        PrettyField(query, { query = it }, "Search jobs, skills, companies", leadingIcon = Icons.Outlined.Search)
         Spacer(Modifier.height(12.dp))
+        PillTabs(tabs = tabs, selected = tab, onSelect = { tab = it })
+        Spacer(Modifier.height(14.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
+            if (filtered.isEmpty()) {
+                item {
+                    SoftCard(onClick = if (tab == 2) onAskAgent else null) {
+                        Text(
+                            when (tab) {
+                                1 -> "No applied jobs in this list yet."
+                                2 -> "Ask your Internal agent to shortlist roles for you ›"
+                                else -> "No jobs match your search."
+                            },
+                            color = if (tab == 2) Indigo else SoftInk,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+            }
             items(filtered, key = { it.id }) { job ->
                 SoftCard(onClick = { onOpenJob(job) }) {
                     Row(verticalAlignment = Alignment.Top) {
                         CompanyLogo(job.company.orEmpty())
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(job.title ?: "Job", style = MaterialTheme.typography.titleMedium)
+                            Text(job.title ?: "Job", style = MaterialTheme.typography.titleMedium, color = Ink, fontWeight = FontWeight.SemiBold)
                             Text(job.company.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = SoftInk)
                             val place = job.location ?: job.city
                             if (!place.isNullOrBlank()) {
@@ -408,7 +445,7 @@ fun DiscoverScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun JobDetailScreen(job: JobDto, onBack: () -> Unit, onAskAgent: () -> Unit) {
     var tab by remember { mutableIntStateOf(0) }
@@ -431,9 +468,15 @@ fun JobDetailScreen(job: JobDto, onBack: () -> Unit, onAskAgent: () -> Unit) {
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Canvas),
             )
         },
-        bottomBar = {
-            Box(Modifier.background(CardWhite).padding(16.dp)) {
+                bottomBar = {
+            Column(
+                Modifier
+                    .background(CardWhite)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 PrimaryButton("Ask agent to apply", onClick = onAskAgent)
+                SecondaryButton("Message Internal Agent", onClick = onAskAgent)
             }
         },
     ) { padding ->
@@ -444,51 +487,72 @@ fun JobDetailScreen(job: JobDto, onBack: () -> Unit, onAskAgent: () -> Unit) {
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            CompanyLogo(job.company.orEmpty())
-            Text(job.title ?: "Job", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(140.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(HeroBrush),
+                contentAlignment = Alignment.Center,
+            ) {
+                CompanyLogo(job.company.orEmpty())
+            }
+            Text(job.title ?: "Job", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Ink)
             Text(job.company.orEmpty(), style = MaterialTheme.typography.bodyLarge, color = SoftInk)
             val place = job.location ?: job.city
             if (!place.isNullOrBlank() || salary != null) {
-                Text(listOfNotNull(place, salary).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = SoftInk)
+                Text(
+                    listOfNotNull(place, salary).joinToString(" · "),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = SoftInk,
+                )
             }
             MatchBadge(job.matchScore?.roundToInt())
-            TabRow(
-                selectedTabIndex = tab,
-                containerColor = Color.Transparent,
-                contentColor = Indigo,
-                indicator = { positions ->
-                    TabRowDefaults.SecondaryIndicator(
-                        Modifier.tabIndicatorOffset(positions[tab]),
-                        color = Indigo,
-                    )
-                },
-            ) {
-                listOf("Overview", "Requirements", "Company").forEachIndexed { i, label ->
-                    Tab(selected = tab == i, onClick = { tab = i }, text = { Text(label) })
-                }
-            }
+            PillTabs(
+                tabs = listOf("Overview", "Requirements", "Company"),
+                selected = tab,
+                onSelect = { tab = it },
+            )
             when (tab) {
                 0 -> {
-                    Text("Job Overview", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        job.description?.take(900)?.ifBlank { null }
-                            ?: "Ask your Internal agent for a full walkthrough of this role.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = SoftInk,
-                    )
+                    SoftCard {
+                        Text("Job Overview", style = MaterialTheme.typography.titleMedium, color = Ink)
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            job.description?.take(900)?.ifBlank { null }
+                                ?: "Ask your Internal agent for a full walkthrough of this role.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = SoftInk,
+                        )
+                    }
                 }
                 1 -> {
-                    Text("Key requirements", style = MaterialTheme.typography.titleMedium)
-                    if (job.requiredSkills.isEmpty()) {
-                        Text("No structured skills listed yet.", style = MaterialTheme.typography.bodyMedium, color = SoftInk)
-                    } else {
-                        job.requiredSkills.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium) }
+                    SoftCard {
+                        Text("Required Skills", style = MaterialTheme.typography.titleMedium, color = Ink)
+                        Spacer(Modifier.height(10.dp))
+                        if (job.requiredSkills.isEmpty()) {
+                            Text("No structured skills listed yet.", style = MaterialTheme.typography.bodyMedium, color = SoftInk)
+                        } else {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                job.requiredSkills.forEach { SkillChip(it) }
+                            }
+                        }
                     }
                 }
                 else -> {
-                    Text("Company", style = MaterialTheme.typography.titleMedium)
-                    Text(job.company ?: "—", style = MaterialTheme.typography.bodyLarge)
-                    Text("Open chat to learn more from your Internal agent.", style = MaterialTheme.typography.bodyMedium, color = SoftInk)
+                    SoftCard {
+                        Text("Company", style = MaterialTheme.typography.titleMedium, color = Ink)
+                        Spacer(Modifier.height(8.dp))
+                        Text(job.company ?: "—", style = MaterialTheme.typography.bodyLarge, color = Ink)
+                        Text(
+                            "Open chat to learn more from your Internal agent.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = SoftInk,
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(24.dp))
@@ -502,6 +566,9 @@ fun ProfileScreen(
     onOpenSettings: () -> Unit,
     onOpenResumes: () -> Unit,
     onOpenSkills: () -> Unit,
+    onOpenCareerPreferences: () -> Unit = {},
+    onOpenCampus: () -> Unit = {},
+    onOpenMockInterviews: () -> Unit = {},
 ) {
     var profile by remember { mutableStateOf<ProfileDto?>(null) }
     var resumeCount by remember { mutableIntStateOf(0) }
@@ -524,37 +591,81 @@ fun ProfileScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("My Profile", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text("My Profile", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Ink)
             SoftCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AvatarCircle(name, size = 64)
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Ink)
                         Text(title, style = MaterialTheme.typography.bodyMedium, color = SoftInk)
                         if (!location.isNullOrBlank()) {
                             Text(location, style = MaterialTheme.typography.bodySmall, color = SoftInk)
                         }
                     }
+                    ProgressRing(completeness)
                 }
-                Spacer(Modifier.height(16.dp))
-                Text("Profile Completeness", style = MaterialTheme.typography.labelLarge)
-                Spacer(Modifier.height(6.dp))
-                LinearProgressIndicator(
-                    progress = { completeness / 100f },
-                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(999.dp)),
-                    color = MatchGreen,
-                    trackColor = Color(0xFFE5E7EB),
-                )
-                Spacer(Modifier.height(4.dp))
-                Text("$completeness%", style = MaterialTheme.typography.bodySmall, color = SoftInk)
             }
 
-            SettingsRow("Resumes", "$resumeCount in library · view only", onClick = onOpenResumes)
-            SettingsRow("Skills", if (skillCount == 0) "Add skills" else "$skillCount skills · tap to manage", onClick = onOpenSkills)
-            SettingsRow("Experience", profile?.currentCompany ?: "Managed on web")
-            SettingsRow("Education", "Managed on web")
-            SettingsRow("Settings", "Away mode, privacy, preferences", onClick = onOpenSettings)
+            SettingsRow(
+                title = "Resumes",
+                subtitle = "$resumeCount in library · view only",
+                icon = Icons.Outlined.Description,
+                accent = Indigo,
+                onClick = onOpenResumes,
+            )
+            SettingsRow(
+                title = "Skills",
+                subtitle = if (skillCount == 0) "Add skills" else "$skillCount skills · tap to manage",
+                icon = Icons.Outlined.StarOutline,
+                accent = Violet,
+                onClick = onOpenSkills,
+            )
+            SettingsRow(
+                title = "Career preferences",
+                subtitle = "Roles and locations",
+                icon = Icons.Outlined.WorkOutline,
+                accent = AppliedBlue,
+                onClick = onOpenCareerPreferences,
+            )
+            SettingsRow(
+                title = "Experience",
+                subtitle = profile?.currentCompany ?: "Update preferences for targeting",
+                icon = Icons.Outlined.Description,
+                accent = AppliedBlue,
+                onClick = onOpenCareerPreferences,
+            )
+            if (user?.instituteManaged == true) {
+                SettingsRow(
+                    title = "Campus / Education",
+                    subtitle = user.instituteName ?: "Open campus hub",
+                    icon = Icons.Outlined.School,
+                    accent = InterviewGreen,
+                    onClick = onOpenCampus,
+                )
+            } else {
+                SettingsRow(
+                    title = "Education",
+                    subtitle = "Ask your Internal agent to update education",
+                    icon = Icons.Outlined.School,
+                    accent = InterviewGreen,
+                    onClick = onOpenSettings,
+                )
+            }
+            SettingsRow(
+                title = "Mock interviews",
+                subtitle = "View practice reports",
+                icon = Icons.Outlined.StarOutline,
+                accent = Violet,
+                onClick = onOpenMockInterviews,
+            )
+            SettingsRow(
+                title = "Settings",
+                subtitle = "Away mode, privacy, preferences",
+                icon = Icons.Outlined.Settings,
+                accent = SoftInk,
+                onClick = onOpenSettings,
+            )
             Spacer(Modifier.height(16.dp))
         }
     }

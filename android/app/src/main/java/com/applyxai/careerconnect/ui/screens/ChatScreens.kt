@@ -45,6 +45,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -62,10 +63,14 @@ import com.applyxai.careerconnect.data.api.ApiFactory
 import com.applyxai.careerconnect.data.api.ChatMessageDto
 import com.applyxai.careerconnect.data.api.MessageBody
 import com.applyxai.careerconnect.ui.components.NavTile
+import com.applyxai.careerconnect.ui.components.PillTabs
+import com.applyxai.careerconnect.ui.components.PrimaryButton
 import com.applyxai.careerconnect.ui.components.ScreenCanvas
+import com.applyxai.careerconnect.ui.components.SoftCard
 import com.applyxai.careerconnect.ui.senderLabel
 import com.applyxai.careerconnect.ui.theme.CardWhite
 import com.applyxai.careerconnect.ui.theme.Indigo
+import com.applyxai.careerconnect.ui.theme.Ink
 import com.applyxai.careerconnect.ui.theme.MatchGreen
 import com.applyxai.careerconnect.ui.theme.SoftInk
 import kotlinx.coroutines.delay
@@ -88,30 +93,63 @@ fun ChatHubScreen(
     onOpenAgent: () -> Unit,
     onOpenInstitute: () -> Unit,
 ) {
+    var tab by remember { mutableIntStateOf(0) }
+    val tabs = buildList {
+        add("Internal")
+        add("Team")
+        if (instituteManaged) add("Institute")
+    }
+    val selected = tabs.getOrNull(tab) ?: "Internal"
+
     ScreenCanvas {
-        Text("Chat", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text("Chat", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Ink)
         Text(
             "Message people who move your career forward",
             style = MaterialTheme.typography.bodyMedium,
             color = SoftInk,
         )
-        Spacer(Modifier.height(16.dp))
-        NavTile(
-            title = "Internal agent & Team",
-            subtitle = "Your assigned agent and platform Team",
-            accent = Indigo,
-            icon = Icons.Outlined.SupportAgent,
-            onClick = onOpenAgent,
+        Spacer(Modifier.height(14.dp))
+        PillTabs(
+            tabs = tabs,
+            selected = tab,
+            onSelect = { tab = it },
         )
-        if (instituteManaged) {
-            Spacer(Modifier.height(12.dp))
-            NavTile(
-                title = "Institute",
-                subtitle = instituteName ?: "Your training institute",
-                accent = Indigo,
-                icon = Icons.Outlined.Groups,
-                onClick = onOpenInstitute,
-            )
+        Spacer(Modifier.height(16.dp))
+        when (selected) {
+            "Internal" -> {
+                NavTile(
+                    title = "Internal agent",
+                    subtitle = "Your assigned career agent · tap to open",
+                    accent = Indigo,
+                    icon = Icons.Outlined.SupportAgent,
+                    onClick = onOpenAgent,
+                )
+                Spacer(Modifier.height(12.dp))
+                PrimaryButton("Open Internal chat", onClick = onOpenAgent)
+            }
+            "Team" -> {
+                SoftCard(onClick = onOpenAgent) {
+                    Text("Team support", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Ink)
+                    Text(
+                        "Platform Team replies in the same Internal agent thread.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = SoftInk,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                PrimaryButton("Open Team chat", onClick = onOpenAgent)
+            }
+            "Institute" -> {
+                NavTile(
+                    title = "Institute",
+                    subtitle = instituteName ?: "Your training institute · tap to open",
+                    accent = Indigo,
+                    icon = Icons.Outlined.Groups,
+                    onClick = onOpenInstitute,
+                )
+                Spacer(Modifier.height(12.dp))
+                PrimaryButton("Open Institute chat", onClick = onOpenInstitute)
+            }
         }
     }
 }

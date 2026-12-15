@@ -254,18 +254,9 @@ fun SkillsScreen(onBack: () -> Unit) {
             } else {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     skills.forEach { skill ->
-                        FilterChip(
-                            selected = true,
-                            onClick = {},
-                            label = { Text(skill) },
-                            trailingIcon = {
-                                IconButton(
-                                    onClick = { save(skills.filterNot { it == skill }) },
-                                    modifier = Modifier.size(24.dp),
-                                ) {
-                                    Icon(Icons.Outlined.Close, contentDescription = "Remove", modifier = Modifier.size(16.dp))
-                                }
-                            },
+                        com.applyxai.careerconnect.ui.components.SkillChip(
+                            text = skill,
+                            onRemove = { save(skills.filterNot { it == skill }) },
                         )
                     }
                 }

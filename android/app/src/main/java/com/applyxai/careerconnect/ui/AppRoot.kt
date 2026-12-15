@@ -15,6 +15,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,23 +67,38 @@ import com.applyxai.careerconnect.ui.theme.Indigo
 import kotlinx.coroutines.launch
 
 @Composable
-fun CareerConnectAppRoot(initialResetToken: String? = null) {
+fun CareerConnectAppRoot(
+    initialResetToken: String? = null,
+    initialDeepLink: String? = null,
+) {
     val nav = rememberNavController()
     val context = LocalContext.current
     val session = (context.applicationContext as CareerConnectApp).session
     var user by remember { mutableStateOf<UserDto?>(null) }
+    var pendingDeepLink by remember { mutableStateOf(initialDeepLink) }
+
+    LaunchedEffect(initialDeepLink) {
+        if (!initialDeepLink.isNullOrBlank()) pendingDeepLink = initialDeepLink
+    }
 
     fun onLoggedIn(u: UserDto) {
         user = u
-        nav.navigate("tabs") { popUpTo("splash") { inclusive = true } }
+        nav.navigate("tabs") { popUpTo(0) { inclusive = true } }
     }
 
     fun onLoggedOut() {
         user = null
+        pendingDeepLink = null
         nav.navigate("login") { popUpTo(0) { inclusive = true } }
     }
 
-    NavHost(navController = nav, startDestination = if (initialResetToken.isNullOrBlank()) "splash" else "reset") {
+    NavHost(
+        navController = nav,
+        startDestination = when {
+            !initialResetToken.isNullOrBlank() -> "reset"
+            else -> "splash"
+        },
+    ) {
         composable("splash") {
             SplashScreen(
                 session = session,
@@ -105,6 +121,8 @@ fun CareerConnectAppRoot(initialResetToken: String? = null) {
                 user = user,
                 onUserUpdated = { user = it },
                 onLogout = { onLoggedOut() },
+                pendingDeepLink = pendingDeepLink,
+                onDeepLinkConsumed = { pendingDeepLink = null },
             )
         }
     }
@@ -115,6 +133,8 @@ private fun MainTabs(
     user: UserDto?,
     onUserUpdated: (UserDto) -> Unit,
     onLogout: () -> Unit,
+    pendingDeepLink: String? = null,
+    onDeepLinkConsumed: () -> Unit = {},
 ) {
     val tabNav = rememberNavController()
     val backStack by tabNav.currentBackStackEntryAsState()
@@ -131,9 +151,45 @@ private fun MainTabs(
         Triple("activity", "Activity", Icons.Outlined.ListAlt),
         Triple("profile", "Profile", Icons.Outlined.Person),
     )
+
+    fun goTab(r: String) {
+        tabNav.navigate(r) {
+            popUpTo(tabNav.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    fun openActivity(tab: Int) {
+        tabNav.navigate("activity?tab=$tab") {
+            popUpTo(tabNav.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    fun openJobs(tab: Int = 0) {
+        tabNav.navigate("jobs?tab=$tab") {
+            popUpTo(tabNav.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    LaunchedEffect(pendingDeepLink) {
+        val link = pendingDeepLink ?: return@LaunchedEffect
+        when (link) {
+            "chat/agent" -> tabNav.navigate("chat/agent")
+            "chat/institute" -> tabNav.navigate("chat/institute")
+            "campus" -> tabNav.navigate("campus")
+        }
+        onDeepLinkConsumed()
+    }
+
     val hideBar = route.startsWith("chat/") ||
         route == "jobDetail" ||
         route == "settings" ||
+        route == "campus" ||
         route.startsWith("mock") ||
         route.startsWith("live") ||
         route.startsWith("resumes") ||
@@ -141,23 +197,36 @@ private fun MainTabs(
         route == "privacy" ||
         route == "careerPrefs"
 
+    val selectedTab = when {
+        route == "home" || route == "campus" || route.startsWith("mock") || route.startsWith("live") -> "home"
+        route.startsWith("chat") -> "chat"
+        route.startsWith("jobs") || route == "jobDetail" -> "jobs"
+        route.startsWith("activity") -> "activity"
+        route == "profile" || route == "settings" || route.startsWith("resumes") ||
+            route == "skills" || route == "privacy" || route == "careerPrefs" -> "profile"
+        else -> null
+    }
+
     Scaffold(
         containerColor = Canvas,
         bottomBar = {
             if (!hideBar) {
-                NavigationBar(containerColor = CardWhite, tonalElevation = 2.dp) {
+                NavigationBar(
+                    containerColor = CardWhite,
+                    tonalElevation = 3.dp,
+                ) {
                     tabs.forEach { (r, label, icon) ->
-                        val selected = route == r || (r == "chat" && route.startsWith("chat"))
+                        val selected = selectedTab == r
                         NavigationBarItem(
                             selected = selected,
                             onClick = {
-                                tabNav.navigate(r) {
-                                    popUpTo(tabNav.graph.findStartDestination().id) { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
+                                when (r) {
+                                    "activity" -> openActivity(0)
+                                    "jobs" -> openJobs(0)
+                                    else -> goTab(r)
                                 }
                             },
-                            icon = { Icon(icon, contentDescription = label, modifier = Modifier) },
+                            icon = { Icon(icon, contentDescription = label) },
                             label = {
                                 Text(
                                     label,
@@ -168,7 +237,7 @@ private fun MainTabs(
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = Indigo,
                                 selectedTextColor = Indigo,
-                                indicatorColor = Indigo.copy(alpha = 0.10f),
+                                indicatorColor = Indigo.copy(alpha = 0.12f),
                                 unselectedIconColor = Color(0xFF94A3B8),
                                 unselectedTextColor = Color(0xFF94A3B8),
                             ),
@@ -182,8 +251,9 @@ private fun MainTabs(
             composable("home") {
                 HomeScreen(
                     user = user,
-                    onOpenChat = { tabNav.navigate("chat") },
-                    onOpenDiscover = { tabNav.navigate("jobs") },
+                    onOpenChat = { goTab("chat") },
+                    onOpenDiscover = { openJobs(0) },
+                    onOpenActivity = { openActivity(it) },
                     onOpenMockInterviews = { tabNav.navigate("mockList") },
                     onOpenLiveInterviews = { tabNav.navigate("liveList") },
                     onOpenCampus = { tabNav.navigate("campus") },
@@ -207,18 +277,28 @@ private fun MainTabs(
             }
             composable("chat/agent") { ChatThreadScreen(channel = "agent", onBack = { tabNav.popBackStack() }) }
             composable("chat/institute") { ChatThreadScreen(channel = "institute", onBack = { tabNav.popBackStack() }) }
-            composable("jobs") {
+            composable(
+                route = "jobs?tab={tab}",
+                arguments = listOf(navArgument("tab") {
+                    type = NavType.IntType
+                    defaultValue = 0
+                }),
+            ) { entry ->
                 DiscoverScreen(
+                    initialTab = entry.arguments?.getInt("tab") ?: 0,
                     onOpenJob = {
                         selectedJob = it
                         tabNav.navigate("jobDetail")
                     },
+                    onAskAgent = { tabNav.navigate("chat/agent") },
                 )
             }
             composable("jobDetail") {
                 val job = selectedJob
-                if (job == null) tabNav.popBackStack()
-                else {
+                LaunchedEffect(job) {
+                    if (job == null) tabNav.popBackStack()
+                }
+                if (job != null) {
                     JobDetailScreen(
                         job = job,
                         onBack = { tabNav.popBackStack() },
@@ -226,13 +306,27 @@ private fun MainTabs(
                     )
                 }
             }
-            composable("activity") { ActivityScreen() }
+            composable(
+                route = "activity?tab={tab}",
+                arguments = listOf(navArgument("tab") {
+                    type = NavType.IntType
+                    defaultValue = 0
+                }),
+            ) { entry ->
+                ActivityScreen(
+                    initialTab = entry.arguments?.getInt("tab") ?: 0,
+                    onOpenJobs = { openJobs(0) },
+                )
+            }
             composable("profile") {
                 ProfileScreen(
                     user = user,
                     onOpenSettings = { tabNav.navigate("settings") },
                     onOpenResumes = { tabNav.navigate("resumes") },
                     onOpenSkills = { tabNav.navigate("skills") },
+                    onOpenCareerPreferences = { tabNav.navigate("careerPrefs") },
+                    onOpenCampus = { tabNav.navigate("campus") },
+                    onOpenMockInterviews = { tabNav.navigate("mockList") },
                 )
             }
             composable("settings") {
@@ -280,8 +374,12 @@ private fun MainTabs(
             }
             composable("resumes/detail") {
                 val resume = selectedResume
-                if (resume == null) tabNav.popBackStack()
-                else ResumeDetailScreen(resume = resume, onBack = { tabNav.popBackStack() })
+                LaunchedEffect(resume) {
+                    if (resume == null) tabNav.popBackStack()
+                }
+                if (resume != null) {
+                    ResumeDetailScreen(resume = resume, onBack = { tabNav.popBackStack() })
+                }
             }
             composable("skills") { SkillsScreen(onBack = { tabNav.popBackStack() }) }
             composable("mockList") {

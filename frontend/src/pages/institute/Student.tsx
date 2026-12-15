@@ -8,7 +8,7 @@ import { useToast } from "../../components/Toast";
 import { AdminTabNav, Alert, Badge, Button, Card, EmptyState, PageHeader, Spinner, StatCard } from "../../components/ui";
 import { ApplicationsChart, CandidateHeader, CandidateJourney } from "../admin/UserCandidate";
 import { formatDate, formatDateTime, formatMoney, formatRelative, STATUS_LABELS, STATUS_TONES } from "../../lib/format";
-import { STUDENT_FEES, studentFeeQuote } from "../../lib/studentFees";
+import { studentFeeQuote, studentFeeRows, studentPackagesToPriceMap } from "../../lib/studentFees";
 import { errorMessage } from "../../services/api";
 import { institute, instituteChat } from "../../services/endpoints";
 import { APPLICATION_STATUSES, type AdminUser, type CandidateDetails, type InstituteAssignment, type InstituteStudentUser, type SupportMessage } from "../../types";
@@ -194,6 +194,12 @@ export function InstituteStudentPage() {
     queryFn: () => institute.student(id),
     enabled: Boolean(id),
   });
+  const plansQ = useQuery({
+    queryKey: ["institute", "plans"],
+    queryFn: () => institute.plans(),
+  });
+  const feePrices = studentPackagesToPriceMap(plansQ.data?.student_packages);
+  const feeOptions = studentFeeRows(feePrices);
   const release = useMutation({
     mutationFn: () => institute.release(id),
     onSuccess: () => {
@@ -304,7 +310,7 @@ export function InstituteStudentPage() {
     && Boolean(assignment.placement_advance_paid)
     && !assignment.placement_fee_complete
     && (assignment.status === "active" || assignment.status === "suspended");
-  const pushFee = studentFeeQuote(pushFeeCategory);
+  const pushFee = studentFeeQuote(pushFeeCategory, feePrices);
   const busy = release.isPending || suspend.isPending || collectBalance.isPending || balancePending;
   const daily = data.applications_daily ?? [];
   const hasDaily = daily.some((d) => d.applied || d.failed);
@@ -465,7 +471,7 @@ export function InstituteStudentPage() {
             required
             options={[
               { value: "", label: "Choose a type" },
-              ...STUDENT_FEES.map((row) => ({ value: row.id, label: `${row.label} · ${formatMoney(row.rupees * 100, "INR")}` })),
+              ...feeOptions.map((row) => ({ value: row.id, label: `${row.label} · ${formatMoney(row.rupees * 100, "INR")}` })),
             ]}
           />
           {pushFee ? (

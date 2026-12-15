@@ -309,7 +309,7 @@ describe("admin area", () => {
     });
     renderAt("/admin/plans", <Route path="/admin/plans" element={<AdminPlansPage />} />);
     expect(await screen.findByRole("heading", { name: "Candidate packages" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Institute packages" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Student packages" })).toBeInTheDocument();
     const candidateSection = screen.getByRole("heading", { name: "Candidate packages" }).closest("section")
       ?? screen.getByRole("heading", { name: "Candidate packages" }).parentElement!;
     const row = within(candidateSection).getByText("IT Fresher").closest("tr")!;
@@ -343,7 +343,7 @@ describe("admin area", () => {
       "PUT /api/admin/plans/campus_it_fresher": (init?: RequestInit) => ({ ...adminPlans[1], ...JSON.parse(String(init?.body)) }),
     });
     renderAt("/admin/plans", <Route path="/admin/plans" element={<AdminPlansPage />} />);
-    const instituteHeading = await screen.findByRole("heading", { name: "Institute packages" });
+    const instituteHeading = await screen.findByRole("heading", { name: "Student packages" });
     const instituteSection = instituteHeading.closest("section") ?? instituteHeading.parentElement!;
     const instituteRow = within(instituteSection).getByText("IT Fresher").closest("tr")!;
     expect(instituteRow).toHaveTextContent("18%");
